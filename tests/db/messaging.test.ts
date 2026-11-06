@@ -1,0 +1,190 @@
+import { createHmac } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { addDays, addMonthsClamped } from "@/lib/dates";
+import { customers, emiPlans, emiReminders, messages, settings } from "@/server/db/schema";
+import { resetEnvCache } from "@/server/env";
+import { createCustomer } from "@/server/services/customers";
+import { createPurchase } from "@/server/services/purchases";
+import { SETTING_DEFAULTS } from "@/server/settings";
+import type { Sender } from "@/server/whatsapp/client";
+import { dispatchMessages } from "@/server/whatsapp/dispatcher";
+import { cancelCampaign, createCampaign } from "@/server/whatsapp/offers";
+import { requestManualReminder } from "@/server/whatsapp/queue";
+import { scheduleReminders } from "@/server/whatsapp/reminders";
+import { processWebhook, verifyWebhookSignature, webhookPayloadSchema } from "@/server/whatsapp/webhook";
+import { addTemplates, customerInput, freshDatabase, purchaseInput, type TestContext } from "../support/db";
+
+// 10:30 IST on 6 Nov 2026.
+const NOW = new Date("2026-11-06T05:00:00Z");
+const TODAY = "2026-11-06";
+
+let t: TestContext;
+beforeAll(async () => {
+  t = await freshDatabase();
+  await addTemplates(t.db);
+});
+afterAll(() => t.close());
+afterEach(() => {
+  process.env.WHATSAPP_SEND_MODE = "dry-run";
+  process.env.WHATSAPP_TEST_ALLOWLIST = "";
+  resetEnvCache();
+});
+
+async function planDueOn(nextDue: string, customer: Record<string, unknown> = {}) {
+  const c = await createCustomer(t.db, t.staff, customerInput(customer));
+  const p = await createPurchase(
+    t.db,
+    t.staff,
+    c,
+    purchaseInput({ purchaseDate: "2026-06-01", paymentType: "finance", lenderId: t.lenderId, emiAmount: 1_500_00, tenureMonths: 12, firstDueDate: addMonthsClamped(nextDue, -3), paidAmount: 3 * 1_500_00 }),
+  );
+  const [plan] = await t.db.select().from(emiPlans).where(eq(emiPlans.purchaseId, p));
+  expect(plan!.nextDueDate).toBe(nextDue);
+  return { customerId: c, planId: plan!.id };
+}
+
+async function setDailyLimit(n: number) {
+  await t.db
+    .insert(settings)
+    .values({ key: "messaging", value: { ...SETTING_DEFAULTS.messaging, dailyLimit: n } })
+    .onConflictDoUpdate({ target: settings.key, set: { value: { ...SETTING_DEFAULTS.messaging, dailyLimit: n } } });
+}
+
+const remindersFor = (planId: number) => t.db.select().from(emiReminders).where(eq(emiReminders.emiPlanId, planId));
+
+describe("automatic EMI reminders", () => {
+  it("queues one reminder three days before the due date, from 10:00 IST, only once", async () => {
+    const { planId } = await planDueOn(addDays(TODAY, 3));
+    expect((await scheduleReminders(t.db, new Date("2026-11-06T04:00:00Z"))).note).toMatch(/waiting/); // 09:30 IST
+    expect(await remindersFor(planId)).toHaveLength(0);
+    await scheduleReminders(t.db, NOW);
+    await scheduleReminders(t.db, NOW);
+    const rows = await remindersFor(planId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "first", instalmentNo: 4, dueDate: addDays(TODAY, 3) });
+  });
+
+  it("skips customers who opted out", async () => {
+    const { planId } = await planDueOn(addDays(TODAY, 3), { optOut: true });
+    await scheduleReminders(t.db, NOW);
+    expect(await remindersFor(planId)).toHaveLength(0);
+  });
+
+  it("starts early when one day has more reminders than the daily limit", async () => {
+    await setDailyLimit(2);
+    const plans = await Promise.all(Array.from({ length: 5 }, () => planDueOn(addDays(TODAY, 4))));
+    await scheduleReminders(t.db, NOW);
+    const queued = (await Promise.all(plans.map((p) => remindersFor(p.planId)))).flat();
+    expect(queued).toHaveLength(3); // 2 stay for tomorrow, their target day
+    await setDailyLimit(250);
+  });
+});
+
+describe("sending", () => {
+  it("records a dry run without sending anything", async () => {
+    const { planId } = await planDueOn(addDays(TODAY, 20));
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    let called = false;
+    await dispatchMessages(t.db, { sender: async () => ((called = true), { ok: true, wamid: "x" }), now: () => NOW });
+    const [m] = await t.db.select().from(messages).where(eq(messages.id, id));
+    expect(called).toBe(false);
+    expect(m).toMatchObject({ status: "skipped", errorCode: "dry_run", sendMode: "dry_run" });
+  });
+
+  it("in allowlist mode sends only to allow-listed numbers and records the WhatsApp id", async () => {
+    const allowed = await planDueOn(addDays(TODAY, 21));
+    const other = await planDueOn(addDays(TODAY, 21));
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, allowed.customerId));
+    process.env.WHATSAPP_SEND_MODE = "allowlist";
+    process.env.WHATSAPP_TEST_ALLOWLIST = c!.mobile;
+    resetEnvCache();
+    const a = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, allowed.planId, SETTING_DEFAULTS.messaging));
+    const b = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, other.planId, SETTING_DEFAULTS.messaging));
+    const sent: string[] = [];
+    const sender: Sender = async (msg) => {
+      sent.push(msg.to);
+      expect(msg.bodyParams).toHaveLength(5);
+      return { ok: true, wamid: `wamid.${sent.length}` };
+    };
+    await dispatchMessages(t.db, { sender, now: () => NOW });
+    expect(sent).toEqual([c!.mobile]);
+    const [ma] = await t.db.select().from(messages).where(eq(messages.id, a));
+    const [mb] = await t.db.select().from(messages).where(eq(messages.id, b));
+    expect(ma).toMatchObject({ status: "sent", wamid: "wamid.1", sendMode: "allowlist" });
+    expect(mb).toMatchObject({ status: "skipped", errorCode: "not_allowlisted" });
+  });
+
+  it("doesn't send a reminder for an instalment paid in the meantime", async () => {
+    const { planId } = await planDueOn(addDays(TODAY, 22));
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    await t.db.update(emiPlans).set({ paidAmountPaise: 4 * 1_500_00, nextDueDate: addDays(addMonthsClamped(addDays(TODAY, 22), 1), 0) }).where(eq(emiPlans.id, planId));
+    await dispatchMessages(t.db, { sender: async () => ({ ok: true, wamid: "never" }), now: () => NOW });
+    const [m] = await t.db.select().from(messages).where(eq(messages.id, id));
+    expect(m).toMatchObject({ status: "skipped", errorCode: "already_paid" });
+  });
+});
+
+describe("webhook", () => {
+  const secret = "test-app-secret";
+
+  it("verifies Meta's signature", () => {
+    const body = Buffer.from("{}");
+    const sig = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
+    expect(verifyWebhookSignature(body, sig, secret)).toBe(true);
+  });
+
+  it("records delivery in order and handles STOP immediately", async () => {
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 23));
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    await t.db.update(messages).set({ status: "sent", wamid: "wamid.hook1", sentAt: NOW }).where(eq(messages.id, id));
+    const queued = await t.db.transaction((tx) => requestManualReminder(tx, t.admin, planId, SETTING_DEFAULTS.messaging).catch(() => null));
+    const waId = c!.mobile.slice(1);
+    const payload = (statuses: unknown[], msgs: unknown[] = []) =>
+      webhookPayloadSchema.parse({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { statuses, messages: msgs } }] }] });
+
+    await processWebhook(t.db, payload([{ id: "wamid.hook1", status: "read", timestamp: "1793000000" }]));
+    await processWebhook(t.db, payload([{ id: "wamid.hook1", status: "delivered", timestamp: "1792999990" }]));
+    let [m] = await t.db.select().from(messages).where(eq(messages.id, id));
+    expect(m!.status).toBe("read");
+    expect(m!.deliveredAt).not.toBeNull();
+
+    const stop = { from: waId, id: "wamid.in1", timestamp: "1793000100", type: "text", text: { body: " Stop! " } };
+    await processWebhook(t.db, payload([], [stop]));
+    await processWebhook(t.db, payload([], [stop])); // Meta retries are ignored
+    const [after] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    expect(after!.optedOutAt).not.toBeNull();
+    expect(after!.optOutReason).toMatch(/STOP/);
+    if (queued) {
+      [m] = await t.db.select().from(messages).where(eq(messages.id, queued));
+      expect(m!.status).toBe("skipped");
+    }
+  });
+});
+
+describe("offers (SPEC §3.4)", () => {
+  it("sends only to customers who opted in, and blocks offers over the monthly cap", async () => {
+    const yes = await createCustomer(t.db, t.staff, customerInput({ offersOptIn: true, offersOptInSource: "Signed at counter" }));
+    await createCustomer(t.db, t.staff, customerInput({ offersOptIn: false }));
+    const input = { name: "Test offer", templateName: "new_model_offer", filters: {}, text: { "2": "Galaxy S26" }, headerMediaUrl: undefined };
+
+    await t.db
+      .insert(settings)
+      .values({ key: "messaging", value: { ...SETTING_DEFAULTS.messaging, monthlyOfferCapPaise: 0 } })
+      .onConflictDoUpdate({ target: settings.key, set: { value: { ...SETTING_DEFAULTS.messaging, monthlyOfferCapPaise: 0 } } });
+    await expect(createCampaign(t.db, t.admin, input, NOW)).rejects.toThrow(/over the ₹0 cap/);
+
+    await t.db.update(settings).set({ value: SETTING_DEFAULTS.messaging }).where(eq(settings.key, "messaging"));
+    const id = await createCampaign(t.db, t.admin, input, NOW);
+    const queued = await t.db.select().from(messages).where(eq(messages.campaignId, id));
+    expect(queued.map((m) => m.customerId)).toContain(yes);
+    expect(queued.every((m) => m.category === "marketing" && m.status === "queued")).toBe(true);
+    expect(queued[0]!.params.body).toEqual(["Test Customer", "Galaxy S26"]);
+
+    await expect(createCampaign(t.db, t.staff, input, NOW)).rejects.toThrow(/permission/);
+    await cancelCampaign(t.db, t.admin, id);
+    const after = await t.db.select().from(messages).where(and(eq(messages.campaignId, id), eq(messages.status, "queued")));
+    expect(after).toHaveLength(0);
+  });
+});
