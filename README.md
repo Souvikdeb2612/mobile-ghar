@@ -33,7 +33,7 @@ Phase 1 is built: dashboard, customers and purchases, EMIs, WhatsApp reminders a
 
 ## Local setup
 
-You'll need Node.js 22 (LTS) and Docker Desktop.
+You'll need Node.js 22 (LTS) and Docker with Compose (Docker Desktop, or colima with Homebrew's `docker-compose` plugin).
 
 ```bash
 cp .env.example .env     # set AUTH_SECRET: openssl rand -base64 32

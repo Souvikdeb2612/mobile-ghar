@@ -90,7 +90,7 @@ At scaffold time, use the latest stable versions and pin them.
 
 ## Environment
 
-- The developer works on an Intel MacBook with Docker Desktop.
+- The developer works on an Apple Silicon (arm64) MacBook. Docker runs through colima with Homebrew's `docker-compose` plugin, not Docker Desktop. Images for the droplet (linux/amd64) are built only in CI.
 - Production is an Ubuntu droplet on DigitalOcean in Singapore (SGP1), starting at 1 GB of RAM. Postgres runs on the same droplet. A nightly `pg_dump` goes to off-site object storage, on top of DigitalOcean's daily backups.
 
 ## Glossary
