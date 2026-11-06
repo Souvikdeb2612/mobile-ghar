@@ -5,10 +5,26 @@
 #   ./restore.sh --live mobileghar_X.dump     replace the live database (asks first)
 set -euo pipefail
 cd "$(dirname "$0")"
-set -a
-# shellcheck disable=SC1091
-. ./.env
-set +a
+
+# Read one value from .env. The file is never run as shell code, so values with
+# spaces (BOOTSTRAP_ADMIN_NAME=Shop owner) and inline comments are safe.
+setting() {
+  local v
+  v=$(grep -E "^$1=" .env | tail -n 1 || true)
+  v=${v#*=}
+  v=${v%%[[:space:]]#*}
+  v=${v%"${v##*[![:space:]]}"}
+  v=${v#[\"\']}
+  v=${v%[\"\']}
+  printf '%s' "$v"
+}
+BACKUP_S3_ENDPOINT=$(setting BACKUP_S3_ENDPOINT)
+BACKUP_S3_BUCKET=$(setting BACKUP_S3_BUCKET)
+BACKUP_S3_ACCESS_KEY_ID=$(setting BACKUP_S3_ACCESS_KEY_ID)
+BACKUP_S3_SECRET_ACCESS_KEY=$(setting BACKUP_S3_SECRET_ACCESS_KEY)
+POSTGRES_USER=$(setting POSTGRES_USER)
+POSTGRES_DB=$(setting POSTGRES_DB)
+: "${BACKUP_S3_ENDPOINT:?}" "${BACKUP_S3_BUCKET:?}" "${BACKUP_S3_ACCESS_KEY_ID:?}" "${BACKUP_S3_SECRET_ACCESS_KEY:?}" "${POSTGRES_USER:?}" "${POSTGRES_DB:?}"
 
 export RCLONE_CONFIG_OFFSITE_TYPE=s3
 export RCLONE_CONFIG_OFFSITE_PROVIDER=Other
