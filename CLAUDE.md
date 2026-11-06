@@ -48,11 +48,14 @@ At scaffold time, use the latest stable versions and pin them.
 ## Commands
 
 - `npm run dev`: local dev server
-- `npm run lint`, `npm run typecheck` and `npm test`: run all three before every commit
-- `npm run test:e2e`: Playwright flows
-- `npm run db:generate`: create a migration from schema changes
+- `npm run lint`, `npm run typecheck` and `npm test`: run all three before every commit (`typecheck` runs `next typegen` first; `test` is the unit tests)
+- `npm run test:db`: database tests against `TEST_DATABASE_URL`, which they wipe
+- `npm run test:e2e`: Playwright flows; builds the app and resets and seeds `TEST_DATABASE_URL`
+- `npm run db:generate`: create a migration from schema changes (`-- --custom --name=x` for hand-written SQL)
 - `npm run db:migrate`: apply migrations
-- `npm run db:seed`: load synthetic seed data
+- `npm run db:seed`: wipe the local database and load synthetic seed data (`-- --customers=30000` for search testing)
+- `npm run create-admin -- --username=owner --name="Shop owner"`: add an admin from the command line
+- `npm run worker`: run the background jobs in their own process (normally they run inside the app)
 
 ## Conventions
 
