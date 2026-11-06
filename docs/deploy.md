@@ -60,7 +60,7 @@ docker compose -f docker-compose.prod.yml logs --tail=50 app
 
 On start the app applies database migrations, creates the first admin from `BOOTSTRAP_ADMIN_*` (only while there are no users), and starts the background jobs. **Then delete `BOOTSTRAP_ADMIN_PASSWORD` from `.env`.** The proprietor signs in, changes nothing else yet, and adds staff accounts in Settings → Users.
 
-Load the lenders and brands lists and the reward slabs from SPEC §3.5 in Settings before importing data. Register WhatsApp templates in Settings → Templates once Meta approves them.
+On the first start the app also loads the default lenders, brands and reward slabs (SPEC §3.5 and §3.7) into any of those lists that are empty. Check them in Settings before importing data. Register WhatsApp templates in Settings → Templates once Meta approves them.
 
 ## 5. Automatic deploys
 

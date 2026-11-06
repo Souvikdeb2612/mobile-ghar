@@ -115,3 +115,6 @@ Handover is four weeks out, by the end of November 2026. Live testing and traini
 
 The app is unaffected: it sends from whichever Cloud API number is configured.
 *Why:* The rest of the WhatsApp setup waits on this, and each route costs time, money or the shop's replies, so the client should choose.
+
+**2026-11-06: The default lenders, brands and reward slabs load on the first production start.** When the app starts with `MIGRATE_ON_START`, it fills any of the three lists that is still empty with the SPEC defaults, logged in the activity log as the system. Lists that have entries are never touched, and entries can only be switched off, so an admin's changes stay. Development databases get the same lists from `npm run db:seed`.
+*Why:* A local rehearsal of the production image showed that a new database started with all three lists empty. Staff couldn't record a finance sale or issue a voucher until the admin typed in 24 entries by hand, although SPEC §3.5 and §3.7 call these the defaults.

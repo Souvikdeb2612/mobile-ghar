@@ -1,5 +1,6 @@
 /**
- * Server start-up: apply migrations (production), create the first admin from
+ * Server start-up: apply migrations and fill empty lender, brand and slab lists
+ * with their defaults (production), create the first admin from
  * BOOTSTRAP_ADMIN_* when there are no users yet, then start background jobs.
  */
 import { SYSTEM_ACTOR } from "./actor";
@@ -7,6 +8,7 @@ import { getDb, getPool } from "./db";
 import { runMigrations } from "./db/migrate";
 import { getEnv } from "./env";
 import { errorMessage, log } from "./log";
+import { loadDefaultLists } from "./services/defaults";
 import { countUsers, createUser } from "./services/users";
 
 export async function boot(): Promise<void> {
@@ -15,6 +17,11 @@ export async function boot(): Promise<void> {
   if (env.MIGRATE_ON_START) {
     await runMigrations(db, getPool());
     log.info("Database migrations applied");
+    // Development databases get these lists from `npm run db:seed` instead.
+    const loaded = await loadDefaultLists(db);
+    if (loaded.lenders || loaded.brands || loaded.slabs) {
+      log.info("Loaded the default lenders, brands and reward slabs", loaded);
+    }
   }
 
   if (env.BOOTSTRAP_ADMIN_USERNAME && env.BOOTSTRAP_ADMIN_PASSWORD && (await countUsers(db)) === 0) {
