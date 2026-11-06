@@ -77,7 +77,7 @@ const MODELS: Record<string, Array<[string, number]>> = {
   OPPO: [["A79", 17_999], ["Reno 12", 32_999], ["F27", 22_999]],
   Realme: [["Narzo 70", 14_999], ["12 Pro", 25_999], ["C65", 9_999]],
   Redmi: [["Note 13", 17_999], ["13C", 8_999], ["Note 13 Pro", 24_999]],
-  "Google Pixel": [["Pixel 8a", 52_999], ["Pixel 9", 79_999]],
+  "Google Pixel": [["8a", 52_999], ["9", 79_999]],
   Motorola: [["G54", 15_999], ["Edge 50", 27_999]],
   Nothing: [["Phone (2a)", 23_999], ["Phone (3)", 44_999]],
   POCO: [["X6", 21_999], ["M6", 9_499]],

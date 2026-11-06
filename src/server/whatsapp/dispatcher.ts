@@ -12,6 +12,7 @@ import { maskMobile } from "@/lib/phone";
 import { SYSTEM_ACTOR, type Actor } from "../actor";
 import { audit } from "../audit";
 import type { Db, DbOrTx } from "../db";
+import { ref } from "../db/sql";
 import { campaigns, customers, emiPlans, emiReminders, messages, messageTemplates } from "../db/schema";
 import { errorMessage, log } from "../log";
 import { getSetting } from "../settings";
@@ -268,7 +269,7 @@ export async function refreshCampaignStatuses(db: DbOrTx, now = new Date()) {
     .where(
       and(
         eq(campaigns.status, "queued"),
-        sql`exists (select 1 from messages m where m.campaign_id = ${campaigns.id} and m.status <> 'queued')`,
+        sql`exists (select 1 from messages m where m.campaign_id = ${ref(campaigns.id)} and m.status <> 'queued')`,
       ),
     );
   await db
@@ -277,7 +278,7 @@ export async function refreshCampaignStatuses(db: DbOrTx, now = new Date()) {
     .where(
       and(
         sql`${campaigns.status} in ('queued', 'sending')`,
-        sql`not exists (select 1 from messages m where m.campaign_id = ${campaigns.id} and m.status = 'queued')`,
+        sql`not exists (select 1 from messages m where m.campaign_id = ${ref(campaigns.id)} and m.status = 'queued')`,
       ),
     );
 }

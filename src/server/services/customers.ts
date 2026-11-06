@@ -5,6 +5,7 @@ import type { CustomerInput } from "@/lib/schemas";
 import { assertCan, type Actor } from "../actor";
 import { audit, diff, snapshot } from "../audit";
 import type { Db, DbOrTx } from "../db";
+import { ref } from "../db/sql";
 import {
   auditLog,
   brands,
@@ -90,7 +91,7 @@ export async function skipQueuedMessages(tx: DbOrTx, customerId: number, reason:
     .where(and(eq(messages.customerId, customerId), eq(messages.status, "queued")));
 }
 
-export async function createCustomer(db: Db, actor: Actor, input: CustomerInput): Promise<number> {
+export async function createCustomer(db: DbOrTx, actor: Actor, input: CustomerInput): Promise<number> {
   assertCan(actor, "editRecords");
   return db.transaction(async (tx) => {
     const existing = await findCustomerByMobile(tx, input.mobile);
@@ -222,7 +223,7 @@ export async function getCustomerDetail(db: DbOrTx, id: number, opts: { withActi
     .select({
       voucher: vouchers,
       issueBillNo: vouchers.issueBillNo,
-      redeemedBillNo: sql<string | null>`(select p.bill_no from purchases p where p.id = ${vouchers.redeemedPurchaseId})`,
+      redeemedBillNo: sql<string | null>`(select p.bill_no from purchases p where p.id = ${ref(vouchers.redeemedPurchaseId)})`,
     })
     .from(vouchers)
     .where(eq(vouchers.customerId, id))
@@ -344,7 +345,7 @@ export async function listCustomers(db: DbOrTx, f: CustomerListFilters) {
   if (f.purchasedTo) purchaseConds.push(sql`p.purchase_date <= ${f.purchasedTo}`);
   if (purchaseConds.length) {
     conds.push(
-      sql`exists (select 1 from purchases p where p.customer_id = ${customers.id} and p.archived_at is null and ${sql.join(purchaseConds, sql` and `)})`,
+      sql`exists (select 1 from purchases p where p.customer_id = ${ref(customers.id)} and p.archived_at is null and ${sql.join(purchaseConds, sql` and `)})`,
     );
   }
   if (f.dueFrom || f.dueTo) {
@@ -352,7 +353,7 @@ export async function listCustomers(db: DbOrTx, f: CustomerListFilters) {
     if (f.dueFrom) dueConds.push(sql`e.next_due_date >= ${f.dueFrom}`);
     if (f.dueTo) dueConds.push(sql`e.next_due_date <= ${f.dueTo}`);
     conds.push(
-      sql`exists (select 1 from emi_plans e join purchases p on p.id = e.purchase_id where p.customer_id = ${customers.id} and e.status = 'active' and e.archived_at is null and p.archived_at is null and ${sql.join(dueConds, sql` and `)})`,
+      sql`exists (select 1 from emi_plans e join purchases p on p.id = e.purchase_id where p.customer_id = ${ref(customers.id)} and e.status = 'active' and e.archived_at is null and p.archived_at is null and ${sql.join(dueConds, sql` and `)})`,
     );
   }
 
@@ -366,10 +367,10 @@ export async function listCustomers(db: DbOrTx, f: CustomerListFilters) {
         mobile: customers.mobile,
         optedOutAt: customers.optedOutAt,
         archivedAt: customers.archivedAt,
-        latestPhone: sql<string | null>`(select concat_ws(' ', b.name, p.model) from purchases p left join brands b on b.id = p.brand_id where p.customer_id = ${customers.id} and p.archived_at is null order by p.purchase_date desc, p.id desc limit 1)`,
-        latestPurchaseDate: sql<string | null>`(select p.purchase_date::text from purchases p where p.customer_id = ${customers.id} and p.archived_at is null order by p.purchase_date desc, p.id desc limit 1)`,
-        nextDueDate: sql<string | null>`(select min(e.next_due_date)::text from emi_plans e join purchases p on p.id = e.purchase_id where p.customer_id = ${customers.id} and e.status = 'active' and e.archived_at is null and p.archived_at is null)`,
-        purchaseCount: sql<number>`(select count(*)::int from purchases p where p.customer_id = ${customers.id} and p.archived_at is null)`,
+        latestPhone: sql<string | null>`(select concat_ws(' ', b.name, p.model) from purchases p left join brands b on b.id = p.brand_id where p.customer_id = ${ref(customers.id)} and p.archived_at is null order by p.purchase_date desc, p.id desc limit 1)`,
+        latestPurchaseDate: sql<string | null>`(select p.purchase_date::text from purchases p where p.customer_id = ${ref(customers.id)} and p.archived_at is null order by p.purchase_date desc, p.id desc limit 1)`,
+        nextDueDate: sql<string | null>`(select min(e.next_due_date)::text from emi_plans e join purchases p on p.id = e.purchase_id where p.customer_id = ${ref(customers.id)} and e.status = 'active' and e.archived_at is null and p.archived_at is null)`,
+        purchaseCount: sql<number>`(select count(*)::int from purchases p where p.customer_id = ${ref(customers.id)} and p.archived_at is null)`,
       })
       .from(customers)
       .where(where)

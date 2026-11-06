@@ -12,6 +12,7 @@ import { effectiveVoucherStatus, issueProblem, redeemProblem, voucherExpiryDate,
 import { assertCan, SYSTEM_ACTOR, type Actor } from "../actor";
 import { audit, auditMany } from "../audit";
 import type { Db, DbOrTx } from "../db";
+import { ref } from "../db/sql";
 import { brands, customers, purchases, rewardSlabs, vouchers } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
 import { getSetting } from "../settings";
@@ -149,7 +150,7 @@ export async function findVouchersByCard(db: DbOrTx, rawCard: string) {
       voucher: vouchers,
       customerName: customers.name,
       customerMobile: customers.mobile,
-      redeemedBillNo: sql<string | null>`(select p.bill_no from purchases p where p.id = ${vouchers.redeemedPurchaseId})`,
+      redeemedBillNo: sql<string | null>`(select p.bill_no from purchases p where p.id = ${ref(vouchers.redeemedPurchaseId)})`,
     })
     .from(vouchers)
     .innerJoin(customers, eq(customers.id, vouchers.customerId))
@@ -359,12 +360,12 @@ export async function getVoucherDetail(db: DbOrTx, voucherId: number) {
       voucher: vouchers,
       customerName: customers.name,
       customerMobile: customers.mobile,
-      issuedByName: sql<string | null>`(select u.name from users u where u.id = ${vouchers.issuedBy})`,
-      redeemedByName: sql<string | null>`(select u.name from users u where u.id = ${vouchers.redeemedBy})`,
-      cancelledByName: sql<string | null>`(select u.name from users u where u.id = ${vouchers.cancelledBy})`,
-      issuePurchaseAmountPaise: sql<number>`(select p.amount_paise from purchases p where p.id = ${vouchers.issuePurchaseId})`,
-      redeemedBillNo: sql<string | null>`(select p.bill_no from purchases p where p.id = ${vouchers.redeemedPurchaseId})`,
-      redeemedCustomerId: sql<number | null>`(select p.customer_id from purchases p where p.id = ${vouchers.redeemedPurchaseId})`,
+      issuedByName: sql<string | null>`(select u.name from users u where u.id = ${ref(vouchers.issuedBy)})`,
+      redeemedByName: sql<string | null>`(select u.name from users u where u.id = ${ref(vouchers.redeemedBy)})`,
+      cancelledByName: sql<string | null>`(select u.name from users u where u.id = ${ref(vouchers.cancelledBy)})`,
+      issuePurchaseAmountPaise: sql<number>`(select p.amount_paise from purchases p where p.id = ${ref(vouchers.issuePurchaseId)})`,
+      redeemedBillNo: sql<string | null>`(select p.bill_no from purchases p where p.id = ${ref(vouchers.redeemedPurchaseId)})`,
+      redeemedCustomerId: sql<number | null>`(select p.customer_id from purchases p where p.id = ${ref(vouchers.redeemedPurchaseId)})`,
     })
     .from(vouchers)
     .innerJoin(customers, eq(customers.id, vouchers.customerId))

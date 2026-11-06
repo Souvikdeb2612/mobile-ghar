@@ -9,6 +9,7 @@ import { addDays, istDateOf, istMinutesOfDay, parseTimeOfDay, type PlainDate } f
 import { planRemindersForToday } from "@/lib/reminder-plan";
 import { SYSTEM_ACTOR } from "../actor";
 import type { Db } from "../db";
+import { ref } from "../db/sql";
 import { customers, emiPlans, purchases } from "../db/schema";
 import { log } from "../log";
 import { getSetting } from "../settings";
@@ -28,7 +29,7 @@ const eligible = (today: PlainDate) => [
 ];
 
 /** Instalment number of the next unpaid instalment, in SQL. */
-const nextInstalmentSql = sql`(${emiPlans.paidAmountPaise} / ${emiPlans.emiAmountPaise}) + 1`;
+const nextInstalmentSql = sql`(${ref(emiPlans.paidAmountPaise)} / ${ref(emiPlans.emiAmountPaise)}) + 1`;
 
 export async function scheduleReminders(db: Db, now = new Date()): Promise<ReminderRun> {
   const settings = await getSetting(db, "reminders");
@@ -51,7 +52,7 @@ export async function scheduleReminders(db: Db, now = new Date()): Promise<Remin
       and(
         ...eligible(today),
         lte(emiPlans.nextDueDate, horizon),
-        sql`not exists (select 1 from emi_reminders r where r.emi_plan_id = ${emiPlans.id} and r.kind = 'first' and r.instalment_no = ${nextInstalmentSql})`,
+        sql`not exists (select 1 from emi_reminders r where r.emi_plan_id = ${ref(emiPlans.id)} and r.kind = 'first' and r.instalment_no = ${nextInstalmentSql})`,
       ),
     )
     .orderBy(asc(emiPlans.nextDueDate), asc(emiPlans.id));
@@ -94,7 +95,7 @@ export async function scheduleReminders(db: Db, now = new Date()): Promise<Remin
           isNull(customers.archivedAt),
           isNull(customers.optedOutAt),
           eq(emiPlans.nextDueDate, today),
-          sql`not exists (select 1 from emi_reminders r where r.emi_plan_id = ${emiPlans.id} and r.kind = 'second' and r.instalment_no = ${nextInstalmentSql})`,
+          sql`not exists (select 1 from emi_reminders r where r.emi_plan_id = ${ref(emiPlans.id)} and r.kind = 'second' and r.instalment_no = ${nextInstalmentSql})`,
         ),
       );
     for (const { planId } of dueToday) {

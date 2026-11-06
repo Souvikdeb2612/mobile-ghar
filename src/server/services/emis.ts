@@ -5,6 +5,7 @@ import { derivePlanState, emiTermsProblems, nextInstalmentNo, type EmiTerms } fr
 import { assertCan, type Actor } from "../actor";
 import { audit, diff, snapshot } from "../audit";
 import type { Db, DbOrTx } from "../db";
+import { ref } from "../db/sql";
 import { brands, customers, emiPlans, emiReminders, lenders, messages, purchases, users } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
 
@@ -349,7 +350,7 @@ export async function listEmiPlans(db: DbOrTx, f: EmiListFilters, today = todayI
       optedOutAt: customers.optedOutAt,
       model: purchases.model,
       brandName: brands.name,
-      lastReminderAt: sql<string | null>`(select max(r.created_at)::text from emi_reminders r where r.emi_plan_id = ${emiPlans.id})`,
+      lastReminderAt: sql<string | null>`(select max(r.created_at)::text from emi_reminders r where r.emi_plan_id = ${ref(emiPlans.id)})`,
     })
     .from(emiPlans)
     .innerJoin(purchases, eq(purchases.id, emiPlans.purchaseId))

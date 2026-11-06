@@ -1,0 +1,34 @@
+import { notFound } from "next/navigation";
+import { PageHeader } from "@/components/page";
+import { todayIST } from "@/lib/dates";
+import { Alert } from "@/components/ui/alert";
+import { formatMobile } from "@/lib/phone";
+import { getDb } from "@/server/db";
+import { getCustomer } from "@/server/services/customers";
+import { listEntries } from "@/server/services/reference";
+import { requirePermission } from "@/server/session";
+import { PurchaseForm } from "../../../forms";
+
+export const metadata = { title: "Add purchase" };
+
+export default async function NewPurchasePage({ params }: PageProps<"/customers/[id]/purchases/new">) {
+  await requirePermission("editRecords");
+  const { id } = await params;
+  const db = getDb();
+  const customer = /^\d+$/.test(id) ? await getCustomer(db, Number(id)) : null;
+  if (!customer) notFound();
+  return (
+    <div className="mx-auto max-w-3xl">
+      <PageHeader
+        title="Add purchase"
+        description={`${customer.name} · ${formatMobile(customer.mobile)}`}
+        back={{ href: `/customers/${customer.id}`, label: customer.name }}
+      />
+      {customer.archivedAt ? (
+        <Alert tone="warning">This customer is archived. Ask the admin to restore the record first.</Alert>
+      ) : (
+        <PurchaseForm customerId={customer.id} brands={await listEntries(db, "brand")} lenders={await listEntries(db, "lender")} today={todayIST()} />
+      )}
+    </div>
+  );
+}

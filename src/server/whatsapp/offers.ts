@@ -12,6 +12,7 @@ import { cleanParam } from "@/lib/templates";
 import { assertCan, type Actor } from "../actor";
 import { audit } from "../audit";
 import type { Db, DbOrTx } from "../db";
+import { ref } from "../db/sql";
 import { campaigns, customers, messages, users, type CampaignFilters, type TemplateVariableSource } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
 import { offerTemplateGroups, type Template } from "../services/templates";
@@ -51,11 +52,11 @@ export function audienceConditions(f: CampaignFilters): SQL[] {
   if (f.purchasedTo) p.push(sql`p.purchase_date <= ${f.purchasedTo}`);
   if (p.length) {
     conds.push(
-      sql`exists (select 1 from purchases p where p.customer_id = ${customers.id} and p.archived_at is null and ${sql.join(p, sql` and `)})`,
+      sql`exists (select 1 from purchases p where p.customer_id = ${ref(customers.id)} and p.archived_at is null and ${sql.join(p, sql` and `)})`,
     );
   }
   if (f.activeEmi) {
-    const hasActive = sql`exists (select 1 from emi_plans e join purchases p on p.id = e.purchase_id where p.customer_id = ${customers.id} and e.status = 'active' and e.archived_at is null and p.archived_at is null)`;
+    const hasActive = sql`exists (select 1 from emi_plans e join purchases p on p.id = e.purchase_id where p.customer_id = ${ref(customers.id)} and e.status = 'active' and e.archived_at is null and p.archived_at is null)`;
     conds.push(f.activeEmi === "yes" ? hasActive : sql`not ${hasActive}`);
   }
   return conds;
@@ -105,7 +106,7 @@ export async function audienceSummary(
   };
 }
 
-const latestPhoneSql = sql<string | null>`(select concat_ws(' ', b.name, p.model) from purchases p left join brands b on b.id = p.brand_id where p.customer_id = ${customers.id} and p.archived_at is null order by p.purchase_date desc, p.id desc limit 1)`;
+const latestPhoneSql = sql<string | null>`(select concat_ws(' ', b.name, p.model) from purchases p left join brands b on b.id = p.brand_id where p.customer_id = ${ref(customers.id)} and p.archived_at is null order by p.purchase_date desc, p.id desc limit 1)`;
 
 export async function audienceRecipients(db: DbOrTx, f: CampaignFilters, limit?: number) {
   const query = db
@@ -285,8 +286,8 @@ export async function listCampaigns(db: DbOrTx) {
     .select({
       campaign: campaigns,
       createdByName: users.name,
-      sent: sql<number>`(select count(*)::int from messages m where m.campaign_id = ${campaigns.id} and m.status in ('sent','delivered','read'))`,
-      queued: sql<number>`(select count(*)::int from messages m where m.campaign_id = ${campaigns.id} and m.status = 'queued')`,
+      sent: sql<number>`(select count(*)::int from messages m where m.campaign_id = ${ref(campaigns.id)} and m.status in ('sent','delivered','read'))`,
+      queued: sql<number>`(select count(*)::int from messages m where m.campaign_id = ${ref(campaigns.id)} and m.status = 'queued')`,
     })
     .from(campaigns)
     .leftJoin(users, eq(users.id, campaigns.createdBy))

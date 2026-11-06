@@ -3,7 +3,7 @@
  * Each import is recorded with file name, user, time and counts. The uploaded
  * file is kept only until the import finishes or is cancelled.
  */
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { assertCan, type Actor } from "../actor";
 import { audit } from "../audit";
 import type { Db, DbOrTx } from "../db";
@@ -32,7 +32,7 @@ const jobColumns = {
   startedAt: importJobs.startedAt,
   finishedAt: importJobs.finishedAt,
   createdByName: users.name,
-  hasFile: importJobs.fileData,
+  hasFile: sql<boolean>`${importJobs.fileData} is not null`,
 };
 
 export async function listImportJobs(db: DbOrTx) {
@@ -53,9 +53,7 @@ export async function getImportJob(db: DbOrTx, id: number) {
     .from(importJobs)
     .innerJoin(users, eq(users.id, importJobs.createdBy))
     .where(eq(importJobs.id, id));
-  if (!row) return null;
-  const { hasFile, ...rest } = row;
-  return { ...rest, hasFile: Boolean(hasFile) };
+  return row ?? null;
 }
 
 export async function createImportJob(

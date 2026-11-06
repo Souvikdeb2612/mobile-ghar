@@ -86,7 +86,7 @@ function purchaseValues(input: PurchaseInput) {
   };
 }
 
-export async function createPurchase(db: Db, actor: Actor, customerId: number, input: PurchaseInput): Promise<number> {
+export async function createPurchase(db: DbOrTx, actor: Actor, customerId: number, input: PurchaseInput): Promise<number> {
   assertCan(actor, "editRecords");
   return db.transaction(async (tx) => {
     const [customer] = await tx.select().from(customers).where(eq(customers.id, customerId)).for("share");
