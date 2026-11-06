@@ -1,0 +1,66 @@
+# Mobile Ghar dashboard: user guide
+
+For the proprietor and shop staff. Works on a phone or a laptop.
+
+## Signing in
+
+Open the shop's dashboard address and sign in with your own username and password. If you forget your password, ask the admin to reset it. After too many wrong passwords the app makes you wait 15 minutes.
+
+Sign out from the menu (on a phone: **More** at the bottom).
+
+## Finding a customer
+
+Use the search box at the top of every page. You can type:
+
+- a **mobile number** (`90000 12345`, with or without +91): opens the customer straight away;
+- an **IMEI** (15 digits): opens the customer who bought that phone;
+- a **bill number** or **voucher / VIP card number**;
+- part of a **name** (`rahul`).
+
+## A new customer or a new sale
+
+1. Tap **New customer or sale** and type the customer's mobile number.
+2. If they have bought from us before, the app says so. Tap **Add purchase for …** so all their phones stay on one record.
+3. For a new customer, fill in their name and details, then the purchase: bill number, date and amount from the Tally bill, the brand, model and IMEI.
+   - Dial `*#06#` on the phone, or read the box, for the IMEI. The app checks it; a typo is caught at once.
+   - Untick **This is a phone** for accessories (no IMEI needed).
+4. For a finance sale choose **Finance (EMI)** and fill in the finance company, EMI amount, number of EMIs and first EMI date.
+5. Tick **Customer agreed to receive offers on WhatsApp** only if they said yes, and choose how they agreed.
+
+## EMIs
+
+The **EMIs** page shows what is due this week, what is overdue, and all active plans.
+
+- **Update paid amount**: on the customer page, open *Update paid amount* and type the total paid so far, or tap *Record one EMI paid*. The next due date and balance update. When everything is paid, the plan closes by itself.
+- The finance company doesn't tell us about payments, so the paid amount is only as current as the last update. The app shows when it was last updated and by whom.
+- **Send reminder** sends a WhatsApp reminder now. Reminders also go out automatically a few days before each due date.
+
+Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed without a recorded payment) · **Closed**.
+
+## Vouchers
+
+- **Issue**: on the customer page, purchases that earn a voucher show **Issue ₹… voucher**. Type the number printed on the voucher card and give the card to the customer. The amount depends on the bill amount; vouchers are valid for 6 months.
+- **Redeem**: tap **Redeem voucher**, type the card number, then choose today's bill. Add today's purchase first if it isn't in the app yet. A voucher works once, never on the bill that earned it, and not after it expires.
+- **Rewards** lists active vouchers, those expiring in the next 30 days, used, expired and cancelled ones.
+
+## WhatsApp messages
+
+- EMI reminders go out by themselves. Customers who reply **STOP** get no more messages of any kind; the app records this immediately.
+- If a customer asks at the counter to stop messages, tick *Customer asked to stop all WhatsApp messages* on their record. Only the admin can undo this.
+- **Messages** shows every message and whether it was sent, delivered, read, failed or not sent (and why).
+- The app never shows WhatsApp chats. Reply to customers in the WhatsApp Business app as usual.
+
+## For the admin
+
+- **Offers**: Messages → New offer. Choose customers (brand, model, finance company, when they bought, active EMI, language), pick an approved template, check the preview and the cost, then send. Only customers who agreed to offers receive them. The monthly spending cap blocks offers that would cost too much.
+- **Imports**: upload an Excel or CSV export from Tally or your sheets, match the columns, run the dry run, read the report, then import. Importing the same file again updates records instead of duplicating them. Nothing is written back to Tally.
+- **Activity**: every change (who, what, when, before and after), every voucher and every message. It can't be edited or deleted.
+- **Settings**: reminder timing, message prices and the monthly cap, opt-out words, reward slabs and voucher validity, templates, finance companies and brands, and users.
+- **Users**: add staff, reset passwords, and deactivate people who leave. Deactivating signs them out at once.
+- **Archive** (customer or purchase page): hides a record without deleting it. Restore it the same way.
+
+## When something goes wrong
+
+- A red message under a field explains what to fix; what you typed is kept.
+- If a page won't load, check the internet connection and tap *Try again*.
+- If something keeps going wrong, note what you were doing and the time, and call Aestheria Studio.

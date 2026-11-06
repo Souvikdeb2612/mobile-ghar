@@ -1,6 +1,6 @@
 # SPEC: Mobile Ghar Customer, EMI & Rewards Dashboard
 
-Version 1.0, 4 November 2026. Written by Aestheria Studio.
+Version 1.1, 6 November 2026 (1.0 was 4 November 2026). Written by Aestheria Studio. Changes in 1.1 settle details found while building; each is explained in `docs/decisions.md`.
 
 This file is the source of truth for scope and rules. Where it conflicts with the client's original brief (`docs/client-brief/`), this file wins. Section 4 lists what is deliberately out of scope.
 
@@ -102,7 +102,7 @@ Rules:
 
 ### 3.4 WhatsApp messaging
 
-Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing WhatsApp Business number through Meta's coexistence feature. The shop keeps using the WhatsApp Business app for replies. Rules, limits and prices are in `docs/whatsapp.md`.
+Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing WhatsApp Business number through Meta's coexistence feature (to be confirmed: §9 question 16). The shop keeps using the WhatsApp Business app for replies. Rules, limits and prices are in `docs/whatsapp.md`.
 
 **EMI reminders** (utility template)
 
@@ -128,7 +128,7 @@ Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing 
 - Watch inbound messages for opt-out keywords: default `STOP` and `UNSUBSCRIBE`, plus Hindi, Bengali and Assamese equivalents agreed in Week 1. Opt-outs take effect immediately.
 - No inbox in this app. Replies are handled in the WhatsApp Business app.
 
-**Templates**: created and approved in Meta's WhatsApp Manager. The app keeps a registry of each template's name, language, category, purpose, variables and header type. Every template is needed in English, Hindi, Bengali and Assamese.
+**Templates**: created and approved in Meta's WhatsApp Manager. The app keeps a registry of each template's name, language, category, purpose, variables and header type, plus its name and language code in WhatsApp Manager and its body text for previews. Every template is needed in English, Hindi, Bengali and Assamese. Meta's template languages don't include Assamese, so an Assamese version is a separate template (for example `emi_reminder_as`, approved under Bengali) registered with the language Assamese (§9 question 14).
 
 ### 3.5 Rewards (VIP vouchers)
 
@@ -150,6 +150,9 @@ Rules:
 - **Redeem**: look up the card number, check it's active and in date, and record the redemption against a new purchase and bill. A voucher can be used once, and never on the bill that earned it.
 - **Statuses**: active, redeemed, expired (set automatically when validity ends), or cancelled (admin only, with a reason).
 - Issuing and redeeming run in a database transaction with a row lock, so a voucher can't be used twice even if two people try at once.
+- Slabs are compared in whole rupees (₹19,999.50 earns the ₹10,000–₹19,999 slab). A slab can have no upper limit.
+- "One voucher per bill" means per customer and bill number, since bill numbers can repeat across Tally companies. Cancelling a voucher frees its card number and its bill.
+- A voucher is valid through its expiry date, inclusive, and can only be used on a purchase dated on or after the day it was issued.
 - An **Expiring soon** list shows vouchers ending within 30 days.
 
 Several rules are still open. See section 9. Keep each one a setting, not hard-coded.
@@ -174,6 +177,7 @@ Several rules are still open. See section 9. Keep each one a setting, not hard-c
 | View the activity log | ✓ | |
 | Change settings and manage users | ✓ | |
 
+- Staff can also see the message log, because dashboard figures link to it. Clearing a customer's opt-out and seeing the customer page's recent activity are admin-only.
 - Each person has their own login. Admin creates staff accounts, resets passwords and deactivates users, which ends their sessions immediately.
 - Login attempts are rate-limited.
 - There are no hard deletes. Archived records are hidden from lists but kept.
@@ -219,41 +223,58 @@ Both lists can be added to by admin.
 
 ## 5. Data model (starting point)
 
-Money is integer paise. Times are UTC `timestamptz`. Due dates are `date`. Every table has `id`, `created_at` and `updated_at`. Records users can archive also have `archived_at`.
+Money is integer paise. Times are UTC `timestamptz`. Due dates and other calendar days are `date`. Every table has `id`, `created_at` and `updated_at`, except the append-only or derived tables `audit_log`, `login_attempts`, `inbound_events` and `purchase_imeis`. Records users can archive also have `archived_at`. As built (migrations in `drizzle/`):
 
 ```
-users            name, username (unique), password_hash, role (admin|staff), active
-customers        name, mobile (unique), alt_mobile, address, dob, vip_card_no (unique, null),
-                 language (en|hi|bn|as), offers_opt_in, offers_opt_in_at, offers_opt_in_source,
-                 opted_out_at, opt_out_reason, notes
-lenders          name (unique), active
-brands           name (unique), active
-purchases        customer_id, bill_no, purchase_date, brand_id, model, variant, colour,
-                 imei1 (unique), imei2 (unique, null), amount_paise, payment_type (cash|finance),
-                 lender_id (null), source (manual|import), import_id (null)
-emi_plans        purchase_id (unique), lender_id, agreement_no, down_payment_paise,
-                 emi_amount_paise, tenure_months, first_due_date, paid_amount_paise,
-                 paid_updated_at, next_due_date, status (active|closed), closed_at
-emi_reminders    emi_plan_id, instalment_no, kind (first|second|manual), message_id
-                 unique (emi_plan_id, instalment_no, kind) where kind <> 'manual'
-reward_slabs     min_paise, max_paise, reward_paise, active
-vouchers         customer_id, issue_purchase_id (unique), card_no (unique), amount_paise,
-                 issued_at, expires_at, status (active|redeemed|expired|cancelled),
-                 redeemed_purchase_id, redeemed_at, cancelled_reason, issued_by, redeemed_by
-message_templates meta_name, language, category (utility|marketing), purpose (emi_reminder|offer),
-                 variables (jsonb), header_type, active
-campaigns        name, template_id, filters (jsonb), recipient_count, est_cost_paise,
-                 status (draft|queued|sending|done|cancelled), created_by, sent_at
-messages         customer_id, template_id, campaign_id (null), category, wamid (unique),
-                 status (queued|sent|delivered|read|failed), error_code, est_cost_paise,
-                 sent_at, delivered_at
-inbound_events   customer_id (null), from_mobile, received_at, is_opt_out
-settings         key (unique), value (jsonb)
-audit_log        actor_id, action, entity, entity_id, before (jsonb), after (jsonb)
-import_jobs      kind, file_name, mapping (jsonb), status, counts (jsonb), errors (jsonb), created_by
+users             name, username (unique), email (placeholder), role (admin|staff), active
+                  (Better Auth's table; sessions, accounts and verifications sit beside it,
+                  and accounts.password holds the argon2id hash)
+login_attempts    username, ip, success                         (sign-in rate limits)
+customers         name, mobile (unique), alt_mobile, address, dob, vip_card_no (unique, null),
+                  language (en|hi|bn|as), offers_opt_in, offers_opt_in_at, offers_opt_in_source,
+                  opted_out_at, opt_out_reason, notes, source (manual|import), import_id, created_by
+lenders           name (unique), active
+brands            name (unique), active
+purchases         customer_id, bill_no, purchase_date, brand_id, model, variant, colour, is_phone,
+                  imei1 (unique), imei2 (unique, null), amount_paise, payment_type (cash|finance),
+                  lender_id (null), source (manual|import), import_id (null), created_by
+purchase_imeis    imei (primary key), purchase_id, slot          (kept by a trigger: an IMEI is
+                                                                 unique across both slots)
+emi_plans         purchase_id (unique), lender_id, agreement_no, down_payment_paise,
+                  emi_amount_paise, tenure_months, first_due_date, paid_amount_paise,
+                  paid_updated_at, paid_updated_by, next_due_date, status (active|closed),
+                  closed_at, closed_by, close_reason
+emi_reminders     emi_plan_id, instalment_no, due_date, kind (first|second|manual), message_id, created_by
+                  unique (emi_plan_id, instalment_no, kind) where kind <> 'manual'
+reward_slabs      min_paise, max_paise (null = no upper limit), reward_paise, active
+vouchers          customer_id, issue_purchase_id, issue_bill_no, card_no, amount_paise, issued_at,
+                  expires_on (last valid day), status (active|redeemed|expired|cancelled),
+                  redeemed_purchase_id, redeemed_at, expired_at, cancelled_at, cancelled_reason,
+                  cancelled_by, issued_by, redeemed_by
+                  unique card_no, issue_purchase_id and (customer_id, issue_bill_no)
+                  among vouchers that aren't cancelled
+message_templates name (shared by a template's language versions), language, meta_name,
+                  meta_language_code, category (utility|marketing), purpose (emi_reminder|offer),
+                  body, variables (jsonb), header_type (none|image|video), button_text, active
+campaigns         name, template_name, filters (jsonb), params (jsonb), recipient_count,
+                  excluded_counts (jsonb), est_cost_paise, status (draft|queued|sending|done|cancelled),
+                  created_by, sent_at, completed_at, cancelled_at, cancelled_by
+messages          customer_id, template_id, campaign_id (null), emi_plan_id (null), category,
+                  to_mobile, language, params (jsonb), wamid (unique),
+                  status (queued|sent|delivered|read|failed|skipped), error_code, error_title,
+                  est_cost_paise, send_mode (dry_run|allowlist|live), attempts, next_attempt_at,
+                  created_by, sent_at, delivered_at, read_at, failed_at
+inbound_events    wamid (unique), customer_id (null), from_mobile, received_at, is_opt_out,
+                  is_opt_in, keyword                              (message text isn't stored)
+settings          key (unique), value (jsonb), updated_by
+audit_log         actor_id (null = system), action, entity, entity_id, customer_id,
+                  before (jsonb), after (jsonb)                   (UPDATE and DELETE are refused)
+import_jobs       kind (customers|emi_payments), file_name, file_size, file_data (deleted when
+                  done), headers, row_count, mapping (jsonb), status, counts (jsonb),
+                  report (jsonb), error_message, created_by, checked_at, started_at, finished_at
 ```
 
-Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for partial search; `purchases.imei1`, `purchases.imei2` and `purchases.bill_no`; `emi_plans.next_due_date` where status is active; `vouchers.expires_at` where status is active.
+Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for partial search; `purchases.imei1`, `purchases.imei2` and `purchases.bill_no`; `emi_plans.next_due_date` where the plan is active and not archived; `vouchers.expires_on` where status is active; queued messages by category; `audit_log` by time, entity, customer, actor and action.
 
 ## 6. Validation rules
 
@@ -312,6 +333,9 @@ Build with the defaults below and keep each one a setting.
 | 11 | Subdomain name and DNS access | e.g. `app.<client-domain>` |
 | 12 | Number of staff accounts, and who gets admin | Proprietor is admin |
 | 13 | Was the cost preview and monthly cap promised to the client? | Build it; it's small |
+| 14 | Meta's template languages don't include Assamese. Will Meta approve Assamese text under Bengali (`bn`)? | Register Assamese versions as separate templates under `bn`; customers without a version in their language get English |
+| 15 | How much should the monthly spending cap for offers be? | ₹1,000 (Settings) |
+| 16 | Meta's coexistence guide (checked 6 November 2026) only lets Solution Partners and Tech Providers connect an existing WhatsApp Business app number to the Cloud API. Do we become a Tech Provider, go through a partner (BSP), or send from a new number? | Nothing in the app changes: it sends from whichever Cloud API number is configured. Test with Meta's test number until this is decided |
 
 ## 10. Milestones and acceptance
 

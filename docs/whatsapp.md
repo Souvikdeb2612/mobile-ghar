@@ -8,7 +8,9 @@ Researched in November 2026. Meta changes prices and rules often, so check Meta'
 2. **Business verification** in Meta Business Manager. This raises the messaging limit (see Limits) and should be started in Week 1, because it can take time.
 3. **WhatsApp Business Account and Cloud API app**, connected directly to Meta with no reseller (BSP), so there's no monthly platform fee.
 4. **The shop's existing number, via coexistence.** Meta's coexistence feature connects the existing WhatsApp Business app number to the Cloud API. The shop keeps using the app to chat. Once connected, the app's broadcast lists become read-only, so all bulk sends go through this system.
-5. **Webhooks**: subscribe to message statuses and inbound messages. Verify every webhook request's signature with the app secret, and answer Meta's subscription check with the verify token.
+
+   **Open (SPEC §9 question 16).** Meta's [coexistence guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users), checked 6 November 2026, says: "You must already be a Solution Partner or Tech Provider." Becoming a Tech Provider takes business verification, App Review for advanced access to `whatsapp_business_messaging` and `whatsapp_business_management`, and Embedded Signup with session logging. A coexistence number has a fixed throughput of 20 messages a second, which is plenty here. The other routes are a partner (BSP), which usually charges a monthly fee, or a new number used only by this app, whose replies wouldn't reach staff because the app has no inbox.
+5. **Webhooks**: subscribe to message statuses and inbound messages. Verify every webhook request's signature with the app secret, and answer Meta's subscription check with the verify token. The callback URL is `https://<app domain>/api/whatsapp/webhook`.
 
 ## Message categories and prices (India)
 
@@ -48,6 +50,7 @@ Read prices and the GST rate from settings. Spend so far this month uses actual 
 
 - Messages the business starts must use a template approved in WhatsApp Manager. Free-form text is only allowed inside a 24-hour service window, and those replies happen in the WhatsApp Business app.
 - Each template is needed in English, Hindi, Bengali and Assamese. Each customer gets their own language, falling back to English.
+- **Assamese isn't one of Meta's template languages** (checked November 2026; Bengali is, as `bn`). Submit the Assamese text as its own template, for example `emi_reminder_as` under Bengali, and register it in the app with the language Assamese. If Meta rejects that, Assamese customers get English (SPEC §9 question 14).
 - Templates can have an image or video header, variables and buttons (e.g. a link to a YouTube video).
 
 **Draft EMI reminder (utility).** Final wording is agreed in Week 1 and checked against the lenders' rules:
@@ -60,6 +63,8 @@ It's an informational reminder from the dealer, not a collection notice. It cont
 
 > Hi {{1}}, the new {{2}} is now at Mobile Ghar, Ambikapatty. Show this message at the counter for {{3}}. Reply STOP to stop offers.
 > Header: image. Button: "Watch video" (link).
+
+Note on the wording: an opt-out keyword stops *all* messages, EMI reminders included (SPEC §3.4), so "Reply STOP to stop all messages from Mobile Ghar" describes it more accurately than "stop offers". Agree the wording in Week 1.
 
 ## Limits
 
@@ -77,6 +82,7 @@ It's an informational reminder from the dealer, not a collection notice. It cont
 - **Offers** need opt-in, recorded with date and source (counter, a "YES" reply, a form).
 - **EMI reminders** go to finance customers as part of their purchase. They stop if the customer opts out.
 - **Opt-out keywords** set `opted_out_at` immediately and stop every message. Defaults are `STOP` and `UNSUBSCRIBE`, plus local-language equivalents in settings.
+- When Meta reports error 131050 (the person stopped marketing messages from the business inside WhatsApp), the app turns offers off for that customer. EMI reminders continue unless they opt out.
 
 ## Not used, and why
 

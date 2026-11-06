@@ -1,0 +1,18 @@
+/** Main navigation. Plain data, so server components can filter it by role. */
+export type NavItem = {
+  href: string;
+  label: string;
+  icon: "House" | "Users" | "CalendarClock" | "Gift" | "MessageCircle" | "History" | "Upload" | "Settings" | "Search";
+  adminOnly?: boolean;
+};
+
+export const NAV_ITEMS: NavItem[] = [
+  { href: "/", label: "Dashboard", icon: "House" },
+  { href: "/customers", label: "Customers", icon: "Users" },
+  { href: "/emis", label: "EMIs", icon: "CalendarClock" },
+  { href: "/rewards", label: "Rewards", icon: "Gift" },
+  { href: "/messages", label: "Messages", icon: "MessageCircle" },
+  { href: "/activity", label: "Activity", icon: "History", adminOnly: true },
+  { href: "/imports", label: "Imports", icon: "Upload", adminOnly: true },
+  { href: "/settings", label: "Settings", icon: "Settings", adminOnly: true },
+];

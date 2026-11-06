@@ -12,7 +12,7 @@ Built by Aestheria Studio. TallyPrime stays the shop's accounting and GST billin
 
 ## Status
 
-Approved and not yet scaffolded. The first task is in `CLAUDE.md`.
+Phase 1 is built: dashboard, customers and purchases, EMIs, WhatsApp reminders and offers, vouchers, activity log, imports, settings and users, with tests and deployment files. Next: settle the Week 1 questions in `SPEC.md` §9, register the approved templates, import real data and deploy (`docs/deploy.md`).
 
 | When | Milestone |
 | --- | --- |
@@ -33,18 +33,33 @@ Approved and not yet scaffolded. The first task is in `CLAUDE.md`.
 
 ## Local setup
 
-You'll need Node.js LTS and Docker Desktop. These steps work once the app has been scaffolded in Week 1:
+You'll need Node.js 22 (LTS) and Docker with Compose (Docker Desktop, or colima with Homebrew's `docker-compose` plugin).
 
 ```bash
-cp .env.example .env     # fill in local values
-docker compose up -d     # local Postgres
+cp .env.example .env     # set AUTH_SECRET: openssl rand -base64 32
+docker compose up -d     # local Postgres, plus a separate test database
 npm install
 npm run db:migrate
-npm run db:seed          # synthetic data only
-npm run dev
+npm run db:seed          # synthetic data only; add -- --customers=30000 for search testing
+npm run dev              # http://localhost:3000
 ```
 
+Sign in as `admin` / `mobileghar-admin` or `staff` / `mobileghar-staff` (seed accounts, development only).
+
 WhatsApp sending is off by default outside production (`WHATSAPP_SEND_MODE=dry-run`). To test with real messages, switch to `allowlist` and add your own number to `WHATSAPP_TEST_ALLOWLIST`.
+
+## Tests
+
+```bash
+npm run lint && npm run typecheck && npm test   # before every commit
+npm run test:db      # database tests; wipes TEST_DATABASE_URL
+npm run test:e2e     # builds the app and runs Playwright on TEST_DATABASE_URL
+npx tsx scripts/search-benchmark.ts             # search timings on the current data
+```
+
+## Deployment
+
+GitHub Actions runs the checks and builds the Docker image; a DigitalOcean droplet runs it with Postgres and Caddy. See [`docs/deploy.md`](docs/deploy.md). The shop's guide is [`docs/user-guide.md`](docs/user-guide.md).
 
 ## Repository layout
 
@@ -57,9 +72,20 @@ mobile-ghar/
 ├── docs/
 │   ├── whatsapp.md
 │   ├── decisions.md
+│   ├── deploy.md      production setup, backups, handover checklist
+│   ├── user-guide.md  for the shop's staff and proprietor
 │   ├── proposal.pdf
 │   └── client-brief/  client's original documents (reference only)
-├── src/               app code (created in Week 1)
+├── src/
+│   ├── app/           pages, server actions, webhook and health routes
+│   ├── components/    UI building blocks
+│   ├── lib/           pure rules: money, mobile, IMEI, EMI, slabs, vouchers, dates…
+│   └── server/        database, auth, services, WhatsApp, imports, background jobs
+├── drizzle/           migrations
+├── scripts/           migrate, seed, create-admin, worker, search benchmark
+├── tests/             unit, database and end-to-end tests
+├── deploy/            production compose file, Caddyfile, droplet, deploy and backup scripts
+├── Dockerfile
 └── data/              local import files; git-ignored, never committed
 ```
 

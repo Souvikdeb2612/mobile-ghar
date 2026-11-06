@@ -36,3 +36,85 @@ Handover is four weeks out, by the end of November 2026. Live testing and traini
 
 **2026-11-04: Source code and data belong to Mobile Ghar on full payment.**
 *Why:* This is in the agreed terms. Keep the repo free of anything that shouldn't be handed to the client.
+
+**2026-11-06: Stack versions, pinned exactly.** Next.js 16.4.5, React 19.3.1, Drizzle ORM 0.45.4, Better Auth 1.7.18, pg-boss 12.38.1, zod 4.6.7, Tailwind 4.3.4, Vitest 5.1.0, Playwright 1.65.0, Postgres 18.6 and Node 22.23.4 images.
+*Why:* Latest stable at scaffold time, with three deliberate exceptions. TypeScript is 6.0.3, not 7.x: typescript-eslint (used by `eslint-config-next`) supports TypeScript below 6.1, and 7 is the native rewrite without the JavaScript API the tooling uses. Drizzle 1.0 is still a release candidate. `.xlsx` files are read with exceljs because the `xlsx` package on npm is the old, unmaintained 0.18.5. ESLint 10 works with `eslint-config-next` 16.4.5 (checked), although three of its plugins don't list ESLint 10 as a peer yet, so npm prints peer warnings.
+
+**2026-11-06: Sign-in uses Better Auth only from the server, with argon2id passwords.**
+- The `users` table is Better Auth's user table plus `role` and `active`. Better Auth requires an email, so it holds the placeholder `<username>@users.invalid`. The password hash (argon2id via `@node-rs/argon2`) is in `accounts.password`, as Better Auth expects.
+- No `/api/auth` route is mounted, so there is no public sign-up or other auth endpoint; sign-in and sign-out are server actions.
+- Sign-in is limited to 5 failures per username and 20 per network address in 15 minutes, in our own `login_attempts` table, because Better Auth's limiter doesn't cover server-side calls.
+- Deactivating a user deletes their sessions in the same transaction, and a session hook refuses new sessions for inactive users. Sessions last 7 days.
+*Why:* SPEC §3.7 and CLAUDE.md (maintained library, argon2id or bcrypt, server-side permissions), with the smallest attack surface.
+
+**2026-11-06: Background jobs run inside the web process; migrations run on start-up in production.** `RUN_WORKER=true` starts pg-boss in the same Node process (`npm run worker` runs it separately if ever needed). With `MIGRATE_ON_START=true` the app applies migrations under an advisory lock before serving, and creates the first admin from `BOOTSTRAP_ADMIN_*` when there are no users.
+*Why:* One process fits the 1 GB droplet, and a deploy is just "pull the image and restart".
+
+**2026-11-06: WhatsApp prices are integer millipaise and GST is basis points.** Estimated cost = recipients × price × (1 + GST), rounded to the paisa. Spend counts queued, sent, delivered and read messages at their estimated cost; failed and skipped messages cost nothing.
+*Why:* Meta's prices have fractions of a paisa (₹0.8631), and money stays in integers (CLAUDE.md).
+
+**2026-11-06: The monthly spending cap for offers defaults to ₹1,000.**
+*Why:* SPEC §3.4 needs a cap but gives no amount. It's an admin setting; agree the figure with the client (added to SPEC §9).
+
+**2026-11-06: Messages deliberately not sent are recorded as `skipped`, with the reason.** Reasons: dry run, not on the test allowlist, opted out, not opted in, archived, plan closed, instalment already paid, due date passed, offer cancelled.
+*Why:* The log should show that a reminder was considered and why it didn't go, without counting it as sent, failed or billed.
+
+**2026-11-06: Assamese templates are registered as separate WhatsApp templates.** Meta's list of template languages (checked November 2026) has Bengali (`bn`) but no Assamese. The registry keeps our template name (shared by its language versions) separate from the WhatsApp Manager name and language code, so an Assamese version can be, for example, `emi_reminder_as` approved under `bn`. Customers with no version in their language get English.
+*Why:* SPEC §3.4 needs all four languages. Confirm in Week 1 that Meta approves Assamese text under `bn` (added to SPEC §9).
+
+**2026-11-06: Reminder pacing and safety.** When more first reminders fall on a day than the daily limit allows, the scheduler starts some up to 14 days earlier, never later. Just before sending, the dispatcher re-checks opt-out, plan status and payments; it skips a reminder whose instalment was paid meanwhile or whose due date passed while it waited. Manual reminders are limited to one per plan every 10 minutes.
+*Why:* docs/whatsapp.md (pacing, opt-outs) and avoiding duplicate or stale reminders.
+
+**2026-11-06: Opt-outs and opt-ins.** `STOP` and `UNSUBSCRIBE` opt out of everything at once; a reply of `YES` records consent to offers (SPEC §9 Q10). Both lists are settings; the Hindi, Bengali and Assamese words are added once agreed in Week 1. Meta's error 131050 (the person stopped marketing messages in WhatsApp) turns offers off for that customer. Staff can record an opt-out; only the admin can clear one.
+*Why:* Opt-outs must take effect immediately and stop all messages (CLAUDE.md), and restarting messages to someone who said stop shouldn't be a counter-staff decision.
+
+**2026-11-06: Who sees what, beyond the SPEC §3.7 table.** Staff can see the message log, because dashboard figures link to it. The "recent activity" section of the customer page is admin-only, like the activity log.
+*Why:* Keeps the table's intent: the activity log is admin-only, everything else in "view" is open to staff.
+
+**2026-11-06: Voucher rules where SPEC §3.5 leaves room.**
+- One active voucher per bill means per customer and bill number, because bill numbers can repeat across the 13 Tally companies.
+- A cancelled voucher frees its card number and its bill, so a mistyped card can be reissued.
+- A voucher is valid through its expiry date (IST), inclusive.
+- It can only be used on a purchase dated on or after the day it was issued.
+- Slabs are compared in whole rupees, so ₹19,999.50 falls in the ₹10,000–₹19,999 slab instead of a gap.
+- The SPEC §9 Q2 default (₹3,000 above ₹2,00,000) is a seventh slab with no upper limit, so the admin can change it.
+- SPEC §9 Q1 (per bill) and Q5 (pre-printed cards) are built as their defaults. Their alternatives aren't defined yet, so there is no switch for them.
+*Why:* Each follows from the spec's wording and keeps the open questions as data or settings.
+
+**2026-11-06: Purchases can be non-phone items; IMEIs are unique across both slots.** `purchases.is_phone` lets accessories have no IMEI. A `purchase_imeis` table, kept in step by a trigger, makes an IMEI unique across `imei1` and `imei2` of all purchases. Bill numbers aren't unique (multi-item bills, several Tally companies).
+*Why:* SPEC §3.2 says IMEI 1 is "required for phones" and unique across all purchases; separate unique indexes on each column can't prevent the same IMEI in both columns.
+
+**2026-11-06: Imports run one engine for the dry run and the import.** Each row is checked against the database and earlier rows of the file, then written in its own savepoint, so a bad row fails alone. Files stay in the database only until the import finishes or is cancelled (abandoned uploads are deleted after a day). Dates are read day-first. Unknown brands and lenders fail the row until they're added to the lists. Finance rows without EMI details import without a plan, with a note.
+*Why:* SPEC §3.8: the dry run must match the import, re-imports must not duplicate, files must not linger.
+
+**2026-11-06: Activity log details.** Updates record only the changed fields, before and after. Imported records get the same entries as manual ones, tagged with the import. `audit_log`, `login_attempts`, `inbound_events` and `purchase_imeis` have no `updated_at`, because they're append-only or derived.
+*Why:* SPEC §3.6 asks for record, field, before and after, and an append-only log.
+
+**2026-11-06: Synthetic seed numbers are +91 90000 xxxxx.**
+*Why:* CLAUDE.md's `+91 90000 0xxxx` pattern holds only 10,000 numbers; 30,000 customers need the next two blocks too.
+
+**2026-11-06: Deployment.** GitHub Actions runs every check, builds the image for linux/amd64 and pushes it to GitHub Container Registry; deploying over SSH is switched on with the `DEPLOY_ENABLED` variable. On the droplet, Docker Compose runs the app, Postgres (tuned for 1 GB) and Caddy, with 2 GB of swap. `backup.sh` uploads a nightly `pg_dump` with rclone and keeps 30 days; `restore.sh --test` checks a backup in a scratch database. See docs/deploy.md.
+*Why:* CLAUDE.md (build in CI, never on the droplet) and SPEC §3.9.
+
+**2026-11-06: Fixes from an independent code review.** These change or add rules, so they are recorded here:
+- **Sign-in limits:** 5 failures per username from one network address, 20 per username from anywhere, and 20 per address, in 15 minutes. Attempts for a username run one at a time, so parallel requests can't skip the count. A password reset by the admin clears the lockout. (Replaces "5 per username" above: an attacker could otherwise keep the only admin locked out with 5 guesses.)
+- **Offer spend:** messages still waiting to send always count toward the current month, so an offer queued at the end of last month can't make room under this month's cap. The cap check uses the same rounded per-message cost that spend adds up.
+- **Offer text:** text typed for an offer goes into each language version by the variable's label, not its placeholder number. Sending is blocked if a version's labels don't match.
+- **Consent:** saving an edit form changes opt-in or opt-out only if that box was changed, so a STOP that arrived while the form was open survives. A STOP or YES received before a number became a customer (or before it was moved to one) is applied when the customer is added or imported.
+- **Paid amount:** the purchase edit form no longer sends the paid amount; it changes only through "Update paid amount" or imports. Imports re-read each plan under a lock and change only what the file changes, so a plan closed during an import stays closed.
+- **Vouchers:** correcting a purchase's bill number carries over to the voucher it earned.
+- **Reminders:** automatic reminders are queued only within 3 hours after the send time. A missed day is caught up the next day while the due date is still ahead. At start-up in allowlist or live mode, reminders that were only recorded in dry-run (or, for live, test) mode are released, so the real ones go out. Reminders for an archived purchase are skipped. A message goes to the customer's current number, even if it changed while the message waited.
+- **Sending:** a request that times out isn't retried, because Meta may already have accepted it.
+- **Sign-in redirect:** the `next` path must stay on this site.
+*Why:* Each was a confirmed path to a wrong charge, an unwanted message or a security gap.
+
+**2026-11-06: Coexistence on the shop's number needs a decision (SPEC §9 Q16).** Meta's coexistence guide, checked today, says only Solution Partners and Tech Providers can connect a WhatsApp Business app number to the Cloud API. The 2026-11-03 plan (direct with Meta, no BSP, the shop's existing number) therefore needs one of these:
+- becoming a Tech Provider (Aestheria Studio or Mobile Ghar), which needs business verification and App Review;
+- a partner (BSP), which usually charges a monthly fee, so the client must agree;
+- a new number used only by the app, whose replies wouldn't reach staff.
+
+The app is unaffected: it sends from whichever Cloud API number is configured.
+*Why:* The rest of the WhatsApp setup waits on this, and each route costs time, money or the shop's replies, so the client should choose.
+
+**2026-11-06: The default lenders, brands and reward slabs load on the first production start.** When the app starts with `MIGRATE_ON_START`, it fills any of the three lists that is still empty with the SPEC defaults, logged in the activity log as the system. Lists that have entries are never touched, and entries can only be switched off, so an admin's changes stay. Development databases get the same lists from `npm run db:seed`.
+*Why:* A local rehearsal of the production image showed that a new database started with all three lists empty. Staff couldn't record a finance sale or issue a voucher until the admin typed in 24 entries by hand, although SPEC §3.5 and §3.7 call these the defaults.

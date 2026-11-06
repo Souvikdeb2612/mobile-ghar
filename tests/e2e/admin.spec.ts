@@ -1,0 +1,46 @@
+import { expect, test } from "@playwright/test";
+import { ADMIN, signIn, STAFF } from "./helpers";
+
+test("staff can't open admin pages, even by typing the address", async ({ page }) => {
+  await signIn(page, STAFF);
+  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  for (const path of ["/settings", "/activity", "/imports", "/messages/offers/new"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "Admin only" })).toBeVisible();
+  }
+});
+
+test("wrong password is refused", async ({ page }) => {
+  await page.goto("/sign-in");
+  await page.getByLabel("Username").fill("admin");
+  await page.getByLabel("Password").fill("not-the-password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Username or password is incorrect.")).toBeVisible();
+});
+
+test("an offer shows recipients, exclusions and cost, and the cap blocks overspending", async ({ page }) => {
+  await signIn(page, ADMIN);
+  // Lower the cap so this selection goes over it.
+  await page.goto("/settings");
+  await page.getByLabel("Monthly spending cap for offers (₹)").fill("1");
+  await page.getByRole("button", { name: "Save messaging settings" }).click();
+  await expect(page.getByText("Saved.").first()).toBeVisible();
+
+  await page.goto("/messages/offers/new");
+  await page.getByRole("button", { name: "Count customers" }).click();
+  await expect(page.getByText(/can receive this offer/)).toBeVisible();
+  await expect(page.getByText(/haven't agreed to offers/)).toBeVisible();
+  await page.getByLabel("Approved template").selectOption("new_model_offer");
+  await page.getByRole("button", { name: /Preview and review cost/ }).click();
+  await page.getByLabel(/New model/).fill("Galaxy S26");
+  await page.getByLabel(/^Offer/).fill("₹1,000 off");
+  await page.getByLabel(/Header image link/).fill("https://example.com/offer.jpg");
+  await page.getByRole("button", { name: /Update preview and cost/ }).click();
+  await expect(page.getByText("Hi ", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("This offer would go over the monthly cap")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Send offer/ })).toHaveCount(0);
+
+  // The activity log shows the settings change.
+  await page.goto("/activity?type=settings");
+  await expect(page.getByText("Settings changed").first()).toBeVisible();
+});
