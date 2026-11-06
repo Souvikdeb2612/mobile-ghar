@@ -102,7 +102,7 @@ Rules:
 
 ### 3.4 WhatsApp messaging
 
-Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing WhatsApp Business number through Meta's coexistence feature. The shop keeps using the WhatsApp Business app for replies. Rules, limits and prices are in `docs/whatsapp.md`.
+Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing WhatsApp Business number through Meta's coexistence feature (to be confirmed: §9 question 16). The shop keeps using the WhatsApp Business app for replies. Rules, limits and prices are in `docs/whatsapp.md`.
 
 **EMI reminders** (utility template)
 
@@ -335,6 +335,7 @@ Build with the defaults below and keep each one a setting.
 | 13 | Was the cost preview and monthly cap promised to the client? | Build it; it's small |
 | 14 | Meta's template languages don't include Assamese. Will Meta approve Assamese text under Bengali (`bn`)? | Register Assamese versions as separate templates under `bn`; customers without a version in their language get English |
 | 15 | How much should the monthly spending cap for offers be? | ₹1,000 (Settings) |
+| 16 | Meta's coexistence guide (checked 6 November 2026) only lets Solution Partners and Tech Providers connect an existing WhatsApp Business app number to the Cloud API. Do we become a Tech Provider, go through a partner (BSP), or send from a new number? | Nothing in the app changes: it sends from whichever Cloud API number is configured. Test with Meta's test number until this is decided |
 
 ## 10. Milestones and acceptance
 

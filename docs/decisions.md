@@ -107,3 +107,11 @@ Handover is four weeks out, by the end of November 2026. Live testing and traini
 - **Sending:** a request that times out isn't retried, because Meta may already have accepted it.
 - **Sign-in redirect:** the `next` path must stay on this site.
 *Why:* Each was a confirmed path to a wrong charge, an unwanted message or a security gap.
+
+**2026-11-06: Coexistence on the shop's number needs a decision (SPEC §9 Q16).** Meta's coexistence guide, checked today, says only Solution Partners and Tech Providers can connect a WhatsApp Business app number to the Cloud API. The 2026-11-03 plan (direct with Meta, no BSP, the shop's existing number) therefore needs one of these:
+- becoming a Tech Provider (Aestheria Studio or Mobile Ghar), which needs business verification and App Review;
+- a partner (BSP), which usually charges a monthly fee, so the client must agree;
+- a new number used only by the app, whose replies wouldn't reach staff.
+
+The app is unaffected: it sends from whichever Cloud API number is configured.
+*Why:* The rest of the WhatsApp setup waits on this, and each route costs time, money or the shop's replies, so the client should choose.

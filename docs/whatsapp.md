@@ -8,6 +8,8 @@ Researched in November 2026. Meta changes prices and rules often, so check Meta'
 2. **Business verification** in Meta Business Manager. This raises the messaging limit (see Limits) and should be started in Week 1, because it can take time.
 3. **WhatsApp Business Account and Cloud API app**, connected directly to Meta with no reseller (BSP), so there's no monthly platform fee.
 4. **The shop's existing number, via coexistence.** Meta's coexistence feature connects the existing WhatsApp Business app number to the Cloud API. The shop keeps using the app to chat. Once connected, the app's broadcast lists become read-only, so all bulk sends go through this system.
+
+   **Open (SPEC §9 question 16).** Meta's [coexistence guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users), checked 6 November 2026, says: "You must already be a Solution Partner or Tech Provider." Becoming a Tech Provider takes business verification, App Review for advanced access to `whatsapp_business_messaging` and `whatsapp_business_management`, and Embedded Signup with session logging. A coexistence number has a fixed throughput of 20 messages a second, which is plenty here. The other routes are a partner (BSP), which usually charges a monthly fee, or a new number used only by this app, whose replies wouldn't reach staff because the app has no inbox.
 5. **Webhooks**: subscribe to message statuses and inbound messages. Verify every webhook request's signature with the app secret, and answer Meta's subscription check with the verify token. The callback URL is `https://<app domain>/api/whatsapp/webhook`.
 
 ## Message categories and prices (India)
