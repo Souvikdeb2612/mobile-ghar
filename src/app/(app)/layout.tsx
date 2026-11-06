@@ -9,6 +9,9 @@ import { requireUser } from "@/server/session";
 import { whatsappConfig } from "@/server/whatsapp/config";
 import { signOut } from "./actions";
 
+// Every page behind sign-in depends on the session; nothing here is prerendered.
+export const dynamic = "force-dynamic";
+
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const items = NAV_ITEMS.filter((i) => !i.adminOnly || can(user.role, "manageSettings"));

@@ -11,7 +11,10 @@ export type SessionUser = { id: string; name: string; username: string; role: Ro
 
 /** The signed-in, active user for this request, or null. Checked against the database each request. */
 export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
-  const result = await getAuth().api.getSession({ headers: await headers() });
+  // Read the request headers first: this marks the page as dynamic before any
+  // configuration is touched, so `next build` never tries to prerender it.
+  const requestHeaders = await headers();
+  const result = await getAuth().api.getSession({ headers: requestHeaders });
   if (!result) return null;
   const user = result.user;
   if (!user.active) return null;
