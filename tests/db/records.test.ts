@@ -106,3 +106,40 @@ describe("audit log", () => {
     await expect(t.db.execute(sql`delete from audit_log`)).rejects.toMatchObject(appendOnly);
   });
 });
+
+describe("fixes from review", () => {
+  it("saving an old edit form keeps an opt-out that arrived meanwhile", async () => {
+    const input = customerInput({ name: "Stale Form" });
+    const id = await createCustomer(t.db, t.staff, input);
+    await t.db.update(customers).set({ optedOutAt: new Date(), optOutReason: 'Replied "STOP" on WhatsApp' }).where(eq(customers.id, id));
+    await updateCustomer(t.db, t.admin, id, { ...input, address: "New address", optOut: false, baselineOptOut: "0", baselineOffersOptIn: "0" });
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, id));
+    expect(c!.optedOutAt).not.toBeNull();
+    expect(c!.address).toBe("New address");
+  });
+
+  it("editing a purchase never puts back an old paid amount", async () => {
+    const { updatePurchase } = await import("@/server/services/purchases");
+    const c = await createCustomer(t.db, t.staff, customerInput());
+    const input = purchaseInput({ paymentType: "finance", lenderId: t.lenderId, emiAmount: 2_000_00, tenureMonths: 6, firstDueDate: "2027-01-10", paidAmount: 0 });
+    const p = await createPurchase(t.db, t.staff, c, input);
+    const [plan] = await t.db.select().from(emiPlans).where(eq(emiPlans.purchaseId, p));
+    await updatePaidAmount(t.db, t.staff, plan!.id, 4_000_00);
+    await updatePurchase(t.db, t.staff, p, { ...input, colour: "Green", paidAmount: 0 });
+    const [after] = await t.db.select().from(emiPlans).where(eq(emiPlans.id, plan!.id));
+    expect(after!.paidAmountPaise).toBe(4_000_00);
+  });
+
+  it("a corrected bill number carries over to the voucher it earned", async () => {
+    const { updatePurchase } = await import("@/server/services/purchases");
+    const { issueVoucher } = await import("@/server/services/vouchers");
+    const { vouchers } = await import("@/server/db/schema");
+    const c = await createCustomer(t.db, t.staff, customerInput());
+    const input = purchaseInput({ billNo: "MG/1O2", amount: 45_000_00 });
+    const p = await createPurchase(t.db, t.staff, c, input);
+    const id = await issueVoucher(t.db, t.staff, { purchaseId: p, cardNo: "VCFIX01" });
+    await updatePurchase(t.db, t.staff, p, { ...input, billNo: "MG/102" });
+    const [v] = await t.db.select().from(vouchers).where(eq(vouchers.id, id));
+    expect(v!.issueBillNo).toBe("MG/102");
+  });
+});

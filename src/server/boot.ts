@@ -31,6 +31,10 @@ export async function boot(): Promise<void> {
 
   if (env.RUN_WORKER) {
     try {
+      const { releaseTestReminders } = await import("./whatsapp/reminders");
+      const { whatsappConfig } = await import("./whatsapp/config");
+      const { todayIST } = await import("@/lib/dates");
+      await releaseTestReminders(db, whatsappConfig().mode, todayIST());
       const { startWorker, stopWorker } = await import("./jobs/worker");
       await startWorker();
       process.once("SIGTERM", () => void stopWorker());

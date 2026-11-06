@@ -12,6 +12,7 @@ import {
   customers,
   emiPlans,
   emiReminders,
+  inboundEvents,
   lenders,
   messages,
   messageTemplates,
@@ -52,35 +53,80 @@ export async function findCustomerByMobile(db: DbOrTx, mobile: string) {
   return row ?? null;
 }
 
-/** Consent fields to write, given the form input and the current record. */
+/**
+ * Consent fields to write, given the form input and the current record. On an
+ * edit, a box the person didn't change leaves the stored value alone, so an
+ * opt-out or opt-in that arrived after the form was opened survives the save.
+ */
 function consentChanges(existing: Customer | null, input: CustomerInput, actor: Actor, now: Date): Partial<Customer> {
   const out: Partial<Customer> = {};
-  if (input.offersOptIn) {
-    if (!existing?.offersOptIn) {
+  const toggledOptIn = !existing || input.baselineOffersOptIn === undefined || input.offersOptIn !== (input.baselineOffersOptIn === "1");
+  const toggledOptOut = !existing || input.baselineOptOut === undefined || input.optOut !== (input.baselineOptOut === "1");
+
+  if (toggledOptIn) {
+    if (input.offersOptIn && !existing?.offersOptIn) {
       out.offersOptIn = true;
       out.offersOptInAt = now;
       out.offersOptInSource = input.offersOptInSource;
-    } else if (input.offersOptInSource !== existing.offersOptInSource) {
-      out.offersOptInSource = input.offersOptInSource;
+    } else if (!input.offersOptIn && existing?.offersOptIn) {
+      out.offersOptIn = false;
+      out.offersOptInAt = null;
+      out.offersOptInSource = null;
     }
-  } else if (existing?.offersOptIn) {
-    out.offersOptIn = false;
-    out.offersOptInAt = null;
-    out.offersOptInSource = null;
+  }
+  if (input.offersOptIn && existing?.offersOptIn && input.offersOptInSource && input.offersOptInSource !== existing.offersOptInSource) {
+    out.offersOptInSource = input.offersOptInSource;
   }
 
-  if (input.optOut && !existing?.optedOutAt) {
-    out.optedOutAt = now;
-    out.optOutReason = input.optOutReason ?? "Asked at the counter";
-  } else if (!input.optOut && existing?.optedOutAt) {
-    // Clearing an opt-out restarts messages to someone who said stop: admin only.
-    if (!can(actor.role, "archive")) throw new PermissionError("Only the admin can clear an opt-out.");
-    out.optedOutAt = null;
-    out.optOutReason = null;
-  } else if (input.optOut && existing?.optedOutAt && input.optOutReason && input.optOutReason !== existing.optOutReason) {
+  if (toggledOptOut) {
+    if (input.optOut && !existing?.optedOutAt) {
+      out.optedOutAt = now;
+      out.optOutReason = input.optOutReason ?? "Asked at the counter";
+    } else if (!input.optOut && existing?.optedOutAt) {
+      // Clearing an opt-out restarts messages to someone who said stop: admin only.
+      if (!can(actor.role, "archive")) throw new PermissionError("Only the admin can clear an opt-out.");
+      out.optedOutAt = null;
+      out.optOutReason = null;
+    }
+  }
+  if (input.optOut && existing?.optedOutAt && input.optOutReason && input.optOutReason !== existing.optOutReason) {
     out.optOutReason = input.optOutReason;
   }
   return out;
+}
+
+/**
+ * Applies a STOP or YES that this number sent before it was a customer (or
+ * before the number was moved to this customer). Opt-outs win over opt-ins.
+ */
+type ConsentFields = Partial<Pick<Customer, "optedOutAt" | "optOutReason" | "offersOptIn" | "offersOptInAt" | "offersOptInSource">>;
+
+export async function withInboundConsent<T extends Partial<Customer>>(tx: DbOrTx, mobile: string, values: T): Promise<T & ConsentFields> {
+  const events = await tx
+    .select()
+    .from(inboundEvents)
+    .where(and(eq(inboundEvents.fromMobile, mobile), or(eq(inboundEvents.isOptOut, true), eq(inboundEvents.isOptIn, true))))
+    .orderBy(desc(inboundEvents.receivedAt));
+  const optOut = events.find((e) => e.isOptOut);
+  const optIn = events.find((e) => e.isOptIn);
+  const out: T & ConsentFields = { ...values };
+  if (optOut && !out.optedOutAt) {
+    out.optedOutAt = optOut.receivedAt;
+    out.optOutReason = `Replied "${optOut.keyword}" on WhatsApp before being added`;
+  } else if (optIn && !out.optedOutAt && !out.offersOptIn) {
+    out.offersOptIn = true;
+    out.offersOptInAt = optIn.receivedAt;
+    out.offersOptInSource = `Replied "${optIn.keyword}" on WhatsApp`;
+  }
+  return out;
+}
+
+/** Links earlier WhatsApp replies from this number to the customer. */
+export async function linkInboundEvents(tx: DbOrTx, customerId: number, mobile: string) {
+  await tx
+    .update(inboundEvents)
+    .set({ customerId })
+    .where(and(eq(inboundEvents.fromMobile, mobile), isNull(inboundEvents.customerId)));
 }
 
 /** Marks a customer's waiting messages as skipped (after an opt-out). */
@@ -104,7 +150,7 @@ export async function createCustomer(db: DbOrTx, actor: Actor, input: CustomerIn
       );
     }
     const now = new Date();
-    const values = {
+    const values = await withInboundConsent(tx, input.mobile, {
       name: input.name,
       mobile: input.mobile,
       altMobile: input.altMobile,
@@ -115,8 +161,9 @@ export async function createCustomer(db: DbOrTx, actor: Actor, input: CustomerIn
       notes: input.notes,
       createdBy: actor.id,
       ...consentChanges(null, input, actor, now),
-    };
+    });
     const [row] = await tx.insert(customers).values(values).returning();
+    await linkInboundEvents(tx, row!.id, row!.mobile);
     await audit(tx, actor, {
       action: "customer.created",
       entity: "customer",
@@ -139,7 +186,7 @@ export async function updateCustomer(db: Db, actor: Actor, id: number, input: Cu
       if (other && other.id !== id) throw new UserError(`This number already belongs to ${other.name}.`, "mobile");
     }
     const now = new Date();
-    const next: Partial<Customer> = {
+    let next: Partial<Customer> = {
       name: input.name,
       mobile: input.mobile,
       altMobile: input.altMobile,
@@ -150,6 +197,11 @@ export async function updateCustomer(db: Db, actor: Actor, id: number, input: Cu
       notes: input.notes,
       ...consentChanges(existing, input, actor, now),
     };
+    if (input.mobile !== existing.mobile) {
+      const merged = await withInboundConsent(tx, input.mobile, { ...existing, ...next });
+      next = { ...next, optedOutAt: merged.optedOutAt, optOutReason: merged.optOutReason, offersOptIn: merged.offersOptIn, offersOptInAt: merged.offersOptInAt, offersOptInSource: merged.offersOptInSource };
+      await linkInboundEvents(tx, id, input.mobile);
+    }
     const changes = diff(auditView(existing), auditView({ ...existing, ...next }));
     if (!changes) return;
     await tx.update(customers).set(next).where(eq(customers.id, id));

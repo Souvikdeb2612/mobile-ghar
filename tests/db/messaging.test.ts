@@ -188,3 +188,81 @@ describe("offers (SPEC §3.4)", () => {
     expect(after).toHaveLength(0);
   });
 });
+
+describe("fixes from review", () => {
+  it("counts last month's unsent offers toward this month's cap", async () => {
+    const { offerSpendThisMonth } = await import("@/server/services/messages");
+    const [tmpl] = await t.db.select().from((await import("@/server/db/schema")).messageTemplates).where(eq((await import("@/server/db/schema")).messageTemplates.purpose, "offer"));
+    const c = await createCustomer(t.db, t.staff, customerInput({ offersOptIn: true, offersOptInSource: "Signed at counter" }));
+    const before = await offerSpendThisMonth(t.db);
+    await t.db.insert(messages).values({
+      customerId: c,
+      templateId: tmpl!.id,
+      category: "marketing",
+      toMobile: "+919000099999",
+      language: "en",
+      params: { body: ["x", "y"] },
+      estCostPaise: 102,
+      createdAt: new Date("2020-01-31T10:00:00Z"),
+    });
+    expect(await offerSpendThisMonth(t.db)).toBe(before + 102);
+  });
+
+  it("doesn't send reminders for a purchase that was archived while they waited", async () => {
+    const { setPurchaseArchived } = await import("@/server/services/purchases");
+    const { planId } = await planDueOn(addDays(TODAY, 24));
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    const [plan] = await t.db.select().from(emiPlans).where(eq(emiPlans.id, planId));
+    await setPurchaseArchived(t.db, t.admin, plan!.purchaseId, true);
+    const [m] = await t.db.select().from(messages).where(eq(messages.id, id));
+    expect(m).toMatchObject({ status: "skipped", errorCode: "archived" });
+  });
+
+  it("queues automatic reminders only in the hours after the send time", async () => {
+    const { planId } = await planDueOn(addDays(TODAY, 3));
+    const late = await scheduleReminders(t.db, new Date("2026-11-06T16:30:00Z")); // 22:00 IST
+    expect(late.note).toMatch(/window/);
+    expect(await remindersFor(planId)).toHaveLength(0);
+  });
+
+  it("releases reminders recorded in dry-run mode when sending goes live", async () => {
+    const { releaseTestReminders } = await import("@/server/whatsapp/reminders");
+    const { planId } = await planDueOn(addDays(TODAY, 3));
+    await scheduleReminders(t.db, NOW);
+    await dispatchMessages(t.db, { sender: null, now: () => NOW }); // dry run: recorded, not sent
+    expect(await remindersFor(planId)).toHaveLength(1);
+    expect(await releaseTestReminders(t.db, "dry_run", TODAY)).toBe(0);
+    expect(await releaseTestReminders(t.db, "live", TODAY)).toBeGreaterThanOrEqual(1);
+    expect(await remindersFor(planId)).toHaveLength(0);
+    await scheduleReminders(t.db, NOW);
+    expect(await remindersFor(planId)).toHaveLength(1);
+  });
+
+  it("applies a STOP sent before the number became a customer", async () => {
+    const mobile = "+919000077777";
+    const payload = webhookPayloadSchema.parse({
+      object: "whatsapp_business_account",
+      entry: [{ changes: [{ field: "messages", value: { messages: [{ from: mobile.slice(1), id: "wamid.early", timestamp: "1793000500", type: "text", text: { body: "stop" } }] } }] }],
+    });
+    await processWebhook(t.db, payload);
+    const id = await createCustomer(t.db, t.staff, customerInput({ mobile }));
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, id));
+    expect(c!.optedOutAt).not.toBeNull();
+    expect(c!.optOutReason).toMatch(/before being added/);
+  });
+
+  it("sends to the customer's current number if it changed while the message waited", async () => {
+    const { planId, customerId } = await planDueOn(addDays(TODAY, 25));
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    const newMobile = "+919000066666";
+    await t.db.update(customers).set({ mobile: newMobile }).where(eq(customers.id, customerId));
+    process.env.WHATSAPP_SEND_MODE = "allowlist";
+    process.env.WHATSAPP_TEST_ALLOWLIST = newMobile;
+    resetEnvCache();
+    const sent: string[] = [];
+    await dispatchMessages(t.db, { sender: async (msg) => (sent.push(msg.to), { ok: true, wamid: "wamid.newnum" }), now: () => NOW });
+    expect(sent).toEqual([newMobile]);
+    const [m] = await t.db.select().from(messages).where(eq(messages.id, id));
+    expect(m!.toMobile).toBe(newMobile);
+  });
+});

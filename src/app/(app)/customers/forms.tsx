@@ -77,6 +77,12 @@ export function CustomerFields({ customer, mobile, isAdmin }: { customer?: Custo
   const hadOptOut = Boolean(customer?.optedOutAt);
   return (
     <Section title="Customer">
+      {customer && (
+        <>
+          <input type="hidden" name="baselineOptOut" value={customer.optedOutAt ? "1" : "0"} />
+          <input type="hidden" name="baselineOffersOptIn" value={customer.offersOptIn ? "1" : "0"} />
+        </>
+      )}
       <div className="grid gap-4 md:grid-cols-2">
         <TextField name="name" label="Name" defaultValue={customer?.name} autoComplete="off" required />
         <TextField
@@ -202,7 +208,13 @@ export function PurchaseFields({
             <TextField name="tenureMonths" label="Number of EMIs" inputMode="numeric" defaultValue={plan?.tenureMonths} placeholder="6" required />
             <TextField name="firstDueDate" label="First EMI date" type="date" defaultValue={plan?.firstDueDate} required />
             <TextField name="downPayment" label="Down payment (₹, optional)" inputMode="decimal" defaultValue={paiseToInput(plan?.downPaymentPaise)} />
-            <TextField name="paidAmount" label="Amount paid so far (₹)" inputMode="decimal" defaultValue={paiseToInput(plan?.paidAmountPaise ?? 0)} hint="Usually 0 for a new sale." />
+            {plan ? (
+              <p className="self-end text-sm text-muted-foreground">
+                Amount paid so far: <strong className="text-foreground">₹{paiseToInput(plan.paidAmountPaise)}</strong>. Change it with “Update paid amount” on the customer page.
+              </p>
+            ) : (
+              <TextField name="paidAmount" label="Amount paid so far (₹)" inputMode="decimal" defaultValue="0" hint="Usually 0 for a new sale." />
+            )}
           </div>
         </div>
       )}

@@ -4,18 +4,20 @@
  * instalment. With more reminders than the daily limit allows, some go out a
  * few days early (see lib/reminder-plan.ts).
  */
-import { and, asc, eq, gt, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 import { addDays, istDateOf, istMinutesOfDay, parseTimeOfDay, type PlainDate } from "@/lib/dates";
 import { planRemindersForToday } from "@/lib/reminder-plan";
 import { SYSTEM_ACTOR } from "../actor";
 import type { Db } from "../db";
 import { ref } from "../db/sql";
-import { customers, emiPlans, purchases } from "../db/schema";
+import { customers, emiPlans, emiReminders, messages, purchases } from "../db/schema";
 import { log } from "../log";
 import { getSetting } from "../settings";
 import { queueReminder } from "./queue";
 
 export const LOOKAHEAD_DAYS = 14;
+/** Automatic reminders are queued only in the hours after the send time, never late at night. */
+export const SEND_WINDOW_MINUTES = 180;
 
 export type ReminderRun = { first: number; second: number; skipped: number; note?: string };
 
@@ -31,14 +33,45 @@ const eligible = (today: PlainDate) => [
 /** Instalment number of the next unpaid instalment, in SQL. */
 const nextInstalmentSql = sql`(${ref(emiPlans.paidAmountPaise)} / ${ref(emiPlans.emiAmountPaise)}) + 1`;
 
+/**
+ * After switching from dry-run or test mode, reminders that were only
+ * recorded (not sent) for instalments still ahead are released so the real
+ * ones go out. Safe to run at every start.
+ */
+export async function releaseTestReminders(db: Db, mode: "dry_run" | "allowlist" | "live", today: PlainDate): Promise<number> {
+  if (mode === "dry_run") return 0;
+  const reasons = mode === "live" ? ["dry_run", "not_allowlisted"] : ["dry_run"];
+  const released = await db
+    .delete(emiReminders)
+    .where(
+      and(
+        sql`${emiReminders.kind} <> 'manual'`,
+        gte(emiReminders.dueDate, today),
+        inArray(
+          emiReminders.messageId,
+          db
+            .select({ id: messages.id })
+            .from(messages)
+            .where(and(eq(messages.status, "skipped"), inArray(messages.errorCode, reasons))),
+        ),
+      ),
+    )
+    .returning({ id: emiReminders.id });
+  if (released.length) log.info("Released reminders recorded in test mode", { count: released.length });
+  return released.length;
+}
+
 export async function scheduleReminders(db: Db, now = new Date()): Promise<ReminderRun> {
   const settings = await getSetting(db, "reminders");
   const messaging = await getSetting(db, "messaging");
   const today = istDateOf(now);
   const run: ReminderRun = { first: 0, second: 0, skipped: 0 };
-  if (istMinutesOfDay(now) < (parseTimeOfDay(settings.sendTime) ?? 600)) {
-    return { ...run, note: `waiting for ${settings.sendTime}` };
-  }
+  const minutes = istMinutesOfDay(now);
+  const start = parseTimeOfDay(settings.sendTime) ?? 600;
+  if (minutes < start) return { ...run, note: `waiting for ${settings.sendTime}` };
+  // Missed today (e.g. the server was down)? Tomorrow's run catches up any
+  // reminder whose due date is still ahead.
+  if (minutes > start + SEND_WINDOW_MINUTES) return { ...run, note: "outside today's sending window" };
 
   // First reminders: plans due after today and within the planning window
   // that don't yet have a first reminder for their next instalment.

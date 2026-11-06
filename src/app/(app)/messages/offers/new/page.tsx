@@ -59,7 +59,8 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
   const samples = review ? await audienceRecipients(db, filters, 3) : [];
   const base = review?.base;
   const mediaProblem = review?.needsMedia && !/^https:\/\/\S+$/.test(media) ? "Add a public https:// link to the image or video for the header." : null;
-  const ready = review && review.summary.recipients > 0 && review.cap.allowed && review.missingText.length === 0 && !mediaProblem;
+  const ready =
+    review && review.summary.recipients > 0 && review.cap.allowed && review.missingText.length === 0 && review.versionProblems.length === 0 && !mediaProblem;
   const hidden: Array<[string, string]> = [...p.entries()].filter(([k]) => k !== "offerName" && k !== "confirm");
   const days = review && review.dailyLimit > 0 ? Math.ceil(review.summary.recipients / review.dailyLimit) : 0;
 
@@ -235,7 +236,7 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
                   const version = pickVersion(review!.group.versions, s.language) ?? base;
                   return (
                     <p key={s.id} className="whitespace-pre-line text-sm">
-                      {renderTemplate(version.body, offerParams(version, s, text))}
+                      {renderTemplate(version.body, offerParams(version, s, review!.labelText))}
                     </p>
                   );
                 })}
@@ -259,7 +260,7 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
                   <dt className="text-muted-foreground">Estimated cost</dt>
                   <dd className="text-2xl font-semibold text-primary">{formatPaise(review.estimatePaise)}</dd>
                   <dd className="text-xs text-muted-foreground">
-                    {review.summary.recipients} × {formatMillipaise(review.pricePerMessageMillipaise)} + {formatBasisPoints(review.gstBasisPoints)} GST
+                    {review.summary.recipients} × {formatMillipaise(review.pricePerMessageMillipaise)} + {formatBasisPoints(review.gstBasisPoints)} GST, rounded per message
                   </dd>
                 </div>
                 <div>
@@ -278,6 +279,11 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
                 </Alert>
               )}
               {review.missingText.length > 0 && <Alert tone="warning">Fill in: {review.missingText.join(", ")}.</Alert>}
+              {review.versionProblems.map((p) => (
+                <Alert key={p} tone="warning">
+                  {p}
+                </Alert>
+              ))}
               {mediaProblem && <Alert tone="warning">{mediaProblem}</Alert>}
               {review.summary.recipients === 0 && <Alert tone="warning">No customers in this selection can receive offers.</Alert>}
               {days > 1 && (

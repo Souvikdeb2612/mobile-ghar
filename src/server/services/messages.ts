@@ -4,8 +4,17 @@ import { startOfMonthIST, startOfNextMonthIST } from "@/lib/dates";
 import type { DbOrTx } from "../db";
 import { campaigns, customers, messages, messageTemplates } from "../db/schema";
 
-/** When a message counts for a month: when it was sent, or queued if not sent yet. */
-const monthTime = sql`coalesce(${messages.sentAt}, ${messages.createdAt})`;
+/** When a sent or finished message counts for a month. */
+const monthTime = sql`coalesce(${messages.sentAt}, ${messages.failedAt}, ${messages.createdAt})`;
+
+/**
+ * Messages that belong to the current month: everything still waiting to
+ * send (it will be billed now or later, never in a past month), plus what was
+ * sent or finished this month. Only meaningful for the current month.
+ */
+function currentMonth(from: Date, to: Date) {
+  return sql`(${messages.status} = 'queued' or (${monthTime} >= ${from} and ${monthTime} < ${to}))`;
+}
 
 /**
  * Spend counts queued, sent, delivered and read messages at their estimated
@@ -29,7 +38,7 @@ export async function monthMessageStats(db: DbOrTx, now = new Date()) {
       spendPaise: sql<number>`coalesce(sum(${messages.estCostPaise}) filter (where ${charged}), 0)::int`,
     })
     .from(messages)
-    .where(and(sql`${monthTime} >= ${from}`, sql`${monthTime} < ${to}`))
+    .where(currentMonth(from, to))
     .groupBy(messages.category);
   const empty: CategoryStats = { sent: 0, delivered: 0, failed: 0, queued: 0, skipped: 0, spendPaise: 0 };
   const reminders = rows.find((r) => r.category === "utility") ?? empty;
@@ -57,9 +66,7 @@ export async function listMessages(db: DbOrTx, f: MessageFilters, now = new Date
   if (f.status === "sent") conds.push(sql`${messages.status} in ('sent','delivered','read')`);
   else if (f.status) conds.push(eq(messages.status, f.status));
   if (f.campaignId) conds.push(eq(messages.campaignId, f.campaignId));
-  if (f.thisMonth) {
-    conds.push(sql`${monthTime} >= ${startOfMonthIST(now)}`, sql`${monthTime} < ${startOfNextMonthIST(now)}`);
-  }
+  if (f.thisMonth) conds.push(currentMonth(startOfMonthIST(now), startOfNextMonthIST(now)));
   const where = conds.length ? and(...conds) : undefined;
   const page = Math.max(1, f.page ?? 1);
   const [rows, [total]] = await Promise.all([

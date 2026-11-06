@@ -35,6 +35,7 @@ import {
 import { friendlyDbError, UserError } from "../errors";
 import { errorMessage, log } from "../log";
 import { planAuditView, statusAfterChange } from "../services/emis";
+import { linkInboundEvents, withInboundConsent } from "../services/customers";
 import { purchaseAuditView } from "../services/purchases";
 import type { ImportKind } from "./fields";
 import { sheetRowNumber } from "./parse";
@@ -671,11 +672,11 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
   const source = { importId };
   return {
     async createCustomer(values) {
-      const [row] = await tx
-        .insert(customers)
-        .values({ ...values, source: "import", importId, createdBy: actor.id })
-        .returning({ id: customers.id });
-      await audit(tx, actor, { action: "customer.created", entity: "customer", entityId: row!.id, customerId: row!.id, after: { ...snapshot(values), ...source } });
+      const withConsent = await withInboundConsent(tx, values.mobile, { ...values, source: "import" as const, importId, createdBy: actor.id });
+      const [row] = await tx.insert(customers).values(withConsent).returning({ id: customers.id });
+      await linkInboundEvents(tx, row!.id, values.mobile);
+      const consent = withConsent.optedOutAt ? { optedOutAt: withConsent.optedOutAt, optOutReason: withConsent.optOutReason } : withConsent.offersOptIn ? { offersOptIn: true, offersOptInSource: withConsent.offersOptInSource } : {};
+      await audit(tx, actor, { action: "customer.created", entity: "customer", entityId: row!.id, customerId: row!.id, after: { ...snapshot({ ...values, ...consent }), ...source } });
       return row!.id;
     },
     async updateCustomer(id, changes, before) {
@@ -707,13 +708,34 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
     },
     async updatePlan(plan, customerId, terms) {
       const now = new Date();
-      const status = statusAfterChange(plan, terms, actor, now);
-      const paidChanged = plan.paidAmountPaise !== terms.paidAmountPaise;
+      // Re-read the plan under a lock and change only what the file changes
+      // (compared with what the import planned from), so edits made while a
+      // long import runs, such as the admin closing the plan, are kept.
+      const [current] = await tx.select().from(emiPlans).where(eq(emiPlans.id, plan.id)).for("update");
+      if (!current) throw new UserError("That EMI plan no longer exists.");
+      const intended: Partial<PlanTerms> = {};
+      for (const k of Object.keys(terms) as Array<keyof PlanTerms>) {
+        if (terms[k] !== plan[k]) (intended as Record<string, unknown>)[k] = terms[k];
+      }
+      const nextTerms: PlanTerms = {
+        lenderId: current.lenderId,
+        agreementNo: current.agreementNo,
+        downPaymentPaise: current.downPaymentPaise,
+        emiAmountPaise: current.emiAmountPaise,
+        tenureMonths: current.tenureMonths,
+        firstDueDate: current.firstDueDate,
+        paidAmountPaise: current.paidAmountPaise,
+        ...intended,
+      };
+      const problems = emiTermsProblems(nextTerms);
+      if (problems.length) throw new UserError(problems[0]!);
+      const status = statusAfterChange(current, nextTerms, actor, now);
+      const paidChanged = current.paidAmountPaise !== nextTerms.paidAmountPaise;
       await tx
         .update(emiPlans)
-        .set({ ...terms, ...status, ...(paidChanged ? { paidUpdatedAt: now, paidUpdatedBy: actor.id } : {}) })
+        .set({ ...nextTerms, ...status, ...(paidChanged ? { paidUpdatedAt: now, paidUpdatedBy: actor.id } : {}) })
         .where(eq(emiPlans.id, plan.id));
-      const d = diff(planAuditView(plan), planAuditView({ ...plan, ...terms, ...status }));
+      const d = diff(planAuditView(current), planAuditView({ ...current, ...nextTerms, ...status }));
       if (d) {
         await audit(tx, actor, {
           action: paidChanged && Object.keys(d.after).every((k) => ["paidAmountPaise", "nextDueDate", "status", "closeReason"].includes(k)) ? "emi_plan.paid_updated" : "emi_plan.updated",
@@ -724,7 +746,7 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
           after: { ...d.after, ...source },
         });
       }
-      Object.assign(plan, status);
+      Object.assign(plan, nextTerms, status);
     },
   };
 }

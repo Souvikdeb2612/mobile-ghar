@@ -13,7 +13,7 @@ import { SYSTEM_ACTOR, type Actor } from "../actor";
 import { audit } from "../audit";
 import type { Db, DbOrTx } from "../db";
 import { ref } from "../db/sql";
-import { campaigns, customers, emiPlans, emiReminders, messages, messageTemplates } from "../db/schema";
+import { campaigns, customers, emiPlans, emiReminders, messages, messageTemplates, purchases } from "../db/schema";
 import { errorMessage, log } from "../log";
 import { getSetting } from "../settings";
 import { graphSender, type Sender } from "./client";
@@ -33,12 +33,17 @@ type Claim =
 
 async function skipReason(tx: DbOrTx, m: Message, now: Date): Promise<[string, string] | null> {
   const [customer] = await tx
-    .select({ optedOutAt: customers.optedOutAt, archivedAt: customers.archivedAt, offersOptIn: customers.offersOptIn })
+    .select({ optedOutAt: customers.optedOutAt, archivedAt: customers.archivedAt, offersOptIn: customers.offersOptIn, mobile: customers.mobile })
     .from(customers)
     .where(eq(customers.id, m.customerId));
   if (!customer) return ["missing_customer", "Customer not found"];
   if (customer.optedOutAt) return ["opted_out", "Customer opted out"];
   if (customer.archivedAt) return ["archived", "Customer archived"];
+  if (customer.mobile !== m.toMobile) {
+    // Staff corrected the number after this was queued: send to the current one.
+    await tx.update(messages).set({ toMobile: customer.mobile }).where(eq(messages.id, m.id));
+    m.toMobile = customer.mobile;
+  }
 
   if (m.category === "marketing") {
     if (!customer.offersOptIn) return ["not_opted_in", "Customer hasn't agreed to offers"];
@@ -49,8 +54,14 @@ async function skipReason(tx: DbOrTx, m: Message, now: Date): Promise<[string, s
   }
 
   if (m.emiPlanId) {
-    const [plan] = await tx.select().from(emiPlans).where(eq(emiPlans.id, m.emiPlanId));
+    const [row] = await tx
+      .select({ plan: emiPlans, purchaseArchivedAt: purchases.archivedAt })
+      .from(emiPlans)
+      .innerJoin(purchases, eq(purchases.id, emiPlans.purchaseId))
+      .where(eq(emiPlans.id, m.emiPlanId));
+    const plan = row?.plan;
     if (!plan || plan.archivedAt) return ["plan_archived", "EMI plan archived"];
+    if (row.purchaseArchivedAt) return ["archived", "Purchase archived"];
     if (plan.status !== "active") return ["plan_closed", "EMI plan closed"];
     const [reminder] = await tx
       .select({ dueDate: emiReminders.dueDate, kind: emiReminders.kind })

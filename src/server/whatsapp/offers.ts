@@ -125,12 +125,40 @@ export async function audienceRecipients(db: DbOrTx, f: CampaignFilters, limit?:
 
 export type OfferRecipient = Awaited<ReturnType<typeof audienceRecipients>>[number];
 
-export function offerParams(template: Template, r: Pick<OfferRecipient, "name" | "latestPhone">, text: Record<string, string>): string[] {
-  return template.variables.map((v, i) => {
+/**
+ * Text typed for an offer, keyed by the variable's label in the base (English)
+ * version. Language versions can number their placeholders differently, so
+ * each version reads its text by label, not by number.
+ */
+export function textByLabel(base: Template, text: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  base.variables.forEach((v, i) => {
+    if (v.source === "text") out[v.label] = text[String(i + 1)] ?? "";
+  });
+  return out;
+}
+
+/** Problems that would put text in the wrong place in some language version. */
+export function versionProblems(base: Template, versions: Template[]): string[] {
+  const baseLabels = base.variables.filter((v) => v.source === "text").map((v) => v.label);
+  const problems: string[] = [];
+  if (new Set(baseLabels).size !== baseLabels.length) problems.push("Give each text placeholder in the template a different label (Settings → Templates).");
+  for (const version of versions) {
+    if (version.id === base.id) continue;
+    const labels = version.variables.filter((v) => v.source === "text").map((v) => v.label);
+    if (labels.length !== baseLabels.length || labels.some((l) => !baseLabels.includes(l))) {
+      problems.push(`The ${version.language} version's text placeholders don't match the main version. Use the same labels in Settings → Templates.`);
+    }
+  }
+  return problems;
+}
+
+export function offerParams(template: Template, r: Pick<OfferRecipient, "name" | "latestPhone">, labelText: Record<string, string>): string[] {
+  return template.variables.map((v) => {
     const values: Record<TemplateVariableSource, string> = {
       customer_name: r.name,
       phone_model: r.latestPhone || "phone",
-      text: text[String(i + 1)] ?? "",
+      text: labelText[v.label] ?? "",
       emi_amount: "",
       due_date: "",
       lender: "",
@@ -164,7 +192,10 @@ export async function reviewOffer(db: DbOrTx, input: CampaignInput, now = new Da
   if (!group) throw new UserError("Choose an approved offer template.");
   const summary = await audienceSummary(db, input.filters, group.languages);
   const messaging = await getSetting(db, "messaging");
-  const estimatePaise = estimateCostPaise(summary.recipients, messaging.pricesMillipaise.marketing, messaging.gstBasisPoints);
+  // Each message's estimate is rounded to the paisa when it is queued, and
+  // spend adds those up; the cap check uses the same figure.
+  const perMessagePaise = estimateCostPaise(1, messaging.pricesMillipaise.marketing, messaging.gstBasisPoints);
+  const estimatePaise = perMessagePaise * summary.recipients;
   const spentPaise = await offerSpendThisMonth(db, now);
   const cap = checkMonthlyCap(spentPaise, estimatePaise, messaging.monthlyOfferCapPaise);
   const base = group.versions.find((v) => v.language === "en") ?? group.versions[0]!;
@@ -175,6 +206,8 @@ export async function reviewOffer(db: DbOrTx, input: CampaignInput, now = new Da
   return {
     group,
     base,
+    versionProblems: versionProblems(base, group.versions),
+    labelText: textByLabel(base, input.text),
     summary,
     estimatePaise,
     spentPaise,
@@ -195,6 +228,7 @@ export async function createCampaign(db: Db, actor: Actor, input: CampaignInput,
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('mobile-ghar:offers'))`);
     const review = await reviewOffer(tx, input, now);
     if (review.missingText.length) throw new UserError(`Fill in: ${review.missingText.join(", ")}.`);
+    if (review.versionProblems.length) throw new UserError(review.versionProblems[0]!);
     if (review.needsMedia && !input.headerMediaUrl) throw new UserError("This template has an image or video header. Add its link.", "headerMediaUrl");
     if (review.summary.recipients === 0) throw new UserError("No customers in this selection can receive offers.");
     if (!review.cap.allowed) {
@@ -216,7 +250,7 @@ export async function createCampaign(db: Db, actor: Actor, input: CampaignInput,
           category: "marketing" as const,
           toMobile: r.mobile,
           language: version.language,
-          params: { body: offerParams(version, r, input.text), headerMediaUrl: input.headerMediaUrl },
+          params: { body: offerParams(version, r, review.labelText), headerMediaUrl: input.headerMediaUrl },
           estCostPaise: perMessage,
           createdBy: actor.id,
         };
@@ -232,7 +266,7 @@ export async function createCampaign(db: Db, actor: Actor, input: CampaignInput,
         params: { text: input.text, headerMediaUrl: input.headerMediaUrl },
         recipientCount: rows.length,
         excludedCounts: review.summary.excluded,
-        estCostPaise: estimateCostPaise(rows.length, messaging.pricesMillipaise.marketing, messaging.gstBasisPoints),
+        estCostPaise: perMessage * rows.length,
         status: "queued",
         createdBy: actor.id!,
         sentAt: now,

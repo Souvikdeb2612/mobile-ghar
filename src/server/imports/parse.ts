@@ -37,7 +37,14 @@ function trimRows(rows: Cell[][]): ParsedSheet {
   const firstIndex = rows.findIndex(nonEmpty);
   if (firstIndex === -1) throw new UserError("The file is empty.");
   const headerRow = rows[firstIndex]!;
-  const headers = headerRow.map((h, i) => (h === null || String(h).trim() === "" ? `Column ${i + 1}` : String(h).trim()));
+  // Column names must be unique for mapping: a second "IMEI" becomes "IMEI (2)".
+  const seen = new Map<string, number>();
+  const headers = headerRow.map((h, i) => {
+    const name = h === null || String(h).trim() === "" ? `Column ${i + 1}` : String(h).trim();
+    const n = (seen.get(name) ?? 0) + 1;
+    seen.set(name, n);
+    return n === 1 ? name : `${name} (${n})`;
+  });
   const data = rows.slice(firstIndex + 1).map((r) => headers.map((_, i) => r[i] ?? null));
   // Keep blank rows in place so row numbers match the spreadsheet; drop trailing ones.
   let end = data.length;

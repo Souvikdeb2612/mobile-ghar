@@ -52,7 +52,12 @@ export function graphSender(api: GraphApiConfig, fetchImpl: typeof fetch = fetch
         signal: AbortSignal.timeout(15_000),
       });
     } catch (err) {
-      return { ok: false, retryable: true, code: "network", title: err instanceof Error ? err.name : "Network error" };
+      const name = err instanceof Error ? err.name : "";
+      if (name === "TimeoutError" || name === "AbortError") {
+        // Meta may have accepted it before the reply was lost; retrying could send it twice.
+        return { ok: false, retryable: false, code: "timeout", title: "No reply from WhatsApp in time. Not retried, in case it was sent." };
+      }
+      return { ok: false, retryable: true, code: "network", title: name || "Network error" };
     }
     const json = (await res.json().catch(() => null)) as
       | { messages?: Array<{ id?: string }>; error?: { code?: number; message?: string; error_data?: { details?: string } } }

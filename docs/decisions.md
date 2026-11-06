@@ -95,3 +95,15 @@ Handover is four weeks out, by the end of November 2026. Live testing and traini
 
 **2026-11-06: Deployment.** GitHub Actions runs every check, builds the image for linux/amd64 and pushes it to GitHub Container Registry; deploying over SSH is switched on with the `DEPLOY_ENABLED` variable. On the droplet, Docker Compose runs the app, Postgres (tuned for 1 GB) and Caddy, with 2 GB of swap. `backup.sh` uploads a nightly `pg_dump` with rclone and keeps 30 days; `restore.sh --test` checks a backup in a scratch database. See docs/deploy.md.
 *Why:* CLAUDE.md (build in CI, never on the droplet) and SPEC §3.9.
+
+**2026-11-06: Fixes from an independent code review.** These change or add rules, so they are recorded here:
+- **Sign-in limits:** 5 failures per username from one network address, 20 per username from anywhere, and 20 per address, in 15 minutes. Attempts for a username run one at a time, so parallel requests can't skip the count. A password reset by the admin clears the lockout. (Replaces "5 per username" above: an attacker could otherwise keep the only admin locked out with 5 guesses.)
+- **Offer spend:** messages still waiting to send always count toward the current month, so an offer queued at the end of last month can't make room under this month's cap. The cap check uses the same rounded per-message cost that spend adds up.
+- **Offer text:** text typed for an offer goes into each language version by the variable's label, not its placeholder number. Sending is blocked if a version's labels don't match.
+- **Consent:** saving an edit form changes opt-in or opt-out only if that box was changed, so a STOP that arrived while the form was open survives. A STOP or YES received before a number became a customer (or before it was moved to one) is applied when the customer is added or imported.
+- **Paid amount:** the purchase edit form no longer sends the paid amount; it changes only through "Update paid amount" or imports. Imports re-read each plan under a lock and change only what the file changes, so a plan closed during an import stays closed.
+- **Vouchers:** correcting a purchase's bill number carries over to the voucher it earned.
+- **Reminders:** automatic reminders are queued only within 3 hours after the send time. A missed day is caught up the next day while the due date is still ahead. At start-up in allowlist or live mode, reminders that were only recorded in dry-run (or, for live, test) mode are released, so the real ones go out. Reminders for an archived purchase are skipped. A message goes to the customer's current number, even if it changed while the message waited.
+- **Sending:** a request that times out isn't retried, because Meta may already have accepted it.
+- **Sign-in redirect:** the `next` path must stay on this site.
+*Why:* Each was a confirmed path to a wrong charge, an unwanted message or a security gap.

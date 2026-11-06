@@ -100,3 +100,22 @@ describe("imports (SPEC §3.8)", () => {
     expect(sheet.rows[0]).toEqual(["Rahul", 9000011111, "2026-10-01", 352099001761481]);
   });
 });
+
+describe("imports and changes made while they run", () => {
+  it("doesn't reopen a plan the admin closed", async () => {
+    const { closePlan } = await import("@/server/services/emis");
+    const [plan] = await t.db.select().from(emiPlans);
+    await closePlan(t.db, t.admin, plan!.id, "Foreclosed");
+    const id = await createImportJob(t.db, t.admin, { kind: "emi_payments", fileName: "paid2.csv", data: Buffer.from("Bill No,Amount Paid\nMG/1,7800\n") });
+    await runDryRun(t.db, t.admin, id, { billNo: "Bill No", paidAmount: "Amount Paid" });
+    await confirmImport(t.db, t.admin, id);
+    await executeImportJob(t.db, id);
+    const [after] = await t.db.select().from(emiPlans).where(eq(emiPlans.id, plan!.id));
+    expect(after).toMatchObject({ status: "closed", closeReason: "Foreclosed", paidAmountPaise: 7_800_00 });
+  });
+
+  it("gives repeated column names their own names", async () => {
+    const sheet = await parseImportFile("dup.csv", Buffer.from("Name,IMEI,IMEI\nA,1,2\n"));
+    expect(sheet.headers).toEqual(["Name", "IMEI", "IMEI (2)"]);
+  });
+});

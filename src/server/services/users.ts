@@ -6,6 +6,7 @@ import { audit, diff } from "../audit";
 import type { Db, DbOrTx } from "../db";
 import { accounts, sessions, users } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
+import { clearLoginFailures } from "../login-limit";
 import { hashPassword, passwordProblem } from "../passwords";
 
 export const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/;
@@ -157,8 +158,10 @@ export async function resetPassword(db: Db, actor: Actor, userId: string, newPas
         password: passwordHash,
       });
     }
-    // Sign the person out everywhere so the new password takes effect at once.
+    // Sign the person out everywhere so the new password takes effect at once,
+    // and let them sign in straight away even if they were locked out.
     if (userId !== actor.id) await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await clearLoginFailures(tx, user.username);
     await audit(tx, actor, {
       action: "user.password_reset",
       entity: "user",

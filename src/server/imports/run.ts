@@ -4,8 +4,8 @@
  * file is kept only until the import finishes or is cancelled.
  */
 import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
-import { assertCan, type Actor } from "../actor";
-import { audit } from "../audit";
+import { assertCan, SYSTEM_ACTOR, type Actor } from "../actor";
+import { audit, auditMany } from "../audit";
 import type { Db, DbOrTx } from "../db";
 import { importJobs, users, type ImportReport } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
@@ -168,19 +168,29 @@ export async function executeImportJob(db: Db, id: number): Promise<void> {
   } catch (err) {
     const message = err instanceof UserError ? err.message : "The import stopped because of an unexpected error. Nothing after the last saved batch was imported.";
     log.error("Import failed", { importId: id, error: errorMessage(err) });
-    await db.update(importJobs).set({ status: "failed", errorMessage: message, fileData: null, finishedAt: new Date() }).where(eq(importJobs.id, id));
+    await db.transaction(async (tx) => {
+      await tx.update(importJobs).set({ status: "failed", errorMessage: message, fileData: null, finishedAt: new Date() }).where(eq(importJobs.id, id));
+      await audit(tx, actor ?? SYSTEM_ACTOR, { action: "import.failed", entity: "import", entityId: id, after: { fileName: job.fileName, reason: message } });
+    });
   }
 }
 
 /** Housekeeping: abandoned uploads are cancelled and their files deleted after a day. */
 export async function cleanupAbandonedImports(db: Db, now = new Date()): Promise<number> {
   const cutoff = new Date(now.getTime() - 24 * 3_600_000);
-  const rows = await db
-    .update(importJobs)
-    .set({ status: "cancelled", fileData: null, finishedAt: now })
-    .where(and(inArray(importJobs.status, ["uploaded", "checked"]), lt(importJobs.createdAt, cutoff)))
-    .returning({ id: importJobs.id });
-  return rows.length;
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(importJobs)
+      .set({ status: "cancelled", fileData: null, finishedAt: now })
+      .where(and(inArray(importJobs.status, ["uploaded", "checked"]), lt(importJobs.createdAt, cutoff)))
+      .returning({ id: importJobs.id, fileName: importJobs.fileName });
+    await auditMany(
+      tx,
+      SYSTEM_ACTOR,
+      rows.map((r) => ({ action: "import.cancelled", entity: "import", entityId: r.id, after: { fileName: r.fileName, reason: "Not imported within a day; file deleted" } })),
+    );
+    return rows.length;
+  });
 }
 
 /** Imports still marked as running after a restart are picked up again. */

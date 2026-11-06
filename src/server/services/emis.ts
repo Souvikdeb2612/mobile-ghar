@@ -110,13 +110,14 @@ export async function updatePlanTerms(
   actor: Actor,
   planId: number,
   terms: PlanTermsInput,
-  opts: { action?: string; now?: Date } = {},
+  opts: { action?: string; now?: Date; keepPaid?: boolean } = {},
 ): Promise<boolean> {
   const now = opts.now ?? new Date();
-  const problems = emiTermsProblems(terms);
-  if (problems.length) throw new UserError(problems[0]!);
   const [plan] = await tx.select().from(emiPlans).where(eq(emiPlans.id, planId)).for("update");
   if (!plan) throw new NotFoundError();
+  if (opts.keepPaid) terms = { ...terms, paidAmountPaise: plan.paidAmountPaise };
+  const problems = emiTermsProblems(terms);
+  if (problems.length) throw new UserError(problems[0]!);
   const next = { ...terms, ...statusAfterChange(plan, terms, actor, now) };
   const changes = diff(planAuditView(plan), planAuditView({ ...plan, ...next }));
   if (!changes) return false;

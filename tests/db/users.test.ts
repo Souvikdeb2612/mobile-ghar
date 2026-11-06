@@ -40,10 +40,25 @@ describe("users (SPEC §3.7)", () => {
 });
 
 describe("sign-in rate limits", () => {
-  it("blocks after five failures and clears after a success", async () => {
+  it("blocks after five failures from one address or twenty from anywhere, and clears after a success", async () => {
     for (let i = 0; i < 5; i++) await recordLoginAttempt(t.db, "victim", "10.0.0.1", false);
+    expect(await loginBlockedReason(t.db, "victim", "10.0.0.1")).toMatch(/Too many failed attempts/);
+    expect(await loginBlockedReason(t.db, "victim", "10.0.0.2")).toBeNull();
+    for (let i = 0; i < 15; i++) await recordLoginAttempt(t.db, "victim", `10.0.1.${i}`, false);
     expect(await loginBlockedReason(t.db, "victim", "10.0.0.2")).toMatch(/Too many failed attempts/);
     await recordLoginAttempt(t.db, "victim", "10.0.0.2", true);
     expect(await loginBlockedReason(t.db, "victim", "10.0.0.2")).toBeNull();
+  });
+});
+
+describe("sign-in limits after review", () => {
+  it("limits per username and network, and a password reset clears the lockout", async () => {
+    const id = await createUser(t.db, t.admin, { name: "Locked", username: "locked1", password: "a-long-password", role: "staff" });
+    for (let i = 0; i < 5; i++) await recordLoginAttempt(t.db, "locked1", "203.0.113.9", false);
+    expect(await loginBlockedReason(t.db, "locked1", "203.0.113.9")).toMatch(/Too many/);
+    // Five failures from an attacker's address don't lock the shop out.
+    expect(await loginBlockedReason(t.db, "locked1", "198.51.100.4")).toBeNull();
+    await resetPassword(t.db, t.admin, id, "a-new-long-password");
+    expect(await loginBlockedReason(t.db, "locked1", "203.0.113.9")).toBeNull();
   });
 });

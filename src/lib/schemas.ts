@@ -212,6 +212,10 @@ export const customerSchema = z
     offersOptInSource: optionalText(100),
     optOut: checkboxField,
     optOutReason: optionalText(200),
+    // What the edit form showed when it was opened ("1" or "0"), so saving an
+    // old form doesn't undo an opt-out or opt-in that arrived meanwhile.
+    baselineOptOut: z.enum(["0", "1"]).optional(),
+    baselineOffersOptIn: z.enum(["0", "1"]).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.altMobile && v.altMobile === v.mobile) {

@@ -44,6 +44,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "import.started": "Import started",
   "import.finished": "Import finished",
   "import.cancelled": "Import cancelled",
+  "import.failed": "Import failed",
 };
 
 export function describeAction(action: string): string {

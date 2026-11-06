@@ -5,7 +5,7 @@ import { emiTermsFromPurchase, type PurchaseInput } from "@/lib/schemas";
 import { assertCan, type Actor } from "../actor";
 import { audit, diff, snapshot } from "../audit";
 import type { Db, DbOrTx } from "../db";
-import { brands, customers, emiPlans, lenders, purchaseImeis, purchases } from "../db/schema";
+import { brands, customers, emiPlans, lenders, messages, purchaseImeis, purchases, vouchers } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
 import { insertPlan, updatePlanTerms } from "./emis";
 
@@ -136,6 +136,13 @@ export async function updatePurchase(db: Db, actor: Actor, purchaseId: number, i
     const changes = diff(purchaseAuditView(existing), purchaseAuditView({ ...existing, ...next }));
     if (changes) {
       await tx.update(purchases).set(next).where(eq(purchases.id, purchaseId));
+      if (next.billNo !== existing.billNo) {
+        // Keep "one voucher per bill" and "never on the earning bill" right after a correction.
+        await tx
+          .update(vouchers)
+          .set({ issueBillNo: next.billNo })
+          .where(and(eq(vouchers.issuePurchaseId, purchaseId), ne(vouchers.status, "cancelled")));
+      }
       await audit(tx, actor, {
         action: "purchase.updated",
         entity: "purchase",
@@ -148,7 +155,9 @@ export async function updatePurchase(db: Db, actor: Actor, purchaseId: number, i
     if (input.paymentType === "finance") {
       const terms = emiTermsFromPurchase(input);
       if (!terms) throw new UserError("Fill in the EMI details for this finance purchase.");
-      if (plan) await updatePlanTerms(tx, actor, plan.id, terms);
+      // The paid amount changes only through "Update paid amount" or imports, so a
+      // purchase form opened earlier can't put back an old value.
+      if (plan) await updatePlanTerms(tx, actor, plan.id, terms, { keepPaid: true });
       else await insertPlan(tx, actor, purchaseId, existing.customerId, terms);
     }
   });
@@ -162,6 +171,17 @@ export async function setPurchaseArchived(db: Db, actor: Actor, purchaseId: numb
     if (Boolean(existing.archivedAt) === archived) return;
     const archivedAt = archived ? new Date() : null;
     await tx.update(purchases).set({ archivedAt }).where(eq(purchases.id, purchaseId));
+    if (archived) {
+      await tx
+        .update(messages)
+        .set({ status: "skipped", errorCode: "archived", errorTitle: "Purchase archived" })
+        .where(
+          and(
+            eq(messages.status, "queued"),
+            inArray(messages.emiPlanId, tx.select({ id: emiPlans.id }).from(emiPlans).where(eq(emiPlans.purchaseId, purchaseId))),
+          ),
+        );
+    }
     await audit(tx, actor, {
       action: archived ? "purchase.archived" : "purchase.restored",
       entity: "purchase",
