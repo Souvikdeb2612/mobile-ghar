@@ -1,0 +1,192 @@
+/**
+ * Import jobs (SPEC §3.8): upload, map columns, dry run, confirm, import.
+ * Each import is recorded with file name, user, time and counts. The uploaded
+ * file is kept only until the import finishes or is cancelled.
+ */
+import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { assertCan, type Actor } from "../actor";
+import { audit } from "../audit";
+import type { Db, DbOrTx } from "../db";
+import { importJobs, users, type ImportReport } from "../db/schema";
+import { NotFoundError, UserError } from "../errors";
+import { errorMessage, log } from "../log";
+import { saveImportMapping } from "../settings";
+import { IMPORT_KINDS, mappingProblems, type ImportKind } from "./fields";
+import { parseImportFile } from "./parse";
+import { dryRunImport, executeImport } from "./process";
+
+const jobColumns = {
+  id: importJobs.id,
+  kind: importJobs.kind,
+  fileName: importJobs.fileName,
+  fileSize: importJobs.fileSize,
+  headers: importJobs.headers,
+  rowCount: importJobs.rowCount,
+  mapping: importJobs.mapping,
+  status: importJobs.status,
+  counts: importJobs.counts,
+  report: importJobs.report,
+  errorMessage: importJobs.errorMessage,
+  createdAt: importJobs.createdAt,
+  checkedAt: importJobs.checkedAt,
+  startedAt: importJobs.startedAt,
+  finishedAt: importJobs.finishedAt,
+  createdByName: users.name,
+  hasFile: importJobs.fileData,
+};
+
+export async function listImportJobs(db: DbOrTx) {
+  // Leaves out the report and the file, which can be large.
+  const { report: _report, hasFile: _hasFile, ...listColumns } = jobColumns;
+  const rows = await db
+    .select(listColumns)
+    .from(importJobs)
+    .innerJoin(users, eq(users.id, importJobs.createdBy))
+    .orderBy(desc(importJobs.createdAt))
+    .limit(50);
+  return rows;
+}
+
+export async function getImportJob(db: DbOrTx, id: number) {
+  const [row] = await db
+    .select(jobColumns)
+    .from(importJobs)
+    .innerJoin(users, eq(users.id, importJobs.createdBy))
+    .where(eq(importJobs.id, id));
+  if (!row) return null;
+  const { hasFile, ...rest } = row;
+  return { ...rest, hasFile: Boolean(hasFile) };
+}
+
+export async function createImportJob(
+  db: Db,
+  actor: Actor,
+  input: { kind: ImportKind; fileName: string; data: Buffer },
+): Promise<number> {
+  assertCan(actor, "runImports");
+  if (!(input.kind in IMPORT_KINDS)) throw new UserError("Choose what the file contains.");
+  const sheet = await parseImportFile(input.fileName, input.data);
+  if (sheet.rows.length === 0) throw new UserError("The file has a header row but no data.");
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(importJobs)
+      .values({
+        kind: input.kind,
+        fileName: input.fileName.slice(0, 200),
+        fileSize: input.data.byteLength,
+        fileData: input.data,
+        headers: sheet.headers,
+        rowCount: sheet.rows.length,
+        status: "uploaded",
+        createdBy: actor.id!,
+      })
+      .returning({ id: importJobs.id });
+    await audit(tx, actor, {
+      action: "import.uploaded",
+      entity: "import",
+      entityId: row!.id,
+      after: { fileName: input.fileName, kind: input.kind, rows: sheet.rows.length },
+    });
+    return row!.id;
+  });
+}
+
+async function loadFile(db: DbOrTx, id: number) {
+  const [job] = await db.select().from(importJobs).where(eq(importJobs.id, id));
+  if (!job) throw new NotFoundError("That import doesn't exist.");
+  return job;
+}
+
+/** Keeps the report to a size that's comfortable to store and show. */
+function compactReport(rows: ImportReport["rows"]): ImportReport {
+  const LIMIT = 20_000;
+  const interesting = rows.filter((r) => r.outcome !== "new" || r.reasons.length > 0);
+  const ordered = [...interesting.filter((r) => r.outcome === "failed"), ...interesting.filter((r) => r.outcome !== "failed")];
+  return { rows: ordered.slice(0, LIMIT).sort((a, b) => a.row - b.row), truncated: ordered.length > LIMIT };
+}
+
+export async function runDryRun(db: Db, actor: Actor, id: number, mapping: Record<string, string>): Promise<void> {
+  assertCan(actor, "runImports");
+  const job = await loadFile(db, id);
+  if (job.status !== "uploaded" && job.status !== "checked") throw new UserError("This import has already run.");
+  if (!job.fileData) throw new UserError("The file for this import has been deleted. Upload it again.");
+  const clean = Object.fromEntries(Object.entries(mapping).filter(([, h]) => h));
+  const problems = mappingProblems(job.kind, clean, job.headers);
+  if (problems.length) throw new UserError(problems[0]!);
+
+  const sheet = await parseImportFile(job.fileName, job.fileData);
+  const result = await dryRunImport(db, job.kind, sheet.headers, sheet.rows, clean);
+  await db.transaction(async (tx) => {
+    await tx
+      .update(importJobs)
+      .set({ mapping: clean, status: "checked", counts: result.counts, report: compactReport(result.rows), checkedAt: new Date() })
+      .where(eq(importJobs.id, id));
+    await saveImportMapping(tx, actor, job.kind, clean);
+  });
+}
+
+export async function confirmImport(db: Db, actor: Actor, id: number): Promise<void> {
+  assertCan(actor, "runImports");
+  await db.transaction(async (tx) => {
+    const [job] = await tx.select({ status: importJobs.status, fileName: importJobs.fileName, counts: importJobs.counts }).from(importJobs).where(eq(importJobs.id, id)).for("update");
+    if (!job) throw new NotFoundError();
+    if (job.status !== "checked") throw new UserError("Run the dry run first.");
+    await tx.update(importJobs).set({ status: "importing", startedAt: new Date(), createdBy: actor.id! }).where(eq(importJobs.id, id));
+    await audit(tx, actor, { action: "import.started", entity: "import", entityId: id, after: { fileName: job.fileName, dryRun: job.counts } });
+  });
+}
+
+export async function cancelImport(db: Db, actor: Actor, id: number): Promise<void> {
+  assertCan(actor, "runImports");
+  await db.transaction(async (tx) => {
+    const [job] = await tx.select({ status: importJobs.status, fileName: importJobs.fileName }).from(importJobs).where(eq(importJobs.id, id)).for("update");
+    if (!job) throw new NotFoundError();
+    if (job.status !== "uploaded" && job.status !== "checked") throw new UserError("This import can't be cancelled now.");
+    await tx.update(importJobs).set({ status: "cancelled", fileData: null, finishedAt: new Date() }).where(eq(importJobs.id, id));
+    await audit(tx, actor, { action: "import.cancelled", entity: "import", entityId: id, after: { fileName: job.fileName } });
+  });
+}
+
+/** Background job: runs a confirmed import as the admin who confirmed it. */
+export async function executeImportJob(db: Db, id: number): Promise<void> {
+  const job = await loadFile(db, id);
+  if (job.status !== "importing") return;
+  const [user] = await db.select().from(users).where(eq(users.id, job.createdBy));
+  const actor: Actor | null = user && user.active && user.role === "admin" ? { id: user.id, role: "admin", name: user.name } : null;
+  try {
+    if (!actor) throw new UserError("The admin who started this import can no longer run imports.");
+    if (!job.fileData || !job.mapping) throw new UserError("The file or column mapping is missing.");
+    const sheet = await parseImportFile(job.fileName, job.fileData);
+    const result = await executeImport(db, actor, id, job.kind, sheet.headers, sheet.rows, job.mapping, async (_done, counts) => {
+      await db.update(importJobs).set({ counts }).where(eq(importJobs.id, id));
+    });
+    await db.transaction(async (tx) => {
+      await tx
+        .update(importJobs)
+        .set({ status: "done", counts: result.counts, report: compactReport(result.rows), fileData: null, finishedAt: new Date() })
+        .where(eq(importJobs.id, id));
+      await audit(tx, actor, { action: "import.finished", entity: "import", entityId: id, after: { fileName: job.fileName, ...result.counts } });
+    });
+  } catch (err) {
+    const message = err instanceof UserError ? err.message : "The import stopped because of an unexpected error. Nothing after the last saved batch was imported.";
+    log.error("Import failed", { importId: id, error: errorMessage(err) });
+    await db.update(importJobs).set({ status: "failed", errorMessage: message, fileData: null, finishedAt: new Date() }).where(eq(importJobs.id, id));
+  }
+}
+
+/** Housekeeping: abandoned uploads are cancelled and their files deleted after a day. */
+export async function cleanupAbandonedImports(db: Db, now = new Date()): Promise<number> {
+  const cutoff = new Date(now.getTime() - 24 * 3_600_000);
+  const rows = await db
+    .update(importJobs)
+    .set({ status: "cancelled", fileData: null, finishedAt: now })
+    .where(and(inArray(importJobs.status, ["uploaded", "checked"]), lt(importJobs.createdAt, cutoff)))
+    .returning({ id: importJobs.id });
+  return rows.length;
+}
+
+/** Imports still marked as running after a restart are picked up again. */
+export async function importsToResume(db: DbOrTx): Promise<number[]> {
+  const rows = await db.select({ id: importJobs.id }).from(importJobs).where(eq(importJobs.status, "importing"));
+  return rows.map((r) => r.id);
+}

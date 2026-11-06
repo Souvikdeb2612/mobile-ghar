@@ -1,0 +1,94 @@
+/** The fields each import kind understands, with header names recognised automatically. */
+import { normaliseHeader } from "@/lib/import-values";
+
+export type ImportKind = "customers" | "emi_payments";
+
+export type FieldDef = { key: string; label: string; group: string; required?: boolean; aliases: string[] };
+
+export const IMPORT_KINDS: Record<ImportKind, { label: string; description: string }> = {
+  customers: {
+    label: "Customers and purchases",
+    description:
+      "One row per purchase (or per customer). Customers are matched by mobile number, purchases by IMEI or bill number. EMI columns create or update the EMI plan.",
+  },
+  emi_payments: {
+    label: "EMI paid amounts",
+    description: "Updates 'amount paid so far' on existing EMI plans, matched by agreement number, bill number or IMEI.",
+  },
+};
+
+export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
+  customers: [
+    { key: "name", label: "Customer name", group: "Customer", required: true, aliases: ["name", "customer", "customer name", "party", "party name", "ledger", "ledger name", "buyer"] },
+    { key: "mobile", label: "Mobile", group: "Customer", required: true, aliases: ["mobile", "mobile no", "mobile number", "phone", "phone no", "phone number", "contact", "contact no", "cell", "whatsapp"] },
+    { key: "altMobile", label: "Alternate mobile", group: "Customer", aliases: ["alternate mobile", "alt mobile", "other mobile", "mobile 2", "phone 2", "alternate number"] },
+    { key: "address", label: "Address", group: "Customer", aliases: ["address", "addr", "customer address"] },
+    { key: "dob", label: "Date of birth", group: "Customer", aliases: ["dob", "date of birth", "birthday", "birth date"] },
+    { key: "vipCardNo", label: "VIP card number", group: "Customer", aliases: ["vip card", "vip card no", "vip card number", "vip"] },
+    { key: "language", label: "Message language", group: "Customer", aliases: ["language", "lang", "message language"] },
+    { key: "notes", label: "Notes", group: "Customer", aliases: ["notes", "note", "remarks", "remark"] },
+    { key: "billNo", label: "Bill number", group: "Purchase", aliases: ["bill no", "bill", "bill number", "invoice", "invoice no", "invoice number", "voucher no", "vch no", "vch no."] },
+    { key: "purchaseDate", label: "Purchase date", group: "Purchase", aliases: ["date", "bill date", "invoice date", "purchase date", "sale date"] },
+    { key: "itemType", label: "Item type (phone or other)", group: "Purchase", aliases: ["item type", "type", "category"] },
+    { key: "brand", label: "Brand", group: "Purchase", aliases: ["brand", "make", "company", "manufacturer"] },
+    { key: "model", label: "Model", group: "Purchase", aliases: ["model", "item", "item name", "product", "stock item", "model name"] },
+    { key: "variant", label: "Variant (RAM/storage)", group: "Purchase", aliases: ["variant", "ram/rom", "ram rom", "storage", "memory", "config"] },
+    { key: "colour", label: "Colour", group: "Purchase", aliases: ["colour", "color"] },
+    { key: "imei1", label: "IMEI 1", group: "Purchase", aliases: ["imei", "imei 1", "imei1", "imei no", "imei number", "imei no 1"] },
+    { key: "imei2", label: "IMEI 2", group: "Purchase", aliases: ["imei 2", "imei2", "imei no 2"] },
+    { key: "amount", label: "Amount (₹, after discount)", group: "Purchase", aliases: ["amount", "bill amount", "net amount", "total", "total amount", "value", "price", "sale amount"] },
+    { key: "paymentType", label: "Cash or finance", group: "Purchase", aliases: ["payment type", "payment", "mode", "payment mode", "cash finance"] },
+    { key: "lender", label: "Finance company", group: "Purchase", aliases: ["lender", "finance", "financer", "financier", "finance company", "finance by"] },
+    { key: "agreementNo", label: "Agreement or loan number", group: "EMI", aliases: ["agreement no", "agreement", "agreement number", "loan no", "loan number", "loan account", "loan id"] },
+    { key: "downPayment", label: "Down payment (₹)", group: "EMI", aliases: ["down payment", "downpayment", "dp", "advance"] },
+    { key: "emiAmount", label: "EMI amount (₹)", group: "EMI", aliases: ["emi", "emi amount", "emi amt", "instalment", "installment"] },
+    { key: "tenureMonths", label: "Number of EMIs", group: "EMI", aliases: ["tenure", "no of emi", "no of emis", "number of emis", "emis", "tenure months", "months"] },
+    { key: "firstDueDate", label: "First EMI date", group: "EMI", aliases: ["first emi date", "first due date", "emi start date", "first emi", "emi start"] },
+    { key: "paidAmount", label: "Amount paid so far (₹)", group: "EMI", aliases: ["paid", "amount paid", "paid amount", "emi paid", "total paid"] },
+  ],
+  emi_payments: [
+    { key: "agreementNo", label: "Agreement or loan number", group: "Find the plan by", aliases: ["agreement no", "agreement", "agreement number", "loan no", "loan number", "loan account", "loan id"] },
+    { key: "billNo", label: "Bill number", group: "Find the plan by", aliases: ["bill no", "bill", "bill number", "invoice", "invoice no", "invoice number"] },
+    { key: "imei1", label: "IMEI", group: "Find the plan by", aliases: ["imei", "imei 1", "imei1", "imei no"] },
+    { key: "paidAmount", label: "Amount paid so far (₹)", group: "Paid amount", required: true, aliases: ["paid", "amount paid", "paid amount", "emi paid", "total paid"] },
+  ],
+};
+
+/** Field → header, from the saved mapping where the header still exists, else by known names. */
+export function autoMap(kind: ImportKind, headers: string[], saved: Record<string, string>): Record<string, string> {
+  const byNormal = new Map(headers.map((h) => [normaliseHeader(h), h]));
+  const used = new Set<string>();
+  const mapping: Record<string, string> = {};
+  for (const field of IMPORT_FIELDS[kind]) {
+    const savedHeader = saved[field.key];
+    if (savedHeader && headers.includes(savedHeader) && !used.has(savedHeader)) {
+      mapping[field.key] = savedHeader;
+      used.add(savedHeader);
+      continue;
+    }
+    for (const alias of [field.label, ...field.aliases]) {
+      const header = byNormal.get(normaliseHeader(alias));
+      if (header && !used.has(header)) {
+        mapping[field.key] = header;
+        used.add(header);
+        break;
+      }
+    }
+  }
+  return mapping;
+}
+
+export function mappingProblems(kind: ImportKind, mapping: Record<string, string>, headers: string[]): string[] {
+  const problems: string[] = [];
+  for (const field of IMPORT_FIELDS[kind]) {
+    const header = mapping[field.key];
+    if (field.required && !header) problems.push(`Choose the column for "${field.label}".`);
+    if (header && !headers.includes(header)) problems.push(`Column "${header}" isn't in this file.`);
+  }
+  if (kind === "emi_payments" && !mapping.agreementNo && !mapping.billNo && !mapping.imei1) {
+    problems.push("Choose at least one of agreement number, bill number or IMEI to find each plan.");
+  }
+  const chosen = Object.values(mapping).filter(Boolean);
+  if (new Set(chosen).size !== chosen.length) problems.push("Each column can only be used for one field.");
+  return problems;
+}
