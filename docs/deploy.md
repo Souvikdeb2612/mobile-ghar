@@ -44,7 +44,7 @@ Droplet /opt/mobile-ghar
 
 ## 3. Let the droplet pull images
 
-The image is private in GitHub Container Registry. Create a GitHub fine-grained token with **read access to packages** only, then on the droplet:
+The image is private in GitHub Container Registry. For this repository it is `ghcr.io/souvikdeb2612/mobile-ghar` (registry names are lowercase). GitHub Packages only accepts a **personal access token (classic)**, not a fine-grained one. Create a classic token with only the `read:packages` scope, then on the droplet:
 
 ```bash
 echo <token> | docker login ghcr.io -u <github-user> --password-stdin
@@ -70,7 +70,7 @@ In the GitHub repository:
 - Secrets `DROPLET_HOST`, `DROPLET_USER` (a user in the `docker` group, or root) and `DROPLET_SSH_KEY` (a key used only for deploys)
 - An environment named `production` (add required reviewers there if you want a manual approval step)
 
-Every push to `main` then runs all tests, builds the image, and runs `deploy.sh` with the new `sha-` tag. To roll back, run `./deploy.sh ghcr.io/<owner>/<repo>:sha-<older>` on the droplet. Migrations only move forward, so roll back only to a version with the same schema, or restore a backup.
+Every push to `main` then runs all tests, builds the image, and runs `deploy.sh` with the new `sha-` tag. To run the whole pipeline again without a new commit, use Actions → CI and deploy → Run workflow on `main`. To roll back, run `./deploy.sh ghcr.io/<owner>/<repo>:sha-<older>` on the droplet. Migrations only move forward, so roll back only to a version with the same schema, or restore a backup.
 
 ## 6. WhatsApp webhook
 
