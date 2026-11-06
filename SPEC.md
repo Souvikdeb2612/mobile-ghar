@@ -1,0 +1,343 @@
+# SPEC: Mobile Ghar Customer, EMI & Rewards Dashboard
+
+Version 1.0, 4 November 2026. Written by Aestheria Studio.
+
+This file is the source of truth for scope and rules. Where it conflicts with the client's original brief (`docs/client-brief/`), this file wins. Section 4 lists what is deliberately out of scope.
+
+---
+
+## 1. Summary
+
+Mobile Ghar is a mobile phone shop in Ambikapatty, Silchar, Assam. It sells phones for cash and on finance (EMI) through lenders such as Bajaj Finance and HDB. Customer details are spread across TallyPrime, Excel sheets and paper registers. Plan for at least 30,000 customers.
+
+This app gives the proprietor and staff one place to:
+
+- find a customer and their phones by mobile number, IMEI, name or bill number;
+- track each finance customer's EMI and send WhatsApp reminders before the due date;
+- send WhatsApp offers to selected customers, with the cost shown before sending;
+- issue and redeem VIP reward vouchers;
+- see an activity log of vouchers, messages and staff changes.
+
+TallyPrime stays the shop's accounting and GST billing system. The app imports data from Tally exports and Excel files. It never writes to Tally.
+
+## 2. Users
+
+- **Admin**: the proprietor, plus anyone he authorises. Uses a MacBook and a phone, sometimes outside the shop.
+- **Staff**: counter staff doing day-to-day lookups, purchases, vouchers and reminders.
+
+The interface is English only. WhatsApp messages can be sent in English, Hindi, Bengali or Assamese.
+
+## 3. Scope
+
+### 3.1 Dashboard
+
+- A search box at the top, the same one described in 3.2.
+- **EMIs due this week**: count of instalments due in the next 7 days, linking to the filtered EMI list.
+- **Messages this month**: count by category (reminder, offer), estimated spend so far, and the monthly cap from 3.4.
+- **Vouchers**: active, expiring within 30 days, and redeemed this month.
+
+Every figure links to the list it was counted from.
+
+### 3.2 Customers (CRM)
+
+**Customer fields**
+
+| Field | Rules |
+| --- | --- |
+| Name | Required |
+| Mobile | Required, unique, stored as E.164 (`+91XXXXXXXXXX`); the customer's key |
+| Alternate mobile | Optional |
+| Address | Optional |
+| Date of birth | Optional |
+| VIP card number | Optional, unique |
+| Message language | English, Hindi, Bengali or Assamese; default English |
+| Offer messages | Opt-in yes/no, with date and source (e.g. "signed at counter", "replied YES") |
+| Opted out | Date and keyword or reason; blocks all WhatsApp messages |
+| Notes | Free text |
+
+**Purchase fields** (a customer has many purchases)
+
+| Field | Rules |
+| --- | --- |
+| Bill number | From TallyPrime; required |
+| Purchase date | Required |
+| Brand | From the brand list (3.7) |
+| Model, variant, colour | Variant is RAM/storage, e.g. `8/128` |
+| IMEI 1 | Required for phones; 15 digits, Luhn-valid, unique across all purchases |
+| IMEI 2 | Optional, same rules |
+| Amount | Rupees, stored in paise |
+| Payment type | Cash or finance |
+| Lender | Required when payment type is finance |
+
+**Search**: one box. Ten digits or `+91` is treated as a mobile number, 15 digits as an IMEI, a known VIP card or bill format as those, and anything else as a partial, case-insensitive name. Results open the customer page.
+
+**Customer page**: profile, purchases, EMIs with schedule, paid amount and balance, vouchers, WhatsApp message history, and recent activity.
+
+**Repeat purchases**: adding a purchase for an existing mobile number attaches it to that customer.
+
+**List filters**: brand, lender, cash or finance, purchase date range, EMI due date range.
+
+### 3.3 EMIs
+
+Each finance purchase has one EMI plan:
+
+| Field | Rules |
+| --- | --- |
+| Lender | Required |
+| Agreement or loan number | Optional |
+| Down payment | Optional |
+| EMI amount | Required |
+| Number of EMIs | Required (tenure in months) |
+| First EMI date | Required |
+| Amount paid so far | Updated by staff or by import |
+| Status | Active or closed |
+
+Rules:
+
+- Instalment *n* is due on the first EMI date plus *n − 1* months, on the same day of the month. If that day doesn't exist in a month, use the month's last day.
+- Instalments paid = amount paid ÷ EMI amount, rounded down. The next due date is the due date of the next instalment. Store it on the plan (`next_due_date`) and update it whenever the paid amount changes.
+- Balance = EMI amount × number of EMIs − amount paid.
+- A plan closes automatically when the balance reaches zero. Admin can also close it manually.
+- The shop doesn't collect EMIs and can't see lenders' systems. The paid amount is only as accurate as what staff record or import. The UI should say when it was last updated.
+
+### 3.4 WhatsApp messaging
+
+Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing WhatsApp Business number through Meta's coexistence feature. The shop keeps using the WhatsApp Business app for replies. Rules, limits and prices are in `docs/whatsapp.md`.
+
+**EMI reminders** (utility template)
+
+- Sent automatically a set number of days before each due date: default 3 days, at 10:00 IST. Both are admin settings.
+- An optional second reminder on the due date, off by default.
+- A **Send reminder** button on the customer and EMI pages for manual reminders.
+- At most one automatic reminder of each kind per instalment. Manual sends are always logged.
+- Never sent to customers who have opted out, or for closed or archived plans.
+- Template variables: customer name, phone model, EMI amount, due date and lender. The customer's language is used, falling back to English.
+- Reminders are not blocked by the monthly cap, but they count toward the spend shown on the dashboard.
+
+**Offers to selected customers** (marketing template, admin only)
+
+1. **Choose customers** with filters: brand, model, lender, cash or finance, purchase date range (e.g. bought 18–30 months ago), active EMI yes or no, and language.
+2. Only customers who opted in to offers and haven't opted out are included. Show how many were excluded and why.
+3. **Choose an approved template.** Image or video headers and a link button are supported. Preview it with a real customer from the selection.
+4. **Review cost** before sending: number of recipients, estimated cost (recipients × marketing rate × 1.18 for GST), spend so far this month and the monthly cap. Block the send if it would go over the cap.
+5. **Send.** Messages are queued and paced within the daily messaging limit (3.7). Reminders are sent first.
+
+**Delivery and opt-outs** (webhook)
+
+- Record each message's status (sent, delivered, read or failed, with Meta's error code) against the customer and campaign.
+- Watch inbound messages for opt-out keywords: default `STOP` and `UNSUBSCRIBE`, plus Hindi, Bengali and Assamese equivalents agreed in Week 1. Opt-outs take effect immediately.
+- No inbox in this app. Replies are handled in the WhatsApp Business app.
+
+**Templates**: created and approved in Meta's WhatsApp Manager. The app keeps a registry of each template's name, language, category, purpose, variables and header type. Every template is needed in English, Hindi, Bengali and Assamese.
+
+### 3.5 Rewards (VIP vouchers)
+
+Default reward slabs from the client's brief, editable by admin:
+
+| Purchase amount | Voucher |
+| --- | --- |
+| ₹10,000 – ₹19,999 | ₹500 |
+| ₹20,000 – ₹39,999 | ₹750 |
+| ₹40,000 – ₹79,999 | ₹1,000 |
+| ₹80,000 – ₹1,09,999 | ₹1,500 |
+| ₹1,10,000 – ₹1,49,999 | ₹2,000 |
+| ₹1,50,000 – ₹2,00,000 | ₹3,000 |
+
+Rules:
+
+- **Issue**: from a purchase whose amount falls in a slab (inclusive at both ends). One voucher per bill. Staff enter the physical card number, which must be unique.
+- **Validity**: 6 months from issue (admin setting).
+- **Redeem**: look up the card number, check it's active and in date, and record the redemption against a new purchase and bill. A voucher can be used once, and never on the bill that earned it.
+- **Statuses**: active, redeemed, expired (set automatically when validity ends), or cancelled (admin only, with a reason).
+- Issuing and redeeming run in a database transaction with a row lock, so a voucher can't be used twice even if two people try at once.
+- An **Expiring soon** list shows vouchers ending within 30 days.
+
+Several rules are still open. See section 9. Keep each one a setting, not hard-coded.
+
+### 3.6 Activity log (admin only)
+
+- Records vouchers issued, redeemed, expired and cancelled; messages sent, with template, masked recipient and status; and changes by any user, with record, field, before and after.
+- Filters: date range, user, customer and event type.
+- Append-only. Nobody can edit or delete entries.
+
+### 3.7 Users, permissions and settings
+
+| Action | Admin | Staff |
+| --- | :-: | :-: |
+| View dashboard, search, view customers, purchases and EMIs | ✓ | ✓ |
+| Add or edit customers, purchases and EMIs; update paid amounts | ✓ | ✓ |
+| Send an EMI reminder to one customer | ✓ | ✓ |
+| Issue and redeem vouchers | ✓ | ✓ |
+| Cancel vouchers; archive any record | ✓ | |
+| Create and send offers | ✓ | |
+| Run data imports | ✓ | |
+| View the activity log | ✓ | |
+| Change settings and manage users | ✓ | |
+
+- Each person has their own login. Admin creates staff accounts, resets passwords and deactivates users, which ends their sessions immediately.
+- Login attempts are rate-limited.
+- There are no hard deletes. Archived records are hidden from lists but kept.
+
+**Admin settings**: reward slabs and voucher validity; reminder days, send time and second reminder; daily messaging limit (250 before Meta business verification, 2,000 after); message prices per category and GST rate; monthly spending cap for offers; opt-out keywords; lenders; brands; template registry; users.
+
+Seed lists:
+
+- **Lenders**: Bajaj Finance, Chola Finance, DMI Finance, HDB Financial Services, IDFC FIRST Bank, TVS Credit.
+- **Brands**: Apple, Samsung, Vivo, OPPO, Realme, Redmi, Google Pixel, Motorola, Nothing, POCO, itel.
+
+Both lists can be added to by admin.
+
+### 3.8 Data import
+
+- Takes Excel (`.xlsx`) or CSV files exported from TallyPrime or the shop's own sheets. Column layouts are agreed in Week 1.
+- **Steps**: upload the file, map its columns (mappings are saved for next time), run a dry run, confirm, then import.
+- **Dry run**: shows new, updated, skipped and failed rows, with row numbers and reasons.
+- **Matching**: customers by normalised mobile number; purchases by bill number and IMEI. An IMEI is never duplicated.
+- Running an import again updates existing records rather than duplicating them.
+- Each import is recorded with file name, user, time and counts. Uploaded files are deleted once the import finishes.
+
+### 3.9 Backups and handover
+
+- DigitalOcean daily droplet backups, plus a nightly `pg_dump` to off-site object storage kept for 30 days. A restore must be tested before handover.
+- Handover includes:
+  - the app deployed on a subdomain of the client's domain;
+  - a training session;
+  - a short user guide in plain language (`docs/user-guide.md`);
+  - the source code, a database dump and all credentials.
+
+## 4. Out of scope (quote separately if asked)
+
+- Live or automatic sync with TallyPrime, and writing anything to Tally.
+- Stock and inventory, supplier payments and due dates, finance settlement reconciliation, profit reports.
+- GST billing or invoicing, which stays in TallyPrime.
+- A Hindi, Bengali or Assamese interface (messages can still use those languages).
+- SMS (DLT), RCS, Click-to-WhatsApp ads, and exporting customer groups for Meta ads.
+- Posting to a WhatsApp Channel or Community. There's no API for this; the shop posts by hand.
+- A WhatsApp inbox in the dashboard.
+- CSV or Excel exports.
+- Typing in paper records; designing or printing voucher cards.
+
+## 5. Data model (starting point)
+
+Money is integer paise. Times are UTC `timestamptz`. Due dates are `date`. Every table has `id`, `created_at` and `updated_at`. Records users can archive also have `archived_at`.
+
+```
+users            name, username (unique), password_hash, role (admin|staff), active
+customers        name, mobile (unique), alt_mobile, address, dob, vip_card_no (unique, null),
+                 language (en|hi|bn|as), offers_opt_in, offers_opt_in_at, offers_opt_in_source,
+                 opted_out_at, opt_out_reason, notes
+lenders          name (unique), active
+brands           name (unique), active
+purchases        customer_id, bill_no, purchase_date, brand_id, model, variant, colour,
+                 imei1 (unique), imei2 (unique, null), amount_paise, payment_type (cash|finance),
+                 lender_id (null), source (manual|import), import_id (null)
+emi_plans        purchase_id (unique), lender_id, agreement_no, down_payment_paise,
+                 emi_amount_paise, tenure_months, first_due_date, paid_amount_paise,
+                 paid_updated_at, next_due_date, status (active|closed), closed_at
+emi_reminders    emi_plan_id, instalment_no, kind (first|second|manual), message_id
+                 unique (emi_plan_id, instalment_no, kind) where kind <> 'manual'
+reward_slabs     min_paise, max_paise, reward_paise, active
+vouchers         customer_id, issue_purchase_id (unique), card_no (unique), amount_paise,
+                 issued_at, expires_at, status (active|redeemed|expired|cancelled),
+                 redeemed_purchase_id, redeemed_at, cancelled_reason, issued_by, redeemed_by
+message_templates meta_name, language, category (utility|marketing), purpose (emi_reminder|offer),
+                 variables (jsonb), header_type, active
+campaigns        name, template_id, filters (jsonb), recipient_count, est_cost_paise,
+                 status (draft|queued|sending|done|cancelled), created_by, sent_at
+messages         customer_id, template_id, campaign_id (null), category, wamid (unique),
+                 status (queued|sent|delivered|read|failed), error_code, est_cost_paise,
+                 sent_at, delivered_at
+inbound_events   customer_id (null), from_mobile, received_at, is_opt_out
+settings         key (unique), value (jsonb)
+audit_log        actor_id, action, entity, entity_id, before (jsonb), after (jsonb)
+import_jobs      kind, file_name, mapping (jsonb), status, counts (jsonb), errors (jsonb), created_by
+```
+
+Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for partial search; `purchases.imei1`, `purchases.imei2` and `purchases.bill_no`; `emi_plans.next_due_date` where status is active; `vouchers.expires_at` where status is active.
+
+## 6. Validation rules
+
+- **Mobile**: remove spaces and dashes. Accept a 10-digit Indian mobile starting with 6–9, optionally prefixed with `+91`, `91` or `0`. Store as `+91XXXXXXXXXX` and reject anything else.
+- **IMEI**: exactly 15 digits with a valid Luhn check digit. Display it in groups for readability (`35 209900 176148 1`) but store it without spaces.
+- **Money**: amounts are entered and shown in rupees, stored as integer paise, and displayed with Indian grouping (`₹1,09,999`).
+- **Dates**: business logic and display use `Asia/Kolkata`.
+- **Slab lookup**: the first active slab where min ≤ amount ≤ max. If no slab matches, no voucher is issued.
+
+## 7. Screens
+
+1. Sign in
+2. Dashboard, with search
+3. Customers: list with filters, customer page, add or edit customer, add purchase (with an EMI section for finance)
+4. EMIs: due this week, all active plans, update paid amount, send reminder
+5. Messages: offers list, new offer (choose customers, template, preview and cost, send), message log
+6. Rewards: issue voucher (from a purchase), redeem voucher (by card number), voucher list by status
+7. Activity (admin)
+8. Imports (admin)
+9. Settings (admin)
+
+**UI direction**
+
+This is a counter tool. The two jobs it must do fastest are "find this customer" and "look up this IMEI".
+
+- Search and the customer page are designed for a phone first. Offers, imports and settings are designed for a laptop.
+- Large, legible numbers, plain-English labels, and clear empty and error states.
+- Carry the proposal's look: soft grey-green surfaces with a muted teal accent (`#2F8C84`), so the app feels related to what the client approved.
+
+## 8. Infrastructure and running costs
+
+Prices were checked in November 2026. Re-check them before buying anything.
+
+- **Server**: DigitalOcean Basic droplet, 1 GB RAM / 1 vCPU, $6 a month, in the Singapore region (SGP1). Daily backups cost 30% of the droplet price and are only offered in NYC1, NYC3, SFO3, AMS3 and SGP1, not Bangalore. That comes to about ₹875 a month including 18% GST, at roughly ₹95 to the dollar. If the 1 GB droplet is too small, the 2 GB one ($12) is about ₹1,750 a month.
+- **Database**: Postgres on the same droplet. Caddy provides HTTPS on the client's subdomain.
+- **Off-site backups**: a nightly `pg_dump` to object storage such as Backblaze B2 or Cloudflare R2. At this data size it costs a few rupees a month.
+- **WhatsApp**: Meta's per-message charges. For example, 300 EMI reminders a month cost about ₹40, and 30,000 cost about ₹4,070. Details are in `docs/whatsapp.md`.
+- **Account ownership**: the DigitalOcean account, Meta Business portfolio and domain DNS belong to Mobile Ghar. Aestheria Studio is added as a collaborator.
+
+## 9. Open questions (settle in Week 1)
+
+Build with the defaults below and keep each one a setting.
+
+| # | Question | Default until answered |
+| --- | --- | --- |
+| 1 | Is a voucher earned per bill, or on a customer's total purchases? | Per bill |
+| 2 | What happens below ₹10,000 or above ₹2,00,000? | No voucher below ₹10,000; ₹3,000 above ₹2,00,000 |
+| 3 | Do finance purchases earn vouchers? Is the amount before or after discount? | Yes; after discount |
+| 4 | Can a voucher be redeemed on any purchase, or only on a phone? The client's brief says "next eligible phone purchase"; the latest discussion said anything in the shop. | Any purchase |
+| 5 | Are voucher card numbers pre-printed, or generated by the app? Is the VIP card the same card? | Pre-printed and entered by staff; VIP card is a separate customer field |
+| 6 | How will "amount paid so far" be kept up to date: per payment, or by periodic import? | Staff update it manually; import also supported |
+| 7 | Which of the 13 Tally company data sets matter? Which fields do the exports actually contain (IMEI, mobile)? | Decided after seeing sample exports |
+| 8 | Is Meta business verification done? Who owns the Meta Business portfolio? | Assume not verified; daily limit 250 |
+| 9 | Exact reminder wording, and approval from lenders to send reminders | Informational dealer reminder, not a collection notice |
+| 10 | How is existing customers' consent for offers recorded? | Everyone starts as not opted in; opt-in is captured at the counter or from a "YES" reply |
+| 11 | Subdomain name and DNS access | e.g. `app.<client-domain>` |
+| 12 | Number of staff accounts, and who gets admin | Proprietor is admin |
+| 13 | Was the cost preview and monthly cap promised to the client? | Build it; it's small |
+
+## 10. Milestones and acceptance
+
+| Week | Work | Done when |
+| --- | --- | --- |
+| 1 | Kick-off: sample data, reward rules, screens; scaffold, schema, auth | Client confirms screens and answers most of section 9; app runs locally with seed data |
+| 2–3 | Dashboard, customers, EMIs, rewards, activity, imports, WhatsApp | First working demo to the client at the end of week 3 |
+| 4 | Import real data, fixes, deploy, backups, handover | Handover by end of November 2026 |
+| After 4 | Live testing, staff training, go-live | 15 days of free bug fixes start at go-live |
+
+**Demo checklist (end of week 3)**
+
+- [ ] Admin and staff sign in, and the permissions in 3.7 hold, including on the server.
+- [ ] A sample Excel file imports with a correct dry-run report, and re-importing doesn't create duplicates.
+- [ ] Search by mobile, IMEI, name and bill number each return results in under a second with 30,000 seeded customers.
+- [ ] EMI schedule, next due date and balance are correct, including month-end due dates.
+- [ ] Reminders schedule correctly, and one test reminder reaches an allow-listed number with its status recorded.
+- [ ] Vouchers issue by slab. Expired, used, duplicate and same-bill redemptions are all blocked.
+- [ ] The offer flow shows recipients, exclusions and cost, and the cap blocks overspending.
+- [ ] The activity log shows the changes made during the demo.
+- [ ] Everything works on a 360 px wide phone screen.
+
+**Handover checklist (week 4)**
+
+- [ ] Deployed on the client's subdomain with HTTPS.
+- [ ] Daily and off-site backups are running, and a restore has been tested.
+- [ ] Real data imported, with discrepancies listed for the client.
+- [ ] Templates approved in all four languages, and the daily limit set to match Meta's tier.
+- [ ] User guide written; credentials, source code and a database dump handed to the client.

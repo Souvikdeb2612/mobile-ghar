@@ -1,0 +1,29 @@
+# Dependencies and builds
+node_modules/
+.next/
+out/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Client data: never commit. Local import files go in data/.
+data/*
+!data/.gitkeep
+backups/
+*.dump
+*.xlsx
+*.xls
+*.csv
+# Synthetic test files are fine
+!tests/fixtures/**
+
+# OS and editor
+.DS_Store
+.vscode/
+.idea/

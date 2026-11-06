@@ -1,0 +1,91 @@
+# WhatsApp: rules, limits and costs
+
+Researched in November 2026. Meta changes prices and rules often, so check Meta's current rate card and docs before go-live. Prices in the app are admin settings for this reason.
+
+## Setup
+
+1. **Meta Business portfolio**, owned by Mobile Ghar. Aestheria Studio is added as a partner or developer.
+2. **Business verification** in Meta Business Manager. This raises the messaging limit (see Limits) and should be started in Week 1, because it can take time.
+3. **WhatsApp Business Account and Cloud API app**, connected directly to Meta with no reseller (BSP), so there's no monthly platform fee.
+4. **The shop's existing number, via coexistence.** Meta's coexistence feature connects the existing WhatsApp Business app number to the Cloud API. The shop keeps using the app to chat. Once connected, the app's broadcast lists become read-only, so all bulk sends go through this system.
+5. **Webhooks**: subscribe to message statuses and inbound messages. Verify every webhook request's signature with the app secret, and answer Meta's subscription check with the verify token.
+
+## Message categories and prices (India)
+
+Meta's INR rate card, effective 1 October 2026. Charged per delivered message.
+
+| Category | Used for | Price per message | With 18% GST |
+| --- | --- | --- | --- |
+| Utility | EMI reminders | ₹0.115 | ≈ ₹0.14 |
+| Marketing | Offers, launches, festive messages, any promotion | ₹0.8631 | ≈ ₹1.02 |
+| Authentication | OTPs (not used) | ₹0.115 | ≈ ₹0.14 |
+| Service | Replies within 24 hours of a customer's message | First 1,000 a month per number free, then ₹0.115 | ≈ ₹0.14 |
+
+- **Category decides the price, not content type.** An image, video or link costs the same as text in the same category.
+- **No bulk discount on marketing.** Every marketing message is charged in full.
+- **Mixed templates cost more.** A utility template with any promotional content is classed and billed as marketing. Keep EMI reminders purely informational.
+- **Undelivered messages aren't charged.**
+- **Click-to-WhatsApp ads:** chats started from one are free for 72 hours if the shop replies within 24 hours. Not in scope, but useful later.
+
+### Cost estimate shown before sending
+
+```
+estimated cost = recipients × category price × (1 + GST rate)
+```
+
+Read prices and the GST rate from settings. Spend so far this month uses actual delivered counts once statuses arrive, and estimates until then.
+
+### Reference figures
+
+| Scenario | Monthly cost (incl. GST) |
+| --- | --- |
+| 300 EMI reminders | ≈ ₹40 |
+| 30,000 EMI reminders | ≈ ₹4,070 |
+| One offer to 200 selected customers | ≈ ₹200 |
+| One offer to all 30,000 customers | ≈ ₹30,500 (which is why this isn't the plan) |
+
+## Templates
+
+- Messages the business starts must use a template approved in WhatsApp Manager. Free-form text is only allowed inside a 24-hour service window, and those replies happen in the WhatsApp Business app.
+- Each template is needed in English, Hindi, Bengali and Assamese. Each customer gets their own language, falling back to English.
+- Templates can have an image or video header, variables and buttons (e.g. a link to a YouTube video).
+
+**Draft EMI reminder (utility).** Final wording is agreed in Week 1 and checked against the lenders' rules:
+
+> Hi {{1}}, this is a reminder from Mobile Ghar that the EMI of ₹{{2}} for your {{3}} with {{4}} is due on {{5}}. Thank you.
+
+It's an informational reminder from the dealer, not a collection notice. It contains no offers.
+
+**Draft offer (marketing):**
+
+> Hi {{1}}, the new {{2}} is now at Mobile Ghar, Ambikapatty. Show this message at the counter for {{3}}. Reply STOP to stop offers.
+> Header: image. Button: "Watch video" (link).
+
+## Limits
+
+- **Messaging limit**: the number of different customers the business can *start* conversations with in 24 hours. It applies to the whole Meta Business portfolio.
+  - **New and unverified**: 250 a day.
+  - **After business verification**: 2,000 a day.
+  - **Higher tiers**: 10,000, 100,000 and unlimited, unlocked by sustained quality and volume. Meta reviews upgrades every few hours.
+- **Throughput**: the default is about 80 messages per second per number, which is far above our needs.
+- **Pacing**: the send queue must stay under the daily limit in settings and send reminders before offers. With many EMIs due on the same date, reminders start a few days early.
+- **Quality**: blocks and spam reports lower the quality rating, which can cut the limit. Only message customers who agreed, and honour opt-outs at once.
+- **Marketing frequency**: Meta also caps how many marketing messages each person receives. Messages blocked by this cap aren't delivered or charged.
+
+## Opt-in and opt-out
+
+- **Offers** need opt-in, recorded with date and source (counter, a "YES" reply, a form).
+- **EMI reminders** go to finance customers as part of their purchase. They stop if the customer opts out.
+- **Opt-out keywords** set `opted_out_at` immediately and stop every message. Defaults are `STOP` and `UNSUBSCRIBE`, plus local-language equivalents in settings.
+
+## Not used, and why
+
+- **Unofficial tools** (browser extensions, WhatsApp Web scripts) break WhatsApp's terms, and accounts using them get restricted or banned. Even sending by hand to 20–30 new contacts in a short time can restrict the app.
+- **WhatsApp Business app broadcasts**: lists hold at most 256 contacts and only reach people who saved the shop's number. In India there's a small free monthly allowance, then paid credits at the same marketing price. They're also read-only after coexistence.
+- **WhatsApp Channel**: free and unlimited, but it has no API, no targeting and is muted by default. The shop posts offers there by hand to reach everyone for free. It's outside this app.
+
+## Possible add-ons (not in scope)
+
+- **SMS (DLT)**: promotional SMS costs about ₹0.12–0.30 each plus GST, after a one-time DLT registration of about ₹5,000 plus GST. Promotional SMS is limited to 9am–9pm and doesn't reach DND numbers.
+- **RCS**: promotional messages cost about ₹0.25–0.30 each. Phones without RCS get an SMS instead.
+- **Meta ads to a customer list**: upload a customer group as a Custom Audience and run Click-to-WhatsApp ads. Chats from the ad are free for 72 hours.
