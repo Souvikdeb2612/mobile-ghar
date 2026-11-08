@@ -63,7 +63,7 @@ export async function createImportJob(
 ): Promise<number> {
   assertCan(actor, "runImports");
   if (!(input.kind in IMPORT_KINDS)) throw new UserError("Choose what the file contains.");
-  const sheet = await parseImportFile(input.fileName, input.data);
+  const sheet = await parseImportFile(input.fileName, input.data, input.kind);
   if (sheet.rows.length === 0) throw new UserError("The file has a header row but no data.");
   return db.transaction(async (tx) => {
     const [row] = await tx
@@ -96,11 +96,15 @@ async function loadFile(db: DbOrTx, id: number) {
 }
 
 /** Keeps the report to a size that's comfortable to store and show. */
-function compactReport(rows: ImportReport["rows"]): ImportReport {
+function compactReport({ rows, ledgers }: { rows: ImportReport["rows"]; ledgers: ImportReport["ledgers"] }): ImportReport {
   const LIMIT = 20_000;
   const interesting = rows.filter((r) => r.outcome !== "new" || r.reasons.length > 0);
   const ordered = [...interesting.filter((r) => r.outcome === "failed"), ...interesting.filter((r) => r.outcome !== "failed")];
-  return { rows: ordered.slice(0, LIMIT).sort((a, b) => a.row - b.row), truncated: ordered.length > LIMIT };
+  return {
+    rows: ordered.slice(0, LIMIT).sort((a, b) => a.row - b.row),
+    truncated: ordered.length > LIMIT,
+    ...(ledgers?.length ? { ledgers } : {}),
+  };
 }
 
 export async function runDryRun(db: Db, actor: Actor, id: number, mapping: Record<string, string>): Promise<void> {
@@ -112,12 +116,12 @@ export async function runDryRun(db: Db, actor: Actor, id: number, mapping: Recor
   const problems = mappingProblems(job.kind, clean, job.headers);
   if (problems.length) throw new UserError(problems[0]!);
 
-  const sheet = await parseImportFile(job.fileName, job.fileData);
-  const result = await dryRunImport(db, job.kind, sheet.headers, sheet.rows, clean);
+  const sheet = await parseImportFile(job.fileName, job.fileData, job.kind);
+  const result = await dryRunImport(db, job.kind, sheet, clean);
   await db.transaction(async (tx) => {
     await tx
       .update(importJobs)
-      .set({ mapping: clean, status: "checked", counts: result.counts, report: compactReport(result.rows), checkedAt: new Date() })
+      .set({ mapping: clean, status: "checked", counts: result.counts, report: compactReport(result), checkedAt: new Date() })
       .where(eq(importJobs.id, id));
     await saveImportMapping(tx, actor, job.kind, clean);
   });
@@ -154,14 +158,14 @@ export async function executeImportJob(db: Db, id: number): Promise<void> {
   try {
     if (!actor) throw new UserError("The admin who started this import can no longer run imports.");
     if (!job.fileData || !job.mapping) throw new UserError("The file or column mapping is missing.");
-    const sheet = await parseImportFile(job.fileName, job.fileData);
-    const result = await executeImport(db, actor, id, job.kind, sheet.headers, sheet.rows, job.mapping, async (_done, counts) => {
+    const sheet = await parseImportFile(job.fileName, job.fileData, job.kind);
+    const result = await executeImport(db, actor, id, job.kind, sheet, job.mapping, async (_done, counts) => {
       await db.update(importJobs).set({ counts }).where(eq(importJobs.id, id));
     });
     await db.transaction(async (tx) => {
       await tx
         .update(importJobs)
-        .set({ status: "done", counts: result.counts, report: compactReport(result.rows), fileData: null, finishedAt: new Date() })
+        .set({ status: "done", counts: result.counts, report: compactReport(result), fileData: null, finishedAt: new Date() })
         .where(eq(importJobs.id, id));
       await audit(tx, actor, { action: "import.finished", entity: "import", entityId: id, after: { fileName: job.fileName, ...result.counts } });
     });

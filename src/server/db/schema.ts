@@ -224,8 +224,10 @@ export const importJobs = pgTable(
 
 export type ImportCounts = { new: number; updated: number; skipped: number; failed: number };
 export type ImportRowOutcome = "new" | "updated" | "skipped" | "failed";
-export type ImportReportRow = { row: number; outcome: ImportRowOutcome; reasons: string[] };
-export type ImportReport = { rows: ImportReportRow[]; truncated: boolean };
+/** One row of an import report: the spreadsheet row, and the bill (or agreement) it is about. */
+export type ImportReportRow = { row: number; outcome: ImportRowOutcome; reasons: string[]; ref?: string };
+/** `ledgers`: how each Tally ledger in the file was read (cash, or finance with which lender). */
+export type ImportReport = { rows: ImportReportRow[]; truncated: boolean; ledgers?: Array<{ ledger: string; reading: string; rows: number }> };
 
 // ---------------------------------------------------------------------------
 // Customers, purchases and EMIs

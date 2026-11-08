@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN, signIn, STAFF } from "./helpers";
+import { registerWorkbook } from "../support/tally";
+import { ADMIN, newImei, newMobile, signIn, STAFF } from "./helpers";
 
 test("staff can't open admin pages, even by typing the address", async ({ page }) => {
   await signIn(page, STAFF);
@@ -43,6 +44,33 @@ test("an offer shows recipients, exclusions and cost, and the cap blocks overspe
   // The activity log shows the settings change.
   await page.goto("/activity?type=settings");
   await expect(page.getByText("Settings changed").first()).toBeVisible();
+});
+
+test("a TallyPrime sales register is recognised, mapped and checked in a dry run", async ({ page }) => {
+  await signIn(page, ADMIN);
+  const file = await registerWorkbook([
+    { date: "2026-11-06", billNo: `E2E/T/${newMobile()}`, ledger: "Cash", buyer: "Register Buyer", address: `SILCHAR, MOB-${newMobile()}, CASH`, gross: 13000, items: [{ name: "Vivo Y19 (4/64GB)", value: 11016.95, imeis: [newImei()] }] },
+    {
+      date: "2026-11-06", billNo: `E2E/T/${newMobile()}`, ledger: "BAJAJ FINANCE LIMITED (DEBTOR)", buyer: "Register Buyer Two",
+      address: `MEHERPUR, Mobile Number: ${newMobile()}, DOB.12/03/1990, BAJAJ FINANCE`, gross: 27499,
+      items: [{ name: "SM-A176BXXX(A17 5G (6/128GB)", value: 23304.24, imeis: [newImei()] }],
+    },
+    { date: "2026-11-06", billNo: `E2E/T/${newMobile()}`, ledger: "(cancelled )" },
+  ]);
+  await page.goto("/imports");
+  await page.getByLabel(/Excel \(\.xlsx\) or CSV file/).setInputFiles({ name: "register.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: file });
+  await page.getByRole("button", { name: "Upload and map columns" }).click();
+  await expect(page.getByText("Read as a TallyPrime sales register")).toBeVisible();
+  await expect(page.getByLabel("Paid through (Tally ledger)")).toHaveValue("Paid through (Tally ledger)");
+  await page.getByRole("button", { name: "Run dry run" }).click();
+  await expect(page.getByText("Dry run finished. Check the report below, then import.")).toBeVisible();
+  const views = page.getByRole("navigation", { name: "Views" });
+  await views.getByRole("link", { name: /^Skipped/ }).click();
+  await expect(page.getByText("Cancelled in Tally.")).toBeVisible();
+  await views.getByRole("link", { name: /^New/ }).click();
+  await expect(page.getByText(/No EMI details yet/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel and delete file" }).click();
+  await expect(page.getByText(/Nothing was imported\./)).toBeVisible();
 });
 
 test("lenders and brands take other names for imports", async ({ page }) => {

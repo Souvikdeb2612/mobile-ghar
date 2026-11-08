@@ -289,8 +289,12 @@ async function main() {
       closeReason: fullyPaid ? "Fully paid" : null,
     });
   }
+  // About one finance sale in ten has no EMI details yet, as after a Tally
+  // import (EMIs → Needs details). Chosen by position, not at random, so the
+  // rest of the data stays the same.
+  const plannedValues = planValues.filter((_, i) => i % 10 !== 9);
   const planRows: Array<{ id: number; purchaseId: number; status: string; nextDueDate: string | null; emiAmountPaise: number }> = [];
-  await insertInBatches(planValues, async (batch) => {
+  await insertInBatches(plannedValues, async (batch) => {
     planRows.push(
       ...(await db
         .insert(emiPlans)

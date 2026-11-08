@@ -31,6 +31,8 @@ Use the search box at the top of every page. You can type:
 
 The **EMIs** page shows what is due this week, what is overdue, and all active plans.
 
+**Needs details** lists finance sales with no EMI details yet, such as sales brought in from Tally. Reminders can't go out for them. Tap one, fill in the EMI amount, number of EMIs and first EMI date from the finance company's papers, and save.
+
 - **Update paid amount**: on the customer page, open *Update paid amount* and type the total paid so far, or tap *Record one EMI paid*. The next due date and balance update. When everything is paid, the plan closes by itself.
 - The finance company doesn't tell us about payments, so the paid amount is only as current as the last update. The app shows when it was last updated and by whom.
 - **Send reminder** sends a WhatsApp reminder now. Reminders also go out automatically a few days before each due date.
@@ -54,6 +56,8 @@ Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed
 
 - **Offers**: Messages → New offer. Choose customers (brand, model, finance company, when they bought, active EMI, language), pick an approved template, check the preview and the cost, then send. Only customers who agreed to offers receive them. The monthly spending cap blocks offers that would cost too much.
 - **Imports**: upload an Excel or CSV export from Tally or your sheets, match the columns, run the dry run, read the report, then import. Importing the same file again updates records instead of duplicating them. Nothing is written back to Tally.
+  - **From Tally**: export the sales register (TAX INVOICE Register) with item details and IMEIs, the same way as the sample you sent, one month per file. Upload it as it is. The app reads the mobile number and date of birth from the buyer's address, the brand from the item name, and cash or finance from the ledger. The report lists each problem with its row and bill number; correct those bills in Tally and import the file again.
+  - **EMI details**: choose *EMI details and paid amounts* for a sheet with the IMEI, bill number, loan number or mobile, plus the EMI amount, number of EMIs and first EMI date (a finance company's report, or a sheet typed at the shop). It adds the details to sales already in the app. A sheet with only the amount paid so far updates that.
 - **Activity**: every change (who, what, when, before and after), every voucher and every message. It can't be edited or deleted.
 - **Settings**: reminder timing, message prices and the monthly cap, opt-out words, reward slabs and voucher validity, templates, finance companies and brands, and users.
   - **Other names** (Settings → Lenders and brands): if an import says a finance company or brand isn't recognised, add the name it shows as another name of the right entry, for example `TVS FINANCE` for TVS Credit, then run the dry run again.
