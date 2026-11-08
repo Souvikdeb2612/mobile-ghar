@@ -1,11 +1,17 @@
 # Deploying and running Mobile Ghar
 
-For the developer setting up and handing over production. The app runs on one DigitalOcean droplet (Singapore, SGP1, 1 GB RAM) with Postgres and Caddy beside it. GitHub Actions builds the Docker image; the droplet only pulls and runs it. Never build on the droplet.
+For the developer setting up and handing over production. The app runs on one DigitalOcean droplet (Singapore, SGP1, 1 GB RAM) with Postgres and Caddy beside it. The Docker image is built elsewhere and the droplet only runs it. Never build on the droplet.
+
+GitHub Actions can't run on the account for now (`docs/decisions.md`, 2026-11-08), so releases are built on the developer's Mac with `npm run release` (section 5). The GitHub Actions pipeline is kept for when it runs again.
 
 ```
-GitHub (push to main) ──► CI: lint, typecheck, unit, database and end-to-end tests
-                         └─► image: ghcr.io/<owner>/<repo>:sha-xxxxxxx and :latest
-                              └─► deploy (optional): ssh droplet  /opt/mobile-ghar/deploy.sh <image>
+Developer's Mac (now): npm run release ──► CI's checks on a clean checkout of the commit
+                                          └─► image mobile-ghar:sha-xxxxxxx (linux/amd64), started once on an empty database
+                                               └─► with --to: copied over SSH, then /opt/mobile-ghar/deploy.sh <image>
+
+GitHub (push to main, when Actions runs) ──► CI: lint, typecheck, unit, database and end-to-end tests
+                                            └─► image: ghcr.io/<owner>/<repo>:sha-xxxxxxx and :latest
+                                                 └─► deploy (optional): ssh droplet  /opt/mobile-ghar/deploy.sh <image>
 
 Droplet /opt/mobile-ghar
   docker-compose.prod.yml   app (Next.js + background jobs) · db (Postgres 18) · caddy (HTTPS)
@@ -42,7 +48,9 @@ Droplet /opt/mobile-ghar
 
 4. Fill in `/opt/mobile-ghar/.env` on the droplet: `APP_DOMAIN`, `APP_URL`, a fresh `AUTH_SECRET` and `POSTGRES_PASSWORD` (`openssl rand -base64 32`), the `BOOTSTRAP_ADMIN_*` lines for the proprietor's first login, the backup bucket, and the WhatsApp values when they exist. Keep `WHATSAPP_SEND_MODE=allowlist` until go-live.
 
-## 3. Let the droplet pull images
+## 3. Let the droplet pull images (GitHub Actions route only)
+
+Skip this while releasing from the Mac; `npm run release` copies the image over SSH instead.
 
 The image is private in GitHub Container Registry. For this repository it is `ghcr.io/souvikdeb2612/mobile-ghar` (registry names are lowercase). GitHub Packages only accepts a **personal access token (classic)**, not a fine-grained one. Create a classic token with only the `read:packages` scope, then on the droplet:
 
@@ -52,9 +60,16 @@ echo <token> | docker login ghcr.io -u <github-user> --password-stdin
 
 ## 4. First start
 
+From the Mac, on an up-to-date `main`, with Docker and the dev database running (`colima start`, `docker compose up -d`):
+
+```bash
+npm run release -- --to root@<ip>
+```
+
+With GitHub Actions instead, run `./deploy.sh ghcr.io/<owner>/<repo>:latest` on the droplet. Then check the start on the droplet:
+
 ```bash
 cd /opt/mobile-ghar
-./deploy.sh ghcr.io/<owner>/<repo>:latest
 docker compose -f docker-compose.prod.yml logs --tail=50 app
 ```
 
@@ -62,15 +77,39 @@ On start the app applies database migrations, creates the first admin from `BOOT
 
 On the first start the app also loads the default lenders, brands and reward slabs (SPEC §3.5 and §3.7) into any of those lists that are empty. Check them in Settings before importing data. Register WhatsApp templates in Settings → Templates once Meta approves them.
 
-## 5. Automatic deploys
+## 5. Releases
+
+### From the Mac (now)
+
+Merge the change into `main`, then on the Mac, with Docker and the dev database running:
+
+```bash
+git switch main && git pull
+npm run release -- --to root@<ip>
+```
+
+It takes 10 to 15 minutes. For the commit at HEAD it:
+
+1. runs CI's checks (lint, typecheck, unit, database and end-to-end tests) in a clean checkout of that commit; the tests wipe `TEST_DATABASE_URL`, as `npm run test:db` does;
+2. builds the linux/amd64 image `mobile-ghar:sha-xxxxxxx` from that commit only;
+3. starts the image once on an empty database and checks that the migrations ran, the first admin was created and the background jobs started;
+4. copies the image to the droplet over SSH (about 100 MB) and runs `deploy.sh`.
+
+It deploys only commits on `origin/main`. Without `--to` it stops after step 3, which is a useful check before merging. `npm run release -- --help` lists the options.
+
+To roll back, on the droplet: `docker image ls mobile-ghar` lists the versions there, then run `./deploy.sh mobile-ghar:sha-<older>`. Old versions stay on the droplet for this; remove ones you no longer need with `docker image rm` if the disk fills.
+
+### Automatic deploys with GitHub Actions (when Actions runs again)
 
 In the GitHub repository:
 
 - Variable `DEPLOY_ENABLED` = `true`
-- Secrets `DROPLET_HOST`, `DROPLET_USER` (a user in the `docker` group, or root) and `DROPLET_SSH_KEY` (a key used only for deploys)
-- An environment named `production` (add required reviewers there if you want a manual approval step)
+- Repository secrets (Settings → Secrets and variables → Actions) `DROPLET_HOST`, `DROPLET_USER` (a user in the `docker` group, or root) and `DROPLET_SSH_KEY` (a key used only for deploys). On GitHub Free, private repositories can't use environment secrets, so add these to the repository.
+- The deploy job runs in an environment named `production`. Protection rules such as required reviewers need a paid plan for a private repository.
 
-Every push to `main` then runs all tests, builds the image, and runs `deploy.sh` with the new `sha-` tag. To run the whole pipeline again without a new commit, use Actions → CI and deploy → Run workflow on `main`. To roll back, run `./deploy.sh ghcr.io/<owner>/<repo>:sha-<older>` on the droplet. Migrations only move forward, so roll back only to a version with the same schema, or restore a backup.
+Every push to `main` then runs all tests, builds the image, and runs `deploy.sh` with the new `sha-` tag. To run the whole pipeline again without a new commit, use Actions → CI and deploy → Run workflow on `main`. To roll back, run `./deploy.sh ghcr.io/<owner>/<repo>:sha-<older>` on the droplet.
+
+Either way, migrations only move forward, so roll back only to a version with the same schema, or restore a backup.
 
 ## 6. WhatsApp webhook
 

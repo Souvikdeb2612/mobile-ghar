@@ -118,3 +118,13 @@ The app is unaffected: it sends from whichever Cloud API number is configured.
 
 **2026-11-06: The default lenders, brands and reward slabs load on the first production start.** When the app starts with `MIGRATE_ON_START`, it fills any of the three lists that is still empty with the SPEC defaults, logged in the activity log as the system. Lists that have entries are never touched, and entries can only be switched off, so an admin's changes stay. Development databases get the same lists from `npm run db:seed`.
 *Why:* A local rehearsal of the production image showed that a new database started with all three lists empty. Staff couldn't record a finance sale or issue a voucher until the admin typed in 24 entries by hand, although SPEC §3.5 and §3.7 call these the defaults.
+
+**2026-11-08: While GitHub Actions can't run, releases are built on the developer's Mac.** `npm run release` (`deploy/release.sh`) takes the commit at HEAD and:
+
+1. runs CI's checks on a clean checkout of it;
+2. builds the linux/amd64 image `mobile-ghar:sha-<commit>` from that commit only;
+3. starts the image once on an empty database;
+4. with `--to`, copies the image to the droplet over SSH and runs `deploy.sh` there.
+
+Only commits on `origin/main` are deployed. `deploy.sh` uses a copied image (a name without a registry) as it is, and still pulls `ghcr.io/...` images. The GitHub Actions workflow stays unchanged, ready for when Actions runs again. The droplet still never builds.
+*Why:* Since 6 November GitHub has blocked every Actions job on the account with a billing message, although the account is on GitHub Free, nothing is owed and usage is far below the included amount. Only GitHub Support can lift the block. Building on the Mac needs no new account and costs nothing. Each step was checked locally first: the linux/amd64 build, the start on an empty database, and the tests on Linux.
