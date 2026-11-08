@@ -33,7 +33,7 @@ Before any task, read `SPEC.md`; it decides scope and rules. Read `docs/whatsapp
 - **Background jobs**: pg-boss, a queue that runs on Postgres, for scheduling reminders and sending messages. No Redis.
 - **Imports**: SheetJS or exceljs for `.xlsx`, papaparse for CSV.
 - **Tests**: Vitest for logic, Playwright for a few end-to-end flows.
-- **Deploy**: build a Docker image in GitHub Actions, and run it on a DigitalOcean droplet behind Caddy for HTTPS. Never build on the droplet; it has 1 GB of RAM.
+- **Deploy**: build a Docker image in GitHub Actions, and run it on a DigitalOcean droplet behind Caddy for HTTPS. While Actions can't run on the account, build and ship releases from the developer's Mac with `npm run release` (`docs/decisions.md`, 2026-11-08). Never build on the droplet; it has 1 GB of RAM.
 
 At scaffold time, use the latest stable versions and pin them.
 
@@ -56,6 +56,7 @@ At scaffold time, use the latest stable versions and pin them.
 - `npm run db:seed`: wipe the local database and load synthetic seed data (`-- --customers=30000` for search testing)
 - `npm run create-admin -- --username=owner --name="Shop owner"`: add an admin from the command line
 - `npm run worker`: run the background jobs in their own process (normally they run inside the app)
+- `npm run release`: check, build and start the linux/amd64 image for the commit at HEAD, without deploying it (`-- --to root@<droplet>` also copies it to the droplet and deploys it; merged commits only)
 
 ## Conventions
 
@@ -90,7 +91,7 @@ At scaffold time, use the latest stable versions and pin them.
 
 ## Environment
 
-- The developer works on an Apple Silicon (arm64) MacBook. Docker runs through colima with Homebrew's `docker-compose` plugin, not Docker Desktop. Images for the droplet (linux/amd64) are built only in CI.
+- The developer works on an Apple Silicon (arm64) MacBook. Docker runs through colima with Homebrew's `docker-compose` plugin, not Docker Desktop. Images for the droplet (linux/amd64) are built in CI, or with `npm run release` on the Mac while Actions is unavailable, and never on the droplet.
 - Production is an Ubuntu droplet on DigitalOcean in Singapore (SGP1), starting at 1 GB of RAM. Postgres runs on the same droplet. A nightly `pg_dump` goes to off-site object storage, on top of DigitalOcean's daily backups.
 
 ## Glossary
