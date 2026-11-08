@@ -3,7 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getDb } from "@/server/db";
 import { listEntries, type ListKind } from "@/server/services/reference";
 import { requirePermission } from "@/server/session";
-import { AddListEntryForm, ListEntryToggle } from "../forms";
+import { AddListEntryForm, ListAliasesForm, ListEntryToggle } from "../forms";
 
 export const metadata = { title: "Lenders and brands" };
 
@@ -14,17 +14,23 @@ async function ListCard({ kind, title }: { kind: ListKind; title: string }) {
       <CardHeader>
         <div>
           <CardTitle>{title}</CardTitle>
-          <CardDescription>Hidden entries stay on existing records but can&apos;t be chosen for new ones.</CardDescription>
+          <CardDescription>
+            Hidden entries stay on existing records but can&apos;t be chosen for new ones. Other names help imports recognise an entry:{" "}
+            {kind === "lender" ? "a Tally ledger such as “TVS FINANCE LTD(DEBTOR)”." : "“SM-” at the start of a Samsung item name, say."}
+          </CardDescription>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <ul className="divide-y">
           {entries.map((e) => (
-            <li key={e.id} className="flex items-center justify-between gap-2 py-1.5 text-sm">
-              <span className={e.active ? "" : "text-muted-foreground"}>
-                {e.name} {!e.active && <Badge>Hidden</Badge>}
-              </span>
-              <ListEntryToggle kind={kind} id={e.id} active={e.active} />
+            <li key={e.id} className="py-2 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className={e.active ? "" : "text-muted-foreground"}>
+                  {e.name} {!e.active && <Badge>Hidden</Badge>}
+                </span>
+                <ListEntryToggle kind={kind} id={e.id} active={e.active} />
+              </div>
+              <ListAliasesForm kind={kind} id={e.id} name={e.name} aliases={e.aliases} />
             </li>
           ))}
         </ul>

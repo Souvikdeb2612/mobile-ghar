@@ -46,6 +46,13 @@ test.describe("counter work on a 360 px phone (staff)", () => {
     await expect(page.getByText(/dry-run mode, so nothing was sent/)).toBeVisible();
   });
 
+  test("a bill is found by the number at its end", async ({ page }) => {
+    await signIn(page, STAFF);
+    // The seed's bills look like MG/25-26/00007.
+    await page.goto("/search?q=00007");
+    await expect(page.getByText(/Bill MG\/\d+-\d+\/00007/).first()).toBeVisible();
+  });
+
   test("bad input keeps what was typed and explains the problem", async ({ page }) => {
     await signIn(page, STAFF);
     await page.goto(`/customers/new?mobile=${newMobile()}`);

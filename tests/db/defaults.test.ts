@@ -29,6 +29,11 @@ describe("default lists on first start (SPEC §3.5, §3.7)", () => {
     expect(await loadDefaultLists(t.db)).toEqual({ lenders: SEED_LENDERS.length, brands: SEED_BRANDS.length, slabs: DEFAULT_SLABS.length });
     expect(await lenderNames()).toEqual([...SEED_LENDERS].sort());
     expect(await brandNames()).toEqual([...SEED_BRANDS].sort());
+    // Other names come with the defaults, so a Tally register imports without setup.
+    const [samsung] = await t.db.select().from(brands).where(eq(brands.name, "Samsung"));
+    expect(samsung!.aliases).toEqual(["SM-", "Galaxy"]);
+    const [tvs] = await t.db.select().from(lenders).where(eq(lenders.name, "TVS Credit"));
+    expect(tvs!.aliases).toContain("TVS Finance");
     const slabs = await t.db.select().from(rewardSlabs).orderBy(asc(rewardSlabs.minPaise));
     expect(slabs.map(({ minPaise, maxPaise, rewardPaise, active }) => ({ minPaise, maxPaise, rewardPaise, active }))).toEqual(DEFAULT_SLABS);
 

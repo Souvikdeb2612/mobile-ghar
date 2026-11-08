@@ -128,3 +128,18 @@ The app is unaffected: it sends from whichever Cloud API number is configured.
 
 Only commits on `origin/main` are deployed. `deploy.sh` uses a copied image (a name without a registry) as it is, and still pulls `ghcr.io/...` images. The GitHub Actions workflow stays unchanged, ready for when Actions runs again. The droplet still never builds.
 *Why:* Since 6 November GitHub has blocked every Actions job on the account with a billing message, although the account is on GitHub Free, nothing is owed and usage is far below the included amount. Only GitHub Support can lift the block. Building on the Mac needs no new account and costs nothing. Each step was checked locally first: the linux/amd64 build, the start on an empty database, and the tests on Linux.
+
+**2026-11-08: Lenders and brands have other names, and the default lists come with them.** Each entry has `aliases`, which the admin edits in Settings → Lenders and brands.
+- **One entry per name.** A name belongs to one entry only, and a new lender that reduces to an existing one ("Bajaj Finance Ltd" next to "Bajaj Finance") is refused.
+- **Comparing lender names.** Case, punctuation, bracketed notes and words such as Limited, Ltd, Debtors and A/c are ignored, so "BAJAJ FINANCE LIMITED (DEBTOR)" and "Bajaj Finance Ltd A/c" are Bajaj Finance.
+- **Comparing brand names.** A brand name or other name matches at the start of a word in an item name. It can run into a model number (PIXEL10A) but not into more letters (RM isn't RMX).
+- **Defaults.** They include the names seen in the sample:
+  - lenders: TVS Finance, Chola Mandalam;
+  - brands: SM- and Galaxy (Samsung), RM (Realme), iPhone and I Phone (Apple), Pixel, Moto.
+
+  Names that weren't seen (IDFC, say) aren't guessed. Lava joins the default brands, because the shop sells it.
+- **Existing databases.** Migration 0003 gives them the same other names. It only fills entries that have none, leaves out a name another entry already uses, and writes each change to the activity log as the system.
+*Why:* Tally's ledger and item names differ from the lists' names, and differ from company to company. Other names that the admin can edit handle that without code changes.
+
+**2026-11-08: Search finds a bill by the number at its end.** Digits alone, or the end of a bill number ("SIL/1234"), match bill numbers by their last part without leading zeros, using an expression index (`purchases_bill_tail_idx`).
+*Why:* Bill numbers carry a company prefix (MG/SIL/1234), and staff will type the number they see.

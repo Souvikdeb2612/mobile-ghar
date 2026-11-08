@@ -44,3 +44,14 @@ test("an offer shows recipients, exclusions and cost, and the cap blocks overspe
   await page.goto("/activity?type=settings");
   await expect(page.getByText("Settings changed").first()).toBeVisible();
 });
+
+test("lenders and brands take other names for imports", async ({ page }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/settings/lists");
+  const brand = page.getByRole("listitem").filter({ hasText: /^Nothing/ });
+  await brand.getByText("Add other names").click();
+  await brand.getByLabel("Other names for Nothing").fill("CMF, Nothing Phone");
+  await brand.getByRole("button", { name: "Save other names" }).click();
+  await expect(page.getByText("Also known as CMF").first()).toBeVisible();
+  await expect(page.getByText("Also known as SM-, Galaxy")).toBeVisible();
+});

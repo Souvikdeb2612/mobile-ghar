@@ -14,7 +14,7 @@ Use the search box at the top of every page. You can type:
 
 - a **mobile number** (`90000 12345`, with or without +91): opens the customer straight away;
 - an **IMEI** (15 digits): opens the customer who bought that phone;
-- a **bill number** or **voucher / VIP card number**;
+- a **bill number** (just the number at the end is enough: `1234` finds `MG/SIL/1234`) or a **voucher / VIP card number**;
 - part of a **name** (`rahul`).
 
 ## A new customer or a new sale
@@ -56,6 +56,7 @@ Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed
 - **Imports**: upload an Excel or CSV export from Tally or your sheets, match the columns, run the dry run, read the report, then import. Importing the same file again updates records instead of duplicating them. Nothing is written back to Tally.
 - **Activity**: every change (who, what, when, before and after), every voucher and every message. It can't be edited or deleted.
 - **Settings**: reminder timing, message prices and the monthly cap, opt-out words, reward slabs and voucher validity, templates, finance companies and brands, and users.
+  - **Other names** (Settings → Lenders and brands): if an import says a finance company or brand isn't recognised, add the name it shows as another name of the right entry, for example `TVS FINANCE` for TVS Credit, then run the dry run again.
 - **Users**: add staff, reset passwords, and deactivate people who leave. Deactivating signs them out at once.
 - **Archive** (customer or purchase page): hides a record without deleting it. Restore it the same way.
 

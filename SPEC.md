@@ -69,7 +69,7 @@ Every figure links to the list it was counted from.
 | Payment type | Cash or finance |
 | Lender | Required when payment type is finance |
 
-**Search**: one box. Ten digits or `+91` is treated as a mobile number, 15 digits as an IMEI, a known VIP card or bill format as those, and anything else as a partial, case-insensitive name. Results open the customer page.
+**Search**: one box. Ten digits or `+91` is treated as a mobile number, 15 digits as an IMEI, a known VIP card or bill format as those, and anything else as a partial, case-insensitive name. Digits alone also match the number at the end of a bill number, so `1234` finds `MG/SIL/1234`. Results open the customer page.
 
 **Customer page**: profile, purchases, EMIs with schedule, paid amount and balance, vouchers, WhatsApp message history, and recent activity.
 
@@ -187,9 +187,9 @@ Several rules are still open. See section 9. Keep each one a setting, not hard-c
 Seed lists:
 
 - **Lenders**: Bajaj Finance, Chola Finance, DMI Finance, HDB Financial Services, IDFC FIRST Bank, TVS Credit.
-- **Brands**: Apple, Samsung, Vivo, OPPO, Realme, Redmi, Google Pixel, Motorola, Nothing, POCO, itel.
+- **Brands**: Apple, Samsung, Vivo, OPPO, Realme, Redmi, Google Pixel, Motorola, Nothing, POCO, itel, Lava.
 
-Both lists can be added to by admin.
+Both lists can be added to by admin. Each entry can also have **other names** that imports recognise: a Tally ledger such as `TVS FINANCE LTD(DEBTOR)` for TVS Credit, or a code in item names such as `SM-` for Samsung. A name belongs to one entry only. The defaults come with the other names seen in the client's Tally data.
 
 ### 3.8 Data import
 
@@ -233,8 +233,8 @@ login_attempts    username, ip, success                         (sign-in rate li
 customers         name, mobile (unique), alt_mobile, address, dob, vip_card_no (unique, null),
                   language (en|hi|bn|as), offers_opt_in, offers_opt_in_at, offers_opt_in_source,
                   opted_out_at, opt_out_reason, notes, source (manual|import), import_id, created_by
-lenders           name (unique), active
-brands            name (unique), active
+lenders           name (unique), aliases (other names, text[]), active
+brands            name (unique), aliases (other names, text[]), active
 purchases         customer_id, bill_no, purchase_date, brand_id, model, variant, colour, is_phone,
                   imei1 (unique), imei2 (unique, null), amount_paise, payment_type (cash|finance),
                   lender_id (null), source (manual|import), import_id (null), created_by
@@ -274,7 +274,7 @@ import_jobs       kind (customers|emi_payments), file_name, file_size, file_data
                   report (jsonb), error_message, created_by, checked_at, started_at, finished_at
 ```
 
-Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for partial search; `purchases.imei1`, `purchases.imei2` and `purchases.bill_no`; `emi_plans.next_due_date` where the plan is active and not archived; `vouchers.expires_on` where status is active; queued messages by category; `audit_log` by time, entity, customer, actor and action.
+Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for partial search; `purchases.imei1`, `purchases.imei2` and `purchases.bill_no`, plus the number at the end of `bill_no` without leading zeros; `emi_plans.next_due_date` where the plan is active and not archived; `vouchers.expires_on` where status is active; queued messages by category; `audit_log` by time, entity, customer, actor and action.
 
 ## 6. Validation rules
 
