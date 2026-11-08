@@ -6,10 +6,11 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/dates";
+import { plural } from "@/lib/utils";
 import { cellText } from "@/lib/import-values";
 import { getDb } from "@/server/db";
 import { IMPORT_FIELDS, IMPORT_KINDS, autoMap } from "@/server/imports/fields";
-import { parseImportFile } from "@/server/imports/parse";
+import { parseImportFile, type ParsedSheet } from "@/server/imports/parse";
 import { getImportJob } from "@/server/imports/run";
 import { getImportMapping } from "@/server/settings";
 import { requirePermission } from "@/server/session";
@@ -34,12 +35,14 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
   const editable = (job.status === "uploaded" || job.status === "checked") && job.hasFile;
 
   let samples: Record<string, string[]> = {};
+  let register: ParsedSheet["summary"] | null = null;
   let mapping = job.mapping ?? {};
   if (editable) {
     const bytes = await importFileBytes(db, job.id);
     if (bytes) {
-      const sheet = await parseImportFile(job.fileName, bytes);
+      const sheet = await parseImportFile(job.fileName, bytes, job.kind);
       samples = Object.fromEntries(sheet.headers.map((h, i) => [h, sheet.rows.slice(0, 3).map((r) => cellText(r[i] ?? null)).filter(Boolean)]));
+      if (sheet.format === "tally-sales-register") register = sheet.summary ?? null;
     }
     if (!job.mapping) mapping = autoMap(job.kind, job.headers, await getImportMapping(db, job.kind));
   }
@@ -67,6 +70,15 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
       )}
       {job.status === "done" && <Alert tone="success" title="Import finished">The uploaded file has been deleted. The report below is kept.</Alert>}
 
+      {register && (
+        <Alert tone="info" title="Read as a TallyPrime sales register">
+          {plural(register.bills, "bill")} with {plural(register.items, "item")}
+          {register.skipped ? `, of which ${plural(register.skipped, "bill")} won't be imported (cancelled, or a trade sale with no mobile number)` : ""}. Each item
+          is one row below. Mobile numbers and dates of birth are read from the buyer&apos;s address, the brand from the item name, and cash or
+          finance from the ledger.
+        </Alert>
+      )}
+
       {editable && (
         <Card>
           <CardHeader>
@@ -85,9 +97,15 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>{job.status === "checked" ? "Dry run" : "Result"}</CardTitle>
+              <CardTitle>{job.status === "checked" || job.status === "cancelled" ? "Dry run" : "Result"}</CardTitle>
               <CardDescription>
-                {job.status === "checked" ? `Checked ${formatDateTime(job.checkedAt)}. Nothing has been saved yet.` : job.finishedAt ? `Finished ${formatDateTime(job.finishedAt)}.` : null}
+                {job.status === "checked"
+                  ? `Checked ${formatDateTime(job.checkedAt)}. Nothing has been saved yet.`
+                  : job.status === "cancelled"
+                    ? `Cancelled ${formatDateTime(job.finishedAt)}. Nothing was imported.`
+                    : job.finishedAt
+                      ? `Finished ${formatDateTime(job.finishedAt)}.`
+                      : null}
               </CardDescription>
             </div>
           </CardHeader>
@@ -100,6 +118,24 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
                 </div>
               ))}
             </div>
+            {job.report?.ledgers?.length ? (
+              <div className="space-y-1.5">
+                <p className="text-sm font-semibold">How the Tally ledgers were read</p>
+                <ul className="divide-y rounded-lg border text-sm">
+                  {job.report.ledgers.map((l) => (
+                    <li key={l.ledger} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-2">
+                      <span className="min-w-0 break-words font-medium">{l.ledger}</span>
+                      <span className={l.reading.startsWith("Not imported") ? "text-destructive" : "text-muted-foreground"}>
+                        {l.reading} · {plural(l.rows, "row")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-xs text-muted-foreground">
+                  If a ledger is read wrongly, add it as another name of the right lender in Settings → Lenders and brands, then run the dry run again.
+                </p>
+              </div>
+            ) : null}
             {job.status === "checked" && (
               <div className="flex flex-wrap gap-2">
                 <ActionButton action={confirmImportAction} hidden={{ id: job.id }} variant="default" confirm={`Import ${job.rowCount.toLocaleString("en-IN")} rows now? Failed rows are skipped.`}>
@@ -120,10 +156,13 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
                   <p className="text-sm text-muted-foreground">No rows here.</p>
                 ) : (
                   <ol className="max-h-[32rem] divide-y overflow-y-auto rounded-lg border">
-                    {reportRows.slice(0, 1000).map((r) => (
-                      <li key={r.row} className="grid grid-cols-[4.5rem_1fr] gap-2 px-3 py-2 text-sm">
+                    {reportRows.slice(0, 1000).map((r, i) => (
+                      <li key={`${r.row}-${i}`} className="grid grid-cols-[4.5rem_1fr] gap-2 px-3 py-2 text-sm">
                         <span className="text-muted-foreground">Row {r.row}</span>
-                        <span>{r.reasons.length ? r.reasons.join(" ") : OUTCOME_LABEL[r.outcome]}</span>
+                        <span className="min-w-0 break-words">
+                          {r.ref && <span className="font-medium">{r.ref} · </span>}
+                          {r.reasons.length ? r.reasons.join(" ") : OUTCOME_LABEL[r.outcome]}
+                        </span>
                       </li>
                     ))}
                   </ol>

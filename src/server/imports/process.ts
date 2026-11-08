@@ -8,10 +8,17 @@
  * its own. Re-importing the same file updates records instead of duplicating
  * them: customers match on mobile, purchases on IMEI (or bill number for items
  * without one), plans on their purchase.
+ *
+ * Lenders and brands are found by their names and other names (Settings →
+ * Lenders and brands). Without a brand column, the brand is looked for in the
+ * model name; a Tally ledger ("Paid through") gives cash or finance and the
+ * lender. The EMI import adds plans to finance purchases already in the app,
+ * or updates their terms and paid amounts.
  */
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { formatImei, imeiProblem, normaliseImei } from "@/lib/imei";
-import { cellText, parseFlexibleDate, parseItemType, parseLanguage, parsePaymentType, type Cell } from "@/lib/import-values";
+import { cellText, hasFinanceMarker, ledgerKind, parseFlexibleDate, parseItemType, parseLanguage, parsePaymentType, type Cell } from "@/lib/import-values";
+import { brandKey, brandMatcher, findBrandInText, lenderKey, nameIndex, type BrandMatcher } from "@/lib/list-match";
 import { parseRupeesToPaise } from "@/lib/money";
 import { normaliseMobile } from "@/lib/phone";
 import { LANGUAGES, type Language } from "@/lib/schemas";
@@ -29,6 +36,7 @@ import {
   purchaseImeis,
   purchases,
   type ImportCounts,
+  type ImportReport,
   type ImportReportRow,
   type ImportRowOutcome,
 } from "../db/schema";
@@ -38,7 +46,7 @@ import { planAuditView, statusAfterChange } from "../services/emis";
 import { linkInboundEvents, withInboundConsent } from "../services/customers";
 import { purchaseAuditView } from "../services/purchases";
 import type { ImportKind } from "./fields";
-import { sheetRowNumber } from "./parse";
+import type { ParsedSheet, RowMeta } from "./sheet";
 
 // ---------------------------------------------------------------------------
 // State
@@ -104,8 +112,19 @@ type State = {
   purchaseById: Map<number, PurchaseState>;
   plansByAgreement: Map<string, PlanState[]>;
   financePurchasesByBill: Map<string, PurchaseState[]>;
+  /** Brand and lender names and other names, keyed with brandKey and lenderKey. */
   brandByName: Map<string, number>;
   lenderByName: Map<string, number>;
+  /** Lenders' names and other names separately, for reading Tally ledgers. */
+  lenderNames: Map<string, number>;
+  lenderAliases: Map<string, number>;
+  /** Lenders that are also banks (IDFC FIRST Bank): the shop may bank with them too. */
+  bankLenders: Set<number>;
+  lenderNameById: Map<number, string>;
+  /** How each Tally ledger in the file was read, for the report. */
+  ledgers: Map<string, { reading: string; rows: number }>;
+  /** Active brands, to recognise one in a model name. */
+  brands: BrandMatcher;
   imeiRow: Map<string, { row: number; billNo: string }>;
   nextVirtualId: number;
 };
@@ -115,8 +134,6 @@ const chunk = <T>(list: T[], size = 1000): T[][] => {
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
   return out;
 };
-
-const listKey = (name: string) => name.toLowerCase().replace(/\s+/g, " ").trim();
 
 async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise<State> {
   const mobiles = new Set<string>();
@@ -150,11 +167,28 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
     purchaseById: new Map(),
     plansByAgreement: new Map(),
     financePurchasesByBill: new Map(),
-    brandByName: new Map((await db.select().from(brands)).map((b) => [listKey(b.name), b.id])),
-    lenderByName: new Map((await db.select().from(lenders)).map((l) => [listKey(l.name), l.id])),
+    brandByName: new Map(),
+    lenderByName: new Map(),
+    lenderNames: new Map(),
+    lenderAliases: new Map(),
+    bankLenders: new Set(),
+    lenderNameById: new Map(),
+    ledgers: new Map(),
+    brands: [],
     imeiRow: new Map(),
     nextVirtualId: -1,
   };
+
+  // Oldest first, so if two entries ever share a name, the same one always wins.
+  const brandRows = await db.select({ id: brands.id, name: brands.name, aliases: brands.aliases, active: brands.active }).from(brands).orderBy(brands.id);
+  const lenderRows = await db.select({ id: lenders.id, name: lenders.name, aliases: lenders.aliases }).from(lenders).orderBy(lenders.id);
+  state.brandByName = nameIndex(brandRows, brandKey);
+  state.lenderByName = nameIndex(lenderRows, lenderKey);
+  state.lenderNames = nameIndex(lenderRows.map((l) => ({ ...l, aliases: [] })), lenderKey);
+  state.lenderAliases = nameIndex(lenderRows.map((l) => ({ ...l, name: "" })), lenderKey);
+  state.bankLenders = new Set(lenderRows.filter((l) => /\bbank\b/i.test(l.name)).map((l) => l.id));
+  state.lenderNameById = new Map(lenderRows.map((l) => [l.id, l.name]));
+  state.brands = brandMatcher(brandRows.filter((b) => b.active));
 
   const addCustomer = (c: typeof customers.$inferSelect) => {
     const s: CustomerState = {
@@ -277,10 +311,11 @@ type Op =
   | { type: "updateCustomer"; id: number; changes: Partial<CustomerValues> }
   | { type: "createPurchase"; values: PurchaseValues }
   | { type: "updatePurchase"; id: number; changes: Partial<PurchaseValues> }
-  | { type: "createPlan"; terms: PlanTerms }
+  | { type: "createPlan"; terms: PlanTerms; purchaseId?: number; customerId?: number }
   | { type: "updatePlan"; planId: number; terms: PlanTerms };
 
-type RowPlan = { ops: Op[]; outcome: ImportRowOutcome; reasons: string[] };
+/** What to do with a row. `ref` names the bill it turned out to be about, for the report. */
+type RowPlan = { ops: Op[]; outcome: ImportRowOutcome; reasons: string[]; ref?: string };
 
 /** Ids assigned while running a row's operations, in order. */
 type RunContext = { customerId: number | null; purchaseId: number | null };
@@ -316,6 +351,47 @@ function money(r: Record<string, Cell>, key: string, label: string, errors: stri
   const p = parseRupeesToPaise(r[key] ?? null);
   if (p === null) errors.push(`${label} "${cellText(r[key] ?? null)}" isn't an amount in rupees.`);
   return p;
+}
+
+type LedgerReading = { kind: "finance" | "cash" | "bank" | "unknown-finance" | "other"; lenderId: number | null };
+
+/**
+ * A Tally ledger ("Paid through"): a lender's other name, or its name, means
+ * finance with that lender; Cash or a bank account means cash. A lender that
+ * is also a bank matches by name only with a finance word ("IDFC FIRST BANK
+ * (DEBTOR)"), so the shop's own account there stays cash. Each reading is
+ * counted for the report, so the admin can check them before importing.
+ */
+function readLedger(ledger: string, state: State): LedgerReading {
+  const key = lenderKey(ledger);
+  const byAlias = key ? state.lenderAliases.get(key) : undefined;
+  const byName = key ? state.lenderNames.get(key) : undefined;
+  let reading: LedgerReading;
+  if (byAlias !== undefined) reading = { kind: "finance", lenderId: byAlias };
+  else if (byName !== undefined && (!state.bankLenders.has(byName) || hasFinanceMarker(ledger))) reading = { kind: "finance", lenderId: byName };
+  else {
+    const kind = ledgerKind(ledger);
+    reading = { kind: kind === "finance" ? "unknown-finance" : kind, lenderId: null };
+  }
+  const seen = state.ledgers.get(ledger);
+  if (seen) seen.rows += 1;
+  else state.ledgers.set(ledger, { reading: describeReading(reading, state), rows: 1 });
+  return reading;
+}
+
+function describeReading(reading: LedgerReading, state: State): string {
+  switch (reading.kind) {
+    case "finance":
+      return `Finance with ${state.lenderNameById.get(reading.lenderId!) ?? "a lender"}`;
+    case "cash":
+      return "Cash";
+    case "bank":
+      return "Cash (bank, card or UPI)";
+    case "unknown-finance":
+      return "Not imported: looks like a finance company that isn't in the lender list";
+    case "other":
+      return "Cash (another ledger)";
+  }
 }
 
 function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
@@ -370,8 +446,13 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
 
     let brandId: number | null = null;
     if (present(r, "brand")) {
-      brandId = state.brandByName.get(listKey(cellText(r.brand ?? null))) ?? null;
-      if (brandId === null) errors.push(`Brand "${cellText(r.brand ?? null)}" isn't in the brand list. Add it in Settings → Brands first.`);
+      brandId = state.brandByName.get(brandKey(cellText(r.brand ?? null))) ?? null;
+      if (brandId === null) {
+        errors.push(`Brand "${cellText(r.brand ?? null)}" isn't in the brand list. Add it, or add it as another name of a brand, in Settings → Lenders and brands.`);
+      }
+    } else if (present(r, "model")) {
+      // No brand column (a Tally register, say): look for one in the model name.
+      brandId = findBrandInText(cellText(r.model ?? null), state.brands);
     }
     const imeiCells = (["imei1", "imei2"] as const).map((k) => {
       if (!present(r, k)) return null;
@@ -387,14 +468,29 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
     const itemType = present(r, "itemType") ? parseItemType(r.itemType ?? null) : null;
     const isPhone = itemType ? itemType === "phone" : Boolean(imei1);
     if (isPhone && !imei1 && !errors.some((e) => e.startsWith("IMEI"))) errors.push("IMEI is missing for a phone.");
+    if (brandId === null && isPhone && !present(r, "brand") && present(r, "model")) {
+      notes.push(`No brand in the list matches "${cellText(r.model ?? null)}". Add the brand, or another name for it, in Settings → Lenders and brands, then run the dry run again.`);
+    }
 
     const amountPaise = money(r, "amount", "Amount", errors);
     if (amountPaise === null && !present(r, "amount")) errors.push("Amount is missing.");
 
     let lenderId: number | null = null;
     if (present(r, "lender")) {
-      lenderId = state.lenderByName.get(listKey(cellText(r.lender ?? null))) ?? null;
-      if (lenderId === null) errors.push(`Finance company "${cellText(r.lender ?? null)}" isn't in the lender list. Add it in Settings → Lenders first.`);
+      const lender = cellText(r.lender ?? null);
+      lenderId = state.lenderByName.get(lenderKey(lender)) ?? null;
+      if (lenderId === null) {
+        errors.push(`Finance company "${lender}" isn't in the lender list. Add it, or add it as another name of a lender, in Settings → Lenders and brands.`);
+      }
+    } else if (present(r, "ledger")) {
+      const ledger = cellText(r.ledger ?? null);
+      const read = readLedger(ledger, state);
+      lenderId = read.lenderId;
+      if (read.kind === "unknown-finance") {
+        errors.push(`Ledger "${ledger}" looks like a finance company that isn't in the lender list. Add it, or add "${ledger}" as another name of a lender, in Settings → Lenders and brands.`);
+      } else if (read.kind === "other") {
+        notes.push(`Paid through the ledger "${ledger}", so it was imported as a cash sale.`);
+      }
     }
     let paymentType: "cash" | "finance" = lenderId ? "finance" : "cash";
     if (present(r, "paymentType")) {
@@ -491,7 +587,7 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   } else if (hasEmi && purchaseValues && purchaseValues.paymentType === "cash") {
     notes.push("EMI columns ignored for a cash purchase.");
   } else if (purchaseValues?.paymentType === "finance" && !existingPlan) {
-    notes.push("Finance purchase imported without an EMI plan; add the EMI details on the customer page.");
+    notes.push("No EMI details yet, so no reminders can be sent. Add them under EMIs → Needs details, or import them.");
   }
 
   if (errors.length) return { ops: [], outcome: "failed", reasons: [...new Set(errors)] };
@@ -529,45 +625,120 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   return { ops, outcome, reasons: notes };
 }
 
-function planPaymentRow(r: Record<string, Cell>, state: State): RowPlan {
+const failed = (reasons: string[]): RowPlan => ({ ops: [], outcome: "failed", reasons: [...new Set(reasons)] });
+
+/**
+ * The finance purchase a row of the EMI import is about, found by agreement
+ * number, IMEI or bill number. The mobile is used only when the row has none
+ * of those, and only when the customer has one finance purchase, so a row
+ * whose IMEI isn't in the app can't land on the customer's older purchase.
+ * Identifiers that point at different purchases are an error.
+ */
+function findEmiPurchase(r: Record<string, Cell>, state: State): { purchase?: PurchaseState; problems: string[] } {
+  const problems: string[] = [];
+  const tried: string[] = [];
+  const found: Array<{ by: string; purchase: PurchaseState }> = [];
+
+  const agreement = cleanText(r.agreementNo);
+  if (agreement) {
+    tried.push("agreement number");
+    const plans = state.plansByAgreement.get(agreement) ?? [];
+    if (plans.length > 1) problems.push(`Agreement number ${agreement} matches ${plans.length} plans. Add the IMEI or bill number instead.`);
+    const purchase = plans.length === 1 ? state.purchaseById.get(plans[0]!.purchaseId) : undefined;
+    if (purchase) found.push({ by: "agreement number", purchase });
+  }
+  const imei = present(r, "imei1") ? normaliseImei(r.imei1) : "";
+  if (imei) {
+    tried.push("IMEI");
+    const purchase = state.purchaseByImei.get(imei);
+    if (purchase) found.push({ by: "IMEI", purchase });
+  }
+  const bill = normaliseCode(r.billNo);
+  if (bill) {
+    tried.push("bill number");
+    const list = state.financePurchasesByBill.get(bill) ?? [];
+    if (list.length > 1) problems.push(`Bill ${bill} has ${list.length} finance purchases. Add the IMEI or agreement number to say which.`);
+    if (list.length === 1) found.push({ by: "bill number", purchase: list[0]! });
+  }
+  if (present(r, "mobile") && tried.length === 0) {
+    tried.push("mobile");
+    const mobile = normaliseMobile(r.mobile);
+    const customer = mobile ? state.customersByMobile.get(mobile) : undefined;
+    if (!mobile) problems.push(`Mobile "${cellText(r.mobile ?? null)}" isn't a valid Indian mobile number.`);
+    else if (customer) {
+      const finance = (state.purchasesByCustomer.get(customer.id) ?? []).filter((p) => p.paymentType === "finance" && !p.archived);
+      if (finance.length > 1) problems.push(`This customer has ${finance.length} finance purchases. Add the IMEI, bill number or agreement number to say which.`);
+      else if (finance[0]) found.push({ by: "mobile", purchase: finance[0] });
+      else problems.push("This customer has no finance purchase in the app.");
+    }
+  }
+
+  const ids = [...new Set(found.map((f) => f.purchase.id))];
+  if (ids.length > 1) {
+    const [a, b] = [found[0]!, found.find((f) => f.purchase.id !== found[0]!.purchase.id)!];
+    problems.push(`The ${a.by} and the ${b.by} point to different purchases (bills ${a.purchase.billNo} and ${b.purchase.billNo}).`);
+  }
+  if (problems.length) return { problems };
+  if (!found[0]) {
+    const what = tried.length > 1 ? `${tried.slice(0, -1).join(", ")} or ${tried.at(-1)}` : (tried[0] ?? "details");
+    return { problems: [`No purchase in the app matches this row's ${what}.`] };
+  }
+  return { purchase: found[0].purchase, problems };
+}
+
+/** A row of the EMI import: add an EMI plan to a finance purchase, or update its terms and paid amount. */
+function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
   if (Object.values(r).every((c) => cellText(c) === "")) return { ops: [], outcome: "skipped", reasons: ["Blank row."] };
   const errors: string[] = [];
   const paid = money(r, "paidAmount", "Amount paid", errors);
-  if (paid === null && errors.length === 0) errors.push("Amount paid is missing.");
+  const emi = money(r, "emiAmount", "EMI amount", errors);
+  const down = money(r, "downPayment", "Down payment", errors);
+  const tenureText = cellText(r.tenureMonths ?? null);
+  const tenure = /^\d{1,3}$/.test(tenureText) ? Number(tenureText) : null;
+  if (tenureText && tenure === null) errors.push(`Number of EMIs "${tenureText}" isn't a whole number.`);
+  const firstDue = parseFlexibleDate(r.firstDueDate ?? null);
+  if (present(r, "firstDueDate") && !firstDue) errors.push(`First EMI date "${cellText(r.firstDueDate ?? null)}" isn't a date.`);
+  // An agreement number on its own is something to set, once the purchase is found by IMEI, bill or mobile.
+  if (errors.length === 0 && paid === null && emi === null && down === null && tenure === null && !firstDue && !cleanText(r.agreementNo)) {
+    errors.push("Nothing to update: the amount paid and the EMI details are empty.");
+  }
+  const { purchase, problems } = findEmiPurchase(r, state);
+  errors.push(...problems);
+  if (errors.length || !purchase) return failed(errors);
+  const ref = purchase.billNo;
+  const fail = (reasons: string[]): RowPlan => ({ ...failed(reasons), ref });
+  if (purchase.paymentType !== "finance") return fail([`Bill ${purchase.billNo} was a cash sale, so it has no EMI plan.`]);
+  if (purchase.archived) return fail([`Bill ${purchase.billNo} is archived. Restore it before importing.`]);
 
-  let plan: PlanState | undefined;
+  const plan = state.planByPurchase.get(purchase.id);
+  if (plan?.archived) return fail(["That EMI plan is archived."]);
   const agreement = cleanText(r.agreementNo);
-  const bill = normaliseCode(r.billNo);
-  const imei = present(r, "imei1") ? normaliseImei(r.imei1) : null;
-  if (agreement) {
-    const found = state.plansByAgreement.get(agreement) ?? [];
-    if (found.length > 1) errors.push(`Agreement number ${agreement} matches ${found.length} plans.`);
-    plan = found.length === 1 ? found[0] : undefined;
+  if (plan?.agreementNo && agreement && plan.agreementNo !== agreement) {
+    return fail([`The plan for bill ${purchase.billNo} has agreement number ${plan.agreementNo}, not ${agreement}. Check the row, or correct the plan on the customer page.`]);
   }
-  if (!plan && bill) {
-    const found = (state.financePurchasesByBill.get(bill) ?? []).map((p) => state.planByPurchase.get(p.id)).filter((p): p is PlanState => Boolean(p));
-    if (found.length > 1) errors.push(`Bill ${bill} has ${found.length} EMI plans. Use the agreement number or IMEI instead.`);
-    plan = found.length === 1 ? found[0] : undefined;
+  if (!plan) {
+    const missing = [emi === null && "EMI amount", tenure === null && "number of EMIs", !firstDue && "first EMI date"].filter(Boolean);
+    if (missing.length) return fail([`Bill ${purchase.billNo} has no EMI plan yet. To add one, give the ${missing.join(", ")}.`]);
   }
-  if (!plan && imei) {
-    const purchase = state.purchaseByImei.get(imei);
-    plan = purchase ? state.planByPurchase.get(purchase.id) : undefined;
-  }
-  if (!plan && errors.length === 0) errors.push("No EMI plan matches this agreement number, bill number or IMEI.");
-  if (plan?.archived) errors.push("That EMI plan is archived.");
-  if (plan && paid !== null && paid > totalPayablePaise(plan)) errors.push("Amount paid is more than EMI amount × number of EMIs.");
-  if (errors.length || !plan || paid === null) return { ops: [], outcome: "failed", reasons: [...new Set(errors)] };
-  if (plan.paidAmountPaise === paid) return { ops: [], outcome: "skipped", reasons: ["Already up to date."] };
   const terms: PlanTerms = {
-    lenderId: plan.lenderId,
-    agreementNo: plan.agreementNo,
-    downPaymentPaise: plan.downPaymentPaise,
-    emiAmountPaise: plan.emiAmountPaise,
-    tenureMonths: plan.tenureMonths,
-    firstDueDate: plan.firstDueDate,
-    paidAmountPaise: paid,
+    lenderId: plan?.lenderId ?? purchase.lenderId!,
+    agreementNo: agreement ?? plan?.agreementNo ?? null,
+    downPaymentPaise: down ?? plan?.downPaymentPaise ?? null,
+    emiAmountPaise: emi ?? plan!.emiAmountPaise,
+    tenureMonths: tenure ?? plan!.tenureMonths,
+    firstDueDate: firstDue ?? plan!.firstDueDate,
+    paidAmountPaise: paid ?? plan?.paidAmountPaise ?? 0,
   };
-  return { ops: [{ type: "updatePlan", planId: plan.id, terms }], outcome: "updated", reasons: [] };
+  const termProblems = emiTermsProblems(terms);
+  if (termProblems.length) return fail(termProblems);
+  if (terms.firstDueDate < purchase.purchaseDate) return fail(["First EMI date is before the purchase date."]);
+
+  if (plan) {
+    const changed = (Object.keys(terms) as Array<keyof PlanTerms>).some((k) => terms[k] !== plan[k]);
+    if (!changed) return { ops: [], outcome: "skipped", reasons: ["Already up to date."], ref };
+    return { ops: [{ type: "updatePlan", planId: plan.id, terms }], outcome: "updated", reasons: [], ref };
+  }
+  return { ops: [{ type: "createPlan", terms, purchaseId: purchase.id, customerId: purchase.customerId }], outcome: "new", reasons: [], ref };
 }
 
 // ---------------------------------------------------------------------------
@@ -624,8 +795,9 @@ async function runOps(ops: Op[], state: State, writer: Writer, existingCustomer:
         break;
       }
       case "createPlan": {
-        const purchaseId = ctx.purchaseId!;
-        const id = await writer.createPlan(purchaseId, ctx.customerId!, op.terms);
+        const purchaseId = op.purchaseId ?? ctx.purchaseId!;
+        const customerId = op.customerId ?? ctx.customerId!;
+        const id = await writer.createPlan(purchaseId, customerId, op.terms);
         applied.push(() => {
           const s: PlanState = {
             id,
@@ -647,8 +819,17 @@ async function runOps(ops: Op[], state: State, writer: Writer, existingCustomer:
       case "updatePlan": {
         const plan = state.planById.get(op.planId)!;
         const customerId = ctx.customerId ?? state.purchaseById.get(plan.purchaseId)?.customerId ?? null;
+        // Read before writing: the database writer updates the plan in memory too.
+        const before = plan.agreementNo;
         await writer.updatePlan(plan, customerId, op.terms);
-        applied.push(() => Object.assign(plan, op.terms));
+        applied.push(() => {
+          Object.assign(plan, op.terms);
+          // Keep finding the plan by its agreement number after the number changes.
+          if (plan.agreementNo !== before) {
+            if (before) state.plansByAgreement.set(before, (state.plansByAgreement.get(before) ?? []).filter((p) => p !== plan));
+            if (plan.agreementNo) state.plansByAgreement.set(plan.agreementNo, [...(state.plansByAgreement.get(plan.agreementNo) ?? []), plan]);
+          }
+        });
         break;
       }
     }
@@ -755,7 +936,11 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
 // Entry points
 // ---------------------------------------------------------------------------
 
-export type ProcessResult = { counts: ImportCounts; rows: ImportReportRow[] };
+export type ProcessResult = { counts: ImportCounts; rows: ImportReportRow[]; ledgers: LedgerSummary };
+type LedgerSummary = NonNullable<ImportReport["ledgers"]>;
+
+const ledgerSummary = (state: State): LedgerSummary =>
+  [...state.ledgers].map(([ledger, v]) => ({ ledger, reading: v.reading, rows: v.rows })).sort((a, b) => b.rows - a.rows);
 
 function mapRows(rows: Cell[][], headers: string[], mapping: Record<string, string>): Array<Record<string, Cell>> {
   const index = new Map(headers.map((h, i) => [h, i]));
@@ -770,7 +955,7 @@ function mapRows(rows: Cell[][], headers: string[], mapping: Record<string, stri
 }
 
 function planRow(kind: ImportKind, r: Record<string, Cell>, state: State): RowPlan {
-  return kind === "customers" ? planCustomerRow(r, state) : planPaymentRow(r, state);
+  return kind === "customers" ? planCustomerRow(r, state) : planEmiRow(r, state);
 }
 
 function context(kind: ImportKind, r: Record<string, Cell>, state: State) {
@@ -798,6 +983,28 @@ function track(state: State, r: Record<string, Cell>, rowNo: number) {
   }
 }
 
+/** The rows a sheet gives the import: values, and what the file reader knows about each. */
+export type SheetRows = Pick<ParsedSheet, "headers" | "rows" | "meta">;
+
+const metaFor = (sheet: SheetRows, i: number): RowMeta => sheet.meta[i] ?? { row: i + 2 };
+
+/** What a row is about, for the report: its bill (or agreement) number. */
+function refOf(meta: RowMeta, r: Record<string, Cell>, found?: string): { ref?: string } {
+  const ref = meta.ref ?? found ?? normaliseCode(r.billNo) ?? cleanText(r.agreementNo) ?? undefined;
+  return ref ? { ref } : {};
+}
+
+/** A row the file reader already settled, such as a cancelled bill. */
+function settled(meta: RowMeta, r: Record<string, Cell>): ImportReportRow | null {
+  if (meta.skip) return { row: meta.row, outcome: "skipped", reasons: [meta.skip], ...refOf(meta, r) };
+  if (meta.error) return { row: meta.row, outcome: "failed", reasons: [meta.error, ...(meta.notes ?? [])], ...refOf(meta, r) };
+  return null;
+}
+
+function report(meta: RowMeta, r: Record<string, Cell>, outcome: ImportRowOutcome, reasons: string[], found?: string): ImportReportRow {
+  return { row: meta.row, outcome, reasons: [...reasons, ...(meta.notes ?? [])], ...refOf(meta, r, found) };
+}
+
 function summarise(results: ImportReportRow[]): ImportCounts {
   const counts: ImportCounts = { new: 0, updated: 0, skipped: 0, failed: 0 };
   for (const r of results) counts[r.outcome] += 1;
@@ -805,24 +1012,29 @@ function summarise(results: ImportReportRow[]): ImportCounts {
 }
 
 /** The dry run: nothing is written. */
-export async function dryRunImport(db: DbOrTx, kind: ImportKind, headers: string[], rows: Cell[][], mapping: Record<string, string>): Promise<ProcessResult> {
-  const mapped = mapRows(rows, headers, mapping);
+export async function dryRunImport(db: DbOrTx, kind: ImportKind, sheet: SheetRows, mapping: Record<string, string>): Promise<ProcessResult> {
+  const mapped = mapRows(sheet.rows, sheet.headers, mapping);
   const state = await loadState(db, mapped);
   const writer = memoryWriter(state);
   const results: ImportReportRow[] = [];
   for (let i = 0; i < mapped.length; i++) {
-    const rowNo = sheetRowNumber(i);
+    const meta = metaFor(sheet, i);
     const r = mapped[i]!;
+    const done = settled(meta, r);
+    if (done) {
+      results.push(done);
+      continue;
+    }
     const plan = planRow(kind, r, state);
     if (plan.ops.length) {
       const ctx = context(kind, r, state);
       const applied = await runOps(plan.ops, state, writer, ctx.customer, { purchase: ctx.purchase });
       applied.forEach((f) => f());
     }
-    if (plan.outcome !== "failed") track(state, r, rowNo);
-    results.push({ row: rowNo, outcome: plan.outcome, reasons: plan.reasons });
+    if (plan.outcome !== "failed") track(state, r, meta.row);
+    results.push(report(meta, r, plan.outcome, plan.reasons, plan.ref));
   }
-  return { counts: summarise(results), rows: results };
+  return { counts: summarise(results), rows: results, ledgers: ledgerSummary(state) };
 }
 
 /** The import: each row is written in its own savepoint, in batches. */
@@ -831,41 +1043,45 @@ export async function executeImport(
   actor: Actor,
   importId: number,
   kind: ImportKind,
-  headers: string[],
-  rows: Cell[][],
+  sheet: SheetRows,
   mapping: Record<string, string>,
   onProgress?: (done: number, counts: ImportCounts) => Promise<void>,
 ): Promise<ProcessResult> {
-  const mapped = mapRows(rows, headers, mapping);
+  const mapped = mapRows(sheet.rows, sheet.headers, mapping);
   const state = await loadState(db, mapped);
   const results: ImportReportRow[] = [];
   const BATCH = 200;
   for (let start = 0; start < mapped.length; start += BATCH) {
     await db.transaction(async (tx) => {
       for (let i = start; i < Math.min(start + BATCH, mapped.length); i++) {
-        const rowNo = sheetRowNumber(i);
+        const meta = metaFor(sheet, i);
         const r = mapped[i]!;
+        const done = settled(meta, r);
+        if (done) {
+          results.push(done);
+          continue;
+        }
         const plan = planRow(kind, r, state);
         if (plan.ops.length === 0) {
-          if (plan.outcome !== "failed") track(state, r, rowNo);
-          results.push({ row: rowNo, outcome: plan.outcome, reasons: plan.reasons });
+          if (plan.outcome !== "failed") track(state, r, meta.row);
+          results.push(report(meta, r, plan.outcome, plan.reasons, plan.ref));
           continue;
         }
         try {
           const ctx = context(kind, r, state);
           const applied = await tx.transaction((sp) => runOps(plan.ops, state, dbWriter(sp, actor, importId), ctx.customer, { purchase: ctx.purchase }));
           applied.forEach((f) => f());
-          track(state, r, rowNo);
-          results.push({ row: rowNo, outcome: plan.outcome, reasons: plan.reasons });
+          track(state, r, meta.row);
+          results.push(report(meta, r, plan.outcome, plan.reasons, plan.ref));
         } catch (err) {
           const friendly = err instanceof UserError ? err : friendlyDbError(err);
-          if (!friendly) log.error("Import row failed", { importId, row: rowNo, error: errorMessage(err) });
-          results.push({ row: rowNo, outcome: "failed", reasons: [friendly?.message ?? "Couldn't save this row. Check its values."] });
+          if (!friendly) log.error("Import row failed", { importId, row: meta.row, error: errorMessage(err) });
+          results.push(report(meta, r, "failed", [friendly?.message ?? "Couldn't save this row. Check its values."], plan.ref));
         }
       }
     });
     await onProgress?.(Math.min(start + BATCH, mapped.length), summarise(results));
   }
-  return { counts: summarise(results), rows: results };
+  return { counts: summarise(results), rows: results, ledgers: ledgerSummary(state) };
 }
 

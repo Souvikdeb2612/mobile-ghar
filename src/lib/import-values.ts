@@ -65,6 +65,35 @@ export function parsePaymentType(value: Cell): "cash" | "finance" | null {
   return null;
 }
 
+/** Words that mark a finance company's ledger: "(DEBTOR)", "FINANCE", "LOAN", "EMI". */
+const FINANCE_MARKER = /\b(?:debtors?|finance|financial|finserv|fin|loans?|emi|leasing|nbfc)\b/;
+/** Words that mark the shop's own bank account: "SBI CURRENT A/C", or an account number. */
+const BANK_ACCOUNT = /\b(?:current|savings?|c\/a|s\/b|sb a\/?c|od|cc|overdraft)\b|\d{6,}/;
+const PAYMENT_METHOD = /\b(?:a\/?c|account|bank|upi|paytm|phone ?pe|g ?pay|google pay|card|pos|swipe|neft|rtgs|imps|cheque)\b/;
+
+export function hasFinanceMarker(ledger: string): boolean {
+  return FINANCE_MARKER.test(ledger.toLowerCase());
+}
+
+/**
+ * What a Tally ledger (the "Particulars" of a sales bill) says about payment,
+ * before checking the lender list: the cash ledger, a bank account or card
+ * and UPI, a finance company ("BAJAJ FINANCE LIMITED (DEBTOR)"), or something
+ * else, such as a trade customer's own ledger. Finance words win over "A/C",
+ * so "XYZ FINANCE A/C" is a finance company; a credit card is not.
+ */
+export function ledgerKind(ledger: string): "cash" | "bank" | "finance" | "other" {
+  const s = ledger.toLowerCase();
+  if (/\bcash\b/.test(s)) return "cash";
+  // The shop marks finance companies' ledgers "(DEBTOR)"; a bank account never is one.
+  if (/\bdebtors?\b/.test(s)) return "finance";
+  if (BANK_ACCOUNT.test(s)) return "bank";
+  if (FINANCE_MARKER.test(s)) return "finance";
+  if (PAYMENT_METHOD.test(s)) return "bank";
+  if (/\b(?:credit|capital)\b/.test(s)) return "finance";
+  return "other";
+}
+
 export function parseLanguage(value: Cell): Language | null {
   const s = cellText(value).toLowerCase();
   if (!s) return null;

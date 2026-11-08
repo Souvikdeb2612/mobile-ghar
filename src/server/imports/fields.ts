@@ -7,13 +7,15 @@ export type FieldDef = { key: string; label: string; group: string; required?: b
 
 export const IMPORT_KINDS: Record<ImportKind, { label: string; description: string }> = {
   customers: {
-    label: "Customers and purchases",
+    label: "Customers and purchases (or a Tally sales register)",
     description:
-      "One row per purchase (or per customer). Customers are matched by mobile number, purchases by IMEI or bill number. EMI columns create or update the EMI plan.",
+      "One row per purchase (or per customer), or a TallyPrime sales register as exported. Customers are matched by mobile number, purchases by IMEI or bill number. EMI columns create or update the EMI plan.",
   },
+  // The key predates EMI details; it's stored on past imports, so it stays.
   emi_payments: {
-    label: "EMI paid amounts",
-    description: "Updates 'amount paid so far' on existing EMI plans, matched by agreement number, bill number or IMEI.",
+    label: "EMI details and paid amounts",
+    description:
+      "Adds EMI details to finance purchases already in the app, or updates them and the amount paid so far. Each row is matched to a purchase by agreement number, IMEI, bill number or the customer's mobile number.",
   },
 };
 
@@ -39,6 +41,12 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: "amount", label: "Amount (₹, after discount)", group: "Purchase", aliases: ["amount", "bill amount", "net amount", "total", "total amount", "value", "price", "sale amount"] },
     { key: "paymentType", label: "Cash or finance", group: "Purchase", aliases: ["payment type", "payment", "mode", "payment mode", "cash finance"] },
     { key: "lender", label: "Finance company", group: "Purchase", aliases: ["lender", "finance", "financer", "financier", "finance company", "finance by"] },
+    {
+      key: "ledger",
+      label: "Paid through (Tally ledger)",
+      group: "Purchase",
+      aliases: ["paid through", "tally ledger", "particulars", "ledger account"],
+    },
     { key: "agreementNo", label: "Agreement or loan number", group: "EMI", aliases: ["agreement no", "agreement", "agreement number", "loan no", "loan number", "loan account", "loan id"] },
     { key: "downPayment", label: "Down payment (₹)", group: "EMI", aliases: ["down payment", "downpayment", "dp", "advance"] },
     { key: "emiAmount", label: "EMI amount (₹)", group: "EMI", aliases: ["emi", "emi amount", "emi amt", "instalment", "installment"] },
@@ -47,12 +55,20 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: "paidAmount", label: "Amount paid so far (₹)", group: "EMI", aliases: ["paid", "amount paid", "paid amount", "emi paid", "total paid"] },
   ],
   emi_payments: [
-    { key: "agreementNo", label: "Agreement or loan number", group: "Find the plan by", aliases: ["agreement no", "agreement", "agreement number", "loan no", "loan number", "loan account", "loan id"] },
-    { key: "billNo", label: "Bill number", group: "Find the plan by", aliases: ["bill no", "bill", "bill number", "invoice", "invoice no", "invoice number"] },
-    { key: "imei1", label: "IMEI", group: "Find the plan by", aliases: ["imei", "imei 1", "imei1", "imei no"] },
-    { key: "paidAmount", label: "Amount paid so far (₹)", group: "Paid amount", required: true, aliases: ["paid", "amount paid", "paid amount", "emi paid", "total paid"] },
+    { key: "agreementNo", label: "Agreement or loan number", group: "Find the purchase by", aliases: ["agreement no", "agreement", "agreement number", "loan no", "loan number", "loan account", "loan account no", "loan id", "lan", "lan no"] },
+    { key: "imei1", label: "IMEI", group: "Find the purchase by", aliases: ["imei", "imei 1", "imei1", "imei no", "serial no", "serial number"] },
+    { key: "billNo", label: "Bill number", group: "Find the purchase by", aliases: ["bill no", "bill", "bill number", "invoice", "invoice no", "invoice number"] },
+    { key: "mobile", label: "Customer's mobile", group: "Find the purchase by", aliases: ["mobile", "mobile no", "mobile number", "customer mobile", "phone", "phone no", "contact no"] },
+    { key: "emiAmount", label: "EMI amount (₹)", group: "EMI details", aliases: ["emi", "emi amount", "emi amt", "instalment", "installment", "instalment amount"] },
+    { key: "tenureMonths", label: "Number of EMIs", group: "EMI details", aliases: ["tenure", "no of emi", "no of emis", "number of emis", "emis", "tenure months", "months"] },
+    { key: "firstDueDate", label: "First EMI date", group: "EMI details", aliases: ["first emi date", "first due date", "emi start date", "first emi", "emi start"] },
+    { key: "downPayment", label: "Down payment (₹)", group: "EMI details", aliases: ["down payment", "downpayment", "dp", "advance"] },
+    { key: "paidAmount", label: "Amount paid so far (₹)", group: "Paid amount", aliases: ["paid", "amount paid", "paid amount", "emi paid", "total paid"] },
   ],
 };
+
+/** The EMI import must set at least one of these. */
+export const EMI_VALUE_FIELDS = ["paidAmount", "emiAmount", "tenureMonths", "firstDueDate", "downPayment"] as const;
 
 /** Field → header, from the saved mapping where the header still exists, else by known names. */
 export function autoMap(kind: ImportKind, headers: string[], saved: Record<string, string>): Record<string, string> {
@@ -85,8 +101,13 @@ export function mappingProblems(kind: ImportKind, mapping: Record<string, string
     if (field.required && !header) problems.push(`Choose the column for "${field.label}".`);
     if (header && !headers.includes(header)) problems.push(`Column "${header}" isn't in this file.`);
   }
-  if (kind === "emi_payments" && !mapping.agreementNo && !mapping.billNo && !mapping.imei1) {
-    problems.push("Choose at least one of agreement number, bill number or IMEI to find each plan.");
+  if (kind === "emi_payments") {
+    if (!mapping.agreementNo && !mapping.billNo && !mapping.imei1 && !mapping.mobile) {
+      problems.push("Choose at least one of agreement number, IMEI, bill number or mobile to find each purchase.");
+    }
+    if (!EMI_VALUE_FIELDS.some((k) => mapping[k])) {
+      problems.push("Choose the column for the amount paid, or for the EMI details (EMI amount, number of EMIs and first EMI date).");
+    }
   }
   const chosen = Object.values(mapping).filter(Boolean);
   if (new Set(chosen).size !== chosen.length) problems.push("Each column can only be used for one field.");

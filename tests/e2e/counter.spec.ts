@@ -46,6 +46,23 @@ test.describe("counter work on a 360 px phone (staff)", () => {
     await expect(page.getByText(/dry-run mode, so nothing was sent/)).toBeVisible();
   });
 
+  test("finance sales without EMI details are listed, and open the purchase to add them", async ({ page }) => {
+    await signIn(page, STAFF);
+    await page.goto("/emis?view=missing");
+    await expect(page.getByText(/finance purchases? without EMI details/)).toBeVisible();
+    await noHorizontalScroll(page);
+    await page.getByText("Add EMI details").first().click();
+    await expect(page).toHaveURL(/\/purchases\/\d+\/edit/);
+    await expect(page.getByLabel("EMI amount (₹)")).toBeVisible();
+  });
+
+  test("a bill is found by the number at its end", async ({ page }) => {
+    await signIn(page, STAFF);
+    // The seed's bills look like MG/25-26/00007.
+    await page.goto("/search?q=00007");
+    await expect(page.getByText(/Bill MG\/\d+-\d+\/00007/).first()).toBeVisible();
+  });
+
   test("bad input keeps what was typed and explains the problem", async ({ page }) => {
     await signIn(page, STAFF);
     await page.goto(`/customers/new?mobile=${newMobile()}`);

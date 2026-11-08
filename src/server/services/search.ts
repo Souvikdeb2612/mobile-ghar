@@ -5,7 +5,7 @@
 import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
 import { formatImei } from "@/lib/imei";
 import { formatMobile } from "@/lib/phone";
-import { classifySearch, type SearchQuery } from "@/lib/search-query";
+import { billTail, classifySearch, type SearchQuery } from "@/lib/search-query";
 import type { DbOrTx } from "../db";
 import { brands, customers, purchases, vouchers } from "../db/schema";
 
@@ -19,6 +19,22 @@ export type SearchResult = {
 
 const likeEscape = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 
+/**
+ * A bill number as typed: the whole number, or its end. "1234" and "SIL/1234"
+ * both find MG/SIL/1234, using the index on the bill number's last part.
+ */
+function billMatches(code: string) {
+  const tail = billTail(code);
+  if (!tail) return eq(purchases.billNo, code);
+  return or(
+    eq(purchases.billNo, code),
+    and(
+      sql`ltrim(regexp_replace(${purchases.billNo}, '^.*[/-]', ''), '0') = ${tail}`,
+      /[/-]/.test(code) ? sql`${purchases.billNo} like ${`%${likeEscape(code)}`}` : undefined,
+    ),
+  );
+}
+
 async function byCode(db: DbOrTx, code: string): Promise<SearchResult[]> {
   const [bills, vipCards, voucherCards] = await Promise.all([
     db
@@ -27,13 +43,15 @@ async function byCode(db: DbOrTx, code: string): Promise<SearchResult[]> {
         name: customers.name,
         mobile: customers.mobile,
         purchaseId: purchases.id,
+        billNo: purchases.billNo,
         model: purchases.model,
         brandName: brands.name,
       })
       .from(purchases)
       .innerJoin(customers, eq(customers.id, purchases.customerId))
       .leftJoin(brands, eq(brands.id, purchases.brandId))
-      .where(and(eq(purchases.billNo, code), isNull(customers.archivedAt)))
+      .where(and(billMatches(code), isNull(customers.archivedAt)))
+      .orderBy(desc(purchases.purchaseDate), desc(purchases.id))
       .limit(20),
     db
       .select({ customerId: customers.id, name: customers.name, mobile: customers.mobile })
@@ -51,7 +69,7 @@ async function byCode(db: DbOrTx, code: string): Promise<SearchResult[]> {
       name: b.name,
       mobile: b.mobile,
       purchaseId: b.purchaseId,
-      matchedOn: `Bill ${code}${b.model ? ` · ${[b.brandName, b.model].filter(Boolean).join(" ")}` : ""}`,
+      matchedOn: `Bill ${b.billNo}${b.model ? ` · ${[b.brandName, b.model].filter(Boolean).join(" ")}` : ""}`,
     })),
     ...vipCards.map((c) => ({ ...c, matchedOn: `VIP card ${code}` })),
     ...voucherCards.map((c) => ({ customerId: c.customerId, name: c.name, mobile: c.mobile, matchedOn: `Voucher card ${code} (${c.status})` })),

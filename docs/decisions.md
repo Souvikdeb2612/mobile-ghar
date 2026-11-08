@@ -128,3 +128,55 @@ The app is unaffected: it sends from whichever Cloud API number is configured.
 
 Only commits on `origin/main` are deployed. `deploy.sh` uses a copied image (a name without a registry) as it is, and still pulls `ghcr.io/...` images. The GitHub Actions workflow stays unchanged, ready for when Actions runs again. The droplet still never builds.
 *Why:* Since 6 November GitHub has blocked every Actions job on the account with a billing message, although the account is on GitHub Free, nothing is owed and usage is far below the included amount. Only GitHub Support can lift the block. Building on the Mac needs no new account and costs nothing. Each step was checked locally first: the linux/amd64 build, the start on an empty database, and the tests on Linux.
+
+**2026-11-08: Lenders and brands have other names, and the default lists come with them.** Each entry has `aliases`, which the admin edits in Settings → Lenders and brands.
+- **One entry per name.** A name belongs to one entry only, and a new lender that reduces to an existing one ("Bajaj Finance Ltd" next to "Bajaj Finance") is refused.
+- **Comparing lender names.** Case, punctuation, bracketed notes and words such as Limited, Ltd, Debtors and A/c are ignored, so "BAJAJ FINANCE LIMITED (DEBTOR)" and "Bajaj Finance Ltd A/c" are Bajaj Finance.
+- **Comparing brand names.** A brand name or other name matches at the start of a word in an item name. It can run into a model number (PIXEL10A) but not into more letters (RM isn't RMX).
+- **Defaults.** They include the names seen in the sample:
+  - lenders: TVS Finance, Chola Mandalam;
+  - brands: SM- and Galaxy (Samsung), RM (Realme), iPhone and I Phone (Apple), Pixel, Moto.
+
+  Names that weren't seen (IDFC, say) aren't guessed. Lava joins the default brands, because the shop sells it.
+- **Existing databases.** Migration 0003 gives them the same other names. It only fills entries that have none, leaves out a name another entry already uses, and writes each change to the activity log as the system.
+*Why:* Tally's ledger and item names differ from the lists' names, and differ from company to company. Other names that the admin can edit handle that without code changes.
+
+**2026-11-08: Search finds a bill by the number at its end.** Digits alone, or the end of a bill number ("SIL/1234"), match bill numbers by their last part without leading zeros, using an expression index (`purchases_bill_tail_idx`).
+*Why:* Bill numbers carry a company prefix (MG/SIL/1234), and staff will type the number they see.
+
+**2026-11-08: The client's TallyPrime sales register is imported as it comes.** The first sample is the "TAX INVOICE Register" for one day: title rows, a header row, and then for each bill a bill row, item rows and IMEI rows, with a Grand Total row at the end. The mobile number is typed into the buyer's address, and there are no EMI details. The import recognises this layout and turns each item into a row of the customers import. Assumptions until the client says otherwise (SPEC §9 Q7 and Q17–Q20):
+- The bill number, date and buyer come from the bill row.
+- The first valid mobile in the address is the customer's mobile, and a second is the alternate.
+- A `DOB.dd/mm/yyyy` in the address is the date of birth, unless it would make the buyer under 10.
+- What's left of the address, line breaks included, is the address. Its last part is dropped only when the whole part is a payment note ("CASH", "BAJAJ FINANCE"), so "CHOLA ROAD" stays.
+- One purchase per item line, or per phone when a line has as many IMEIs as its quantity (or twice as many, for two per phone). Two IMEIs under one phone are IMEI 1 and IMEI 2.
+- IMEI rows may be bare digits or labelled ("IMEI1: …"). A number the spreadsheet turned into "3.52E+14" is kept, and the row fails with the reason.
+- Lines without an IMEI, such as accessories, are purchases without one. A line that looks like a phone (its name has RAM/storage) gets a note.
+- The amount is the bill's gross total (with GST, after discount, as SPEC §9 Q3 says), shared between items by value to the paisa.
+- The ledger decides cash or finance, in this order:
+  1. A lender's other name means finance with that lender.
+  2. So does its name, except for a lender that is also a bank (IDFC FIRST Bank). That one needs a finance word, as in "IDFC FIRST BANK (DEBTOR)", so the shop's own account there ("IDFC FIRST BANK A/C") stays cash.
+  3. Cash, a bank account ("CURRENT", "SAVINGS", an account number), card or UPI means cash.
+  4. A ledger that looks like a finance company ("(DEBTOR)", "FINANCE", "LOAN", "EMI") but isn't in the list fails the row, so a new lender isn't imported as cash without anyone noticing.
+  5. Any other ledger, such as a credit customer's own, is cash with a note.
+
+  The dry run lists every ledger in the file with how it was read and how many rows it covers, so a wrong reading is seen before importing. It is fixed by adding the ledger as another name of the right lender.
+- A row gets a note when the payment note at the end of the address disagrees with the ledger ("BAJAJ FINANCE" on a Cash bill).
+- The brand is found in the item name by the brands' names and other names. A phone whose brand isn't found imports without one, with a note, and a later re-import fills it in. The variant (RAM/storage) is read from the item name, and the item name is the model, as staff know it from Tally.
+- Cancelled bills, and sales to a business with a GSTIN and no mobile number, are skipped with the reason.
+- A file counts as a register only for the customers import, and only when it has the Date, Particulars and Voucher No. columns and also Gross Total, Buyer Address or a "… Register" title. A sheet with its own Mobile, IMEI or Model column is read as a plain table.
+- A register must have the Gross Total and Value columns and at least one item line, or the upload is refused with what to show in Tally.
+- The report gives each row's spreadsheet row and bill number. One file per company per month keeps files well under the 10 MB and 50,000-row limits.
+- Message language stays English for imported customers (SPEC §3.2 default), although most Silchar customers speak Bengali (Q20).
+*Why:* Asking the shop to reshape Tally exports for 13 companies would be slow and error-prone, and this layout is Tally's standard register. Checked against the sample in a throwaway database: 49 purchases for 48 customers imported, with brand, lender and variant on all of them. The 3 failed rows (two IMEI typos and a 9-digit mobile) are for the client to correct in Tally. A re-import created nothing new.
+
+**2026-11-08: A plain sheet's header row is the first row with two or more different values.** Title rows above it, such as a company name across merged cells, are skipped, and report row numbers count from the real sheet row.
+*Why:* Before this, a title row was taken as the header row, which left only its own columns to map.
+
+**2026-11-08: The "EMI paid amounts" import also adds EMI details, and EMIs has a "Needs details" list.** The import is now "EMI details and paid amounts":
+- A row is matched to a purchase by agreement number, IMEI or bill number. The customer's mobile is used only when the row has none of those, and only when the customer has a single finance purchase, so a row can't land on the wrong purchase. Identifiers that point at different purchases fail the row, and so does an agreement number that differs from the plan's.
+- A finance purchase without a plan gets one when the row has the EMI amount, number of EMIs and first EMI date. An existing plan has the given terms and paid amount updated, as before.
+- The import type keeps its stored key, `emi_payments`.
+
+EMIs → Needs details lists finance purchases that have no plan, newest first. Each opens the purchase to add its details.
+*Why:* Tally has no EMI details, and reminders need them (SPEC §9 Q17). This takes a lender's report or a sheet typed by staff, and the list shows staff what is left to fill in.

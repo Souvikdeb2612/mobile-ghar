@@ -21,6 +21,7 @@ import {
   saveRewardSettingsAction,
   saveSlabsAction,
   saveTemplateAction,
+  saveListAliasesAction,
   setListEntryActiveAction,
   setUserActiveAction,
   updateUserAction,
@@ -244,6 +245,33 @@ export function AddListEntryForm({ kind, label }: { kind: "lender" | "brand"; la
       <TextField name="name" label={label} wrapperClassName="min-w-48 flex-1" />
       <SubmitButton variant="secondary">Add</SubmitButton>
     </ActionForm>
+  );
+}
+
+/** Other names an import recognises: Tally ledger names for lenders, item-name codes for brands. */
+export function ListAliasesForm({ kind, id, name, aliases }: { kind: "lender" | "brand"; id: number; name: string; aliases: string[] }) {
+  return (
+    <details className="mt-0.5">
+      <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">
+        {aliases.length ? `Also known as ${aliases.join(", ")}` : "Add other names"}
+      </summary>
+      <ActionForm action={saveListAliasesAction} className="mt-2 flex flex-wrap items-end gap-2 space-y-0" successToast="Other names saved.">
+        <input type="hidden" name="kind" value={kind} />
+        <input type="hidden" name="id" value={id} />
+        <TextField
+          name="aliases"
+          label={`Other names for ${name}`}
+          defaultValue={aliases.join(", ")}
+          hint={
+            kind === "lender"
+              ? "As written in Tally ledgers or lender files, such as TVS FINANCE. Separate names with commas."
+              : "As written in item names, such as SM- for Samsung model codes. Separate names with commas."
+          }
+          wrapperClassName="min-w-48 flex-1"
+        />
+        <SubmitButton variant="secondary">Save other names</SubmitButton>
+      </ActionForm>
+    </details>
   );
 }
 

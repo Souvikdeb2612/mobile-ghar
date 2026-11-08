@@ -10,7 +10,7 @@ import { SYSTEM_ACTOR } from "../actor";
 import { auditMany, type AuditEntry } from "../audit";
 import type { Db } from "../db";
 import { brands, lenders, rewardSlabs } from "../db/schema";
-import { SEED_BRANDS, SEED_LENDERS } from "./reference";
+import { SEED_BRAND_ALIASES, SEED_BRANDS, SEED_LENDER_ALIASES, SEED_LENDERS } from "./reference";
 
 export type DefaultsLoaded = { lenders: number; brands: number; slabs: number };
 
@@ -21,14 +21,19 @@ export async function loadDefaultLists(db: Db): Promise<DefaultsLoaded> {
     const loaded: DefaultsLoaded = { lenders: 0, brands: 0, slabs: 0 };
     const entries: AuditEntry[] = [];
 
-    for (const [kind, table, names] of [
-      ["lender", lenders, SEED_LENDERS],
-      ["brand", brands, SEED_BRANDS],
+    for (const [kind, table, names, aliases] of [
+      ["lender", lenders, SEED_LENDERS, SEED_LENDER_ALIASES],
+      ["brand", brands, SEED_BRANDS, SEED_BRAND_ALIASES],
     ] as const) {
       const [row] = await tx.select({ n: count() }).from(table);
       if (row!.n > 0) continue;
-      const added = await tx.insert(table).values(names.map((name) => ({ name }))).returning({ id: table.id, name: table.name });
-      for (const a of added) entries.push({ action: `${kind}.added`, entity: kind, entityId: a.id, after: { name: a.name, active: true } });
+      const added = await tx
+        .insert(table)
+        .values(names.map((name) => ({ name, aliases: aliases[name] ?? [] })))
+        .returning({ id: table.id, name: table.name, aliases: table.aliases });
+      for (const a of added) {
+        entries.push({ action: `${kind}.added`, entity: kind, entityId: a.id, after: { name: a.name, active: true, ...(a.aliases.length ? { aliases: a.aliases } : {}) } });
+      }
       loaded[kind === "lender" ? "lenders" : "brands"] = added.length;
     }
 

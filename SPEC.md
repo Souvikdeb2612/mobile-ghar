@@ -1,6 +1,6 @@
 # SPEC: Mobile Ghar Customer, EMI & Rewards Dashboard
 
-Version 1.1, 6 November 2026 (1.0 was 4 November 2026). Written by Aestheria Studio. Changes in 1.1 settle details found while building; each is explained in `docs/decisions.md`.
+Version 1.2, 8 November 2026 (1.1 was 6 November, 1.0 was 4 November 2026). Written by Aestheria Studio. Changes in 1.1 settle details found while building; 1.2 adds reading the client's TallyPrime sales register and importing EMI details. Each change is explained in `docs/decisions.md`.
 
 This file is the source of truth for scope and rules. Where it conflicts with the client's original brief (`docs/client-brief/`), this file wins. Section 4 lists what is deliberately out of scope.
 
@@ -69,7 +69,7 @@ Every figure links to the list it was counted from.
 | Payment type | Cash or finance |
 | Lender | Required when payment type is finance |
 
-**Search**: one box. Ten digits or `+91` is treated as a mobile number, 15 digits as an IMEI, a known VIP card or bill format as those, and anything else as a partial, case-insensitive name. Results open the customer page.
+**Search**: one box. Ten digits or `+91` is treated as a mobile number, 15 digits as an IMEI, a known VIP card or bill format as those, and anything else as a partial, case-insensitive name. Digits alone also match the number at the end of a bill number, so `1234` finds `MG/SIL/1234`. Results open the customer page.
 
 **Customer page**: profile, purchases, EMIs with schedule, paid amount and balance, vouchers, WhatsApp message history, and recent activity.
 
@@ -99,6 +99,7 @@ Rules:
 - Balance = EMI amount × number of EMIs − amount paid.
 - A plan closes automatically when the balance reaches zero. Admin can also close it manually.
 - The shop doesn't collect EMIs and can't see lenders' systems. The paid amount is only as accurate as what staff record or import. The UI should say when it was last updated.
+- Finance purchases without EMI details, such as sales imported from Tally, are listed under EMIs → **Needs details** until staff add the details or they are imported (3.8). No reminders go out for them.
 
 ### 3.4 WhatsApp messaging
 
@@ -187,9 +188,9 @@ Several rules are still open. See section 9. Keep each one a setting, not hard-c
 Seed lists:
 
 - **Lenders**: Bajaj Finance, Chola Finance, DMI Finance, HDB Financial Services, IDFC FIRST Bank, TVS Credit.
-- **Brands**: Apple, Samsung, Vivo, OPPO, Realme, Redmi, Google Pixel, Motorola, Nothing, POCO, itel.
+- **Brands**: Apple, Samsung, Vivo, OPPO, Realme, Redmi, Google Pixel, Motorola, Nothing, POCO, itel, Lava.
 
-Both lists can be added to by admin.
+Both lists can be added to by admin. Each entry can also have **other names** that imports recognise: a Tally ledger such as `TVS FINANCE LTD(DEBTOR)` for TVS Credit, or a code in item names such as `SM-` for Samsung. A name belongs to one entry only. The defaults come with the other names seen in the client's Tally data.
 
 ### 3.8 Data import
 
@@ -199,6 +200,15 @@ Both lists can be added to by admin.
 - **Matching**: customers by normalised mobile number; purchases by bill number and IMEI. An IMEI is never duplicated.
 - Running an import again updates existing records rather than duplicating them.
 - Each import is recorded with file name, user, time and counts. Uploaded files are deleted once the import finishes.
+- **TallyPrime sales register.** The "TAX INVOICE Register", exported with item details and IMEIs as the client's sample is, is recognised and read as it comes. Each bill spans a bill row, item rows and IMEI rows. The import takes:
+  - the bill number, date and buyer's name;
+  - the mobile number and, when written there, the date of birth (`DOB.12/03/1990`), from the buyer's address, leaving the rest as the address;
+  - one purchase per item line, or per phone when a line has several, with the bill's gross total (with GST, after discount) shared between items by value;
+  - cash or finance and the lender from the ledger ("Particulars"): a lender's name or other name means finance, Cash or a bank account means cash, and an unknown finance company fails the row. The dry run lists each ledger with how it was read;
+  - the brand from the item name (names and other names), the RAM/storage variant from the item name, and the item name as the model.
+
+  Cancelled bills, and sales to a business with a GSTIN and no mobile number, are skipped with the reason. The report shows each row's spreadsheet row and bill number. A register needs its Gross Total and Value columns and its item lines.
+- **EMI details and paid amounts** (second import type): adds EMI plans to finance purchases already in the app, or updates their terms and the amount paid. Each row is matched to a purchase by agreement number, IMEI or bill number; the customer's mobile is used only when the row has none of those and the customer has one finance purchase. For lender reports or a sheet typed by staff.
 
 ### 3.9 Backups and handover
 
@@ -233,8 +243,8 @@ login_attempts    username, ip, success                         (sign-in rate li
 customers         name, mobile (unique), alt_mobile, address, dob, vip_card_no (unique, null),
                   language (en|hi|bn|as), offers_opt_in, offers_opt_in_at, offers_opt_in_source,
                   opted_out_at, opt_out_reason, notes, source (manual|import), import_id, created_by
-lenders           name (unique), active
-brands            name (unique), active
+lenders           name (unique), aliases (other names, text[]), active
+brands            name (unique), aliases (other names, text[]), active
 purchases         customer_id, bill_no, purchase_date, brand_id, model, variant, colour, is_phone,
                   imei1 (unique), imei2 (unique, null), amount_paise, payment_type (cash|finance),
                   lender_id (null), source (manual|import), import_id (null), created_by
@@ -269,12 +279,12 @@ inbound_events    wamid (unique), customer_id (null), from_mobile, received_at, 
 settings          key (unique), value (jsonb), updated_by
 audit_log         actor_id (null = system), action, entity, entity_id, customer_id,
                   before (jsonb), after (jsonb)                   (UPDATE and DELETE are refused)
-import_jobs       kind (customers|emi_payments), file_name, file_size, file_data (deleted when
+import_jobs       kind (customers|emi_payments = EMI details and paid amounts), file_name, file_size, file_data (deleted when
                   done), headers, row_count, mapping (jsonb), status, counts (jsonb),
                   report (jsonb), error_message, created_by, checked_at, started_at, finished_at
 ```
 
-Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for partial search; `purchases.imei1`, `purchases.imei2` and `purchases.bill_no`; `emi_plans.next_due_date` where the plan is active and not archived; `vouchers.expires_on` where status is active; queued messages by category; `audit_log` by time, entity, customer, actor and action.
+Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for partial search; `purchases.imei1`, `purchases.imei2` and `purchases.bill_no`, plus the number at the end of `bill_no` without leading zeros; `emi_plans.next_due_date` where the plan is active and not archived; `vouchers.expires_on` where status is active; queued messages by category; `audit_log` by time, entity, customer, actor and action.
 
 ## 6. Validation rules
 
@@ -289,7 +299,7 @@ Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for
 1. Sign in
 2. Dashboard, with search
 3. Customers: list with filters, customer page, add or edit customer, add purchase (with an EMI section for finance)
-4. EMIs: due this week, all active plans, update paid amount, send reminder
+4. EMIs: due this week, all active plans, finance purchases that need EMI details, update paid amount, send reminder
 5. Messages: offers list, new offer (choose customers, template, preview and cost, send), message log
 6. Rewards: issue voucher (from a purchase), redeem voucher (by card number), voucher list by status
 7. Activity (admin)
@@ -326,7 +336,7 @@ Build with the defaults below and keep each one a setting.
 | 4 | Can a voucher be redeemed on any purchase, or only on a phone? The client's brief says "next eligible phone purchase"; the latest discussion said anything in the shop. | Any purchase |
 | 5 | Are voucher card numbers pre-printed, or generated by the app? Is the VIP card the same card? | Pre-printed and entered by staff; VIP card is a separate customer field |
 | 6 | How will "amount paid so far" be kept up to date: per payment, or by periodic import? | Staff update it manually; import also supported |
-| 7 | Which of the 13 Tally company data sets matter? Which fields do the exports actually contain (IMEI, mobile)? | Decided after seeing sample exports |
+| 7 | Which of the 13 Tally company data sets matter? Which fields do the exports actually contain (IMEI, mobile)? | Partly answered by the first sample (8 November 2026): the Silchar sales register has the IMEI (one per phone) and the mobile, typed into the buyer's address, but no EMI details. Import every company's register in that format, one month per file; which companies is still open |
 | 8 | Is Meta business verification done? Who owns the Meta Business portfolio? | Assume not verified; daily limit 250 |
 | 9 | Exact reminder wording, and approval from lenders to send reminders | Informational dealer reminder, not a collection notice |
 | 10 | How is existing customers' consent for offers recorded? | Everyone starts as not opted in; opt-in is captured at the counter or from a "YES" reply |
@@ -336,6 +346,10 @@ Build with the defaults below and keep each one a setting.
 | 14 | Meta's template languages don't include Assamese. Will Meta approve Assamese text under Bengali (`bn`)? | Register Assamese versions as separate templates under `bn`; customers without a version in their language get English |
 | 15 | How much should the monthly spending cap for offers be? | ₹1,000 (Settings) |
 | 16 | Meta's coexistence guide (checked 6 November 2026) only lets Solution Partners and Tech Providers connect an existing WhatsApp Business app number to the Cloud API. Do we become a Tech Provider, go through a partner (BSP), or send from a new number? | Nothing in the app changes: it sends from whichever Cloud API number is configured. Test with Meta's test number until this is decided |
+| 17 | Where do EMI details for existing finance customers come from, since Tally has none? Can the shop export them from the Bajaj, TVS and Chola dealer portals? | The EMI details import accepts any sheet with an IMEI, bill, agreement number or mobile plus EMI amount, number of EMIs and first EMI date; until one arrives, staff add details from EMIs → Needs details |
+| 18 | Should sales to other shops (a GSTIN and no mobile) be imported? | Skipped, with the reason in the report |
+| 19 | Should accessories sold on a phone's bill be imported? | Yes, as purchases without an IMEI, with their share of the bill |
+| 20 | Which message language should imported customers get? Silchar customers mostly speak Bengali. | English (the 3.2 default); staff change it per customer |
 
 ## 10. Milestones and acceptance
 

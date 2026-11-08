@@ -173,6 +173,9 @@ export const loginAttempts = pgTable(
 export const lenders = pgTable("lenders", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: text("name").notNull().unique(),
+  // Other names the lender appears under in imported files, such as a Tally
+  // ledger ("TVS FINANCE LTD(DEBTOR)" for TVS Credit).
+  aliases: text("aliases").array().notNull().default(sql`'{}'::text[]`),
   active: boolean("active").notNull().default(true),
   ...timestamps,
 });
@@ -180,6 +183,9 @@ export const lenders = pgTable("lenders", {
 export const brands = pgTable("brands", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   name: text("name").notNull().unique(),
+  // Other names that identify the brand in an item name, such as "SM-" for
+  // Samsung model codes or "RM" for Realme.
+  aliases: text("aliases").array().notNull().default(sql`'{}'::text[]`),
   active: boolean("active").notNull().default(true),
   ...timestamps,
 });
@@ -218,8 +224,10 @@ export const importJobs = pgTable(
 
 export type ImportCounts = { new: number; updated: number; skipped: number; failed: number };
 export type ImportRowOutcome = "new" | "updated" | "skipped" | "failed";
-export type ImportReportRow = { row: number; outcome: ImportRowOutcome; reasons: string[] };
-export type ImportReport = { rows: ImportReportRow[]; truncated: boolean };
+/** One row of an import report: the spreadsheet row, and the bill (or agreement) it is about. */
+export type ImportReportRow = { row: number; outcome: ImportRowOutcome; reasons: string[]; ref?: string };
+/** `ledgers`: how each Tally ledger in the file was read (cash, or finance with which lender). */
+export type ImportReport = { rows: ImportReportRow[]; truncated: boolean; ledgers?: Array<{ ledger: string; reading: string; rows: number }> };
 
 // ---------------------------------------------------------------------------
 // Customers, purchases and EMIs
@@ -289,6 +297,9 @@ export const purchases = pgTable(
   (t) => [
     index("purchases_customer_idx").on(t.customerId),
     index("purchases_bill_no_idx").on(t.billNo),
+    // The number at the end of a bill number, without leading zeros, so a
+    // search for 1234 finds MG/SIL/1234 (SPEC §3.2).
+    index("purchases_bill_tail_idx").on(sql`ltrim(regexp_replace(${t.billNo}, '^.*[/-]', ''), '0')`),
     index("purchases_purchase_date_idx").on(t.purchaseDate),
     index("purchases_brand_idx").on(t.brandId),
     check("purchases_imei1_format", sql`${t.imei1} is null or ${t.imei1} ~ '^[0-9]{15}$'`),

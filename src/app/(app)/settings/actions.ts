@@ -6,7 +6,7 @@ import { parseRupeePriceToMillipaise, parseRupeesToPaise } from "@/lib/money";
 import { handleAction, parseInput, type FormState } from "@/server/action";
 import { getDb } from "@/server/db";
 import { UserError } from "@/server/errors";
-import { addEntry, setEntryActive, type ListKind } from "@/server/services/reference";
+import { addEntry, setEntryActive, setEntryAliases, type ListKind } from "@/server/services/reference";
 import { saveSlabs } from "@/server/services/rewards";
 import { createTemplate, templateInputSchema, updateTemplate } from "@/server/services/templates";
 import { createUser, resetPassword, setUserActive, updateUser } from "@/server/services/users";
@@ -178,6 +178,17 @@ export async function setListEntryActiveAction(_prev: FormState, f: FormData): P
     revalidatePath("/settings/lists");
     return { ok: true, message: f.get("active") === "1" ? "Shown in lists again." : "Hidden from lists. Existing records keep it." };
   });
+}
+
+export async function saveListAliasesAction(_prev: FormState, f: FormData): Promise<FormState> {
+  return handleAction(async () => {
+    const actor = await admin();
+    const id = Number(f.get("id"));
+    if (!Number.isInteger(id) || id <= 0) throw new UserError("Reload the page and try again.");
+    await setEntryAliases(getDb(), actor, kindOf(f), id, text(f, "aliases").split(/[,\n]+/));
+    revalidatePath("/settings/lists");
+    return { ok: true, message: "Other names saved." };
+  }, f);
 }
 
 // Templates -----------------------------------------------------------------

@@ -18,12 +18,15 @@ export default async function ImportsPage() {
   const jobs = await listImportJobs(getDb());
   return (
     <div className="space-y-5">
-      <PageHeader title="Imports" description="Bring in customers, purchases and EMI payments from TallyPrime exports or Excel sheets. Nothing is ever written back to Tally." />
+      <PageHeader title="Imports" description="Bring in customers, purchases and EMI details from TallyPrime exports or Excel sheets. Nothing is ever written back to Tally." />
       <Card>
         <CardHeader>
           <div>
             <CardTitle>Upload a file</CardTitle>
-            <CardDescription>Next you match its columns, run a dry run, then confirm. Importing the same file again updates records instead of duplicating them.</CardDescription>
+            <CardDescription>
+              Next you match its columns, run a dry run, then confirm. Importing the same file again updates records instead of duplicating them. From
+              TallyPrime, upload the sales register (TAX INVOICE Register) as exported, one month per file.
+            </CardDescription>
           </div>
         </CardHeader>
         <CardContent>

@@ -32,7 +32,7 @@ import {
 } from "@/server/db/schema";
 import { getEnv } from "@/server/env";
 import { hashPassword } from "@/server/passwords";
-import { SEED_BRANDS, SEED_LENDERS } from "@/server/services/reference";
+import { SEED_BRAND_ALIASES, SEED_BRANDS, SEED_LENDER_ALIASES, SEED_LENDERS } from "@/server/services/reference";
 
 // ---------------------------------------------------------------------------
 // Deterministic randomness, so every run produces the same data.
@@ -82,6 +82,7 @@ const MODELS: Record<string, Array<[string, number]>> = {
   Nothing: [["Phone (2a)", 23_999], ["Phone (3)", 44_999]],
   POCO: [["X6", 21_999], ["M6", 9_499]],
   itel: [["A70", 6_799], ["P55", 8_999]],
+  Lava: [["Blaze 3", 9_999], ["Agni 3", 20_999]],
 };
 
 // ---------------------------------------------------------------------------
@@ -124,8 +125,8 @@ async function main() {
   const today = todayIST();
 
   // Reference lists, slabs and users ----------------------------------------
-  const lenderRows = await db.insert(lenders).values(SEED_LENDERS.map((name) => ({ name }))).returning();
-  const brandRows = await db.insert(brands).values(SEED_BRANDS.map((name) => ({ name }))).returning();
+  const lenderRows = await db.insert(lenders).values(SEED_LENDERS.map((name) => ({ name, aliases: SEED_LENDER_ALIASES[name] ?? [] }))).returning();
+  const brandRows = await db.insert(brands).values(SEED_BRANDS.map((name) => ({ name, aliases: SEED_BRAND_ALIASES[name] ?? [] }))).returning();
   const slabRows = await db.insert(rewardSlabs).values(DEFAULT_SLABS).returning();
 
   const devUsers = [
@@ -288,8 +289,12 @@ async function main() {
       closeReason: fullyPaid ? "Fully paid" : null,
     });
   }
+  // About one finance sale in ten has no EMI details yet, as after a Tally
+  // import (EMIs → Needs details). Chosen by position, not at random, so the
+  // rest of the data stays the same.
+  const plannedValues = planValues.filter((_, i) => i % 10 !== 9);
   const planRows: Array<{ id: number; purchaseId: number; status: string; nextDueDate: string | null; emiAmountPaise: number }> = [];
-  await insertInBatches(planValues, async (batch) => {
+  await insertInBatches(plannedValues, async (batch) => {
     planRows.push(
       ...(await db
         .insert(emiPlans)

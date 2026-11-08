@@ -374,6 +374,56 @@ export async function listEmiPlans(db: DbOrTx, f: EmiListFilters, today = todayI
   return { rows, total: total?.n ?? 0, page, pageSize: EMIS_PER_PAGE };
 }
 
+/**
+ * Finance purchases with no EMI plan yet, newest first: sales imported from a
+ * Tally register, which has no EMI details, until someone adds them.
+ */
+export async function listFinanceWithoutPlan(db: DbOrTx, f: { lenderId?: number; q?: string; page?: number }) {
+  const conds: SQL[] = [
+    eq(purchases.paymentType, "finance"),
+    isNull(purchases.archivedAt),
+    isNull(customers.archivedAt),
+    sql`not exists (select 1 from ${emiPlans} where ${emiPlans.purchaseId} = ${purchases.id})`,
+  ];
+  if (f.lenderId) conds.push(eq(purchases.lenderId, f.lenderId));
+  const q = f.q?.trim();
+  if (q) {
+    const digits = q.replace(/\D/g, "");
+    conds.push(
+      digits.length >= 4
+        ? sql`(${customers.name} ilike ${`%${q}%`} or ${customers.mobile} like ${`%${digits}%`} or ${purchases.billNo} ilike ${`%${q}%`})`
+        : sql`(${customers.name} ilike ${`%${q}%`} or ${purchases.billNo} ilike ${`%${q}%`})`,
+    );
+  }
+  const where = and(...conds);
+  const page = Math.max(1, f.page ?? 1);
+  const [rows, [total]] = await Promise.all([
+    db
+      .select({
+        purchaseId: purchases.id,
+        billNo: purchases.billNo,
+        purchaseDate: purchases.purchaseDate,
+        amountPaise: purchases.amountPaise,
+        model: purchases.model,
+        brandName: brands.name,
+        lenderName: lenders.name,
+        customerId: customers.id,
+        customerName: customers.name,
+        mobile: customers.mobile,
+      })
+      .from(purchases)
+      .innerJoin(customers, eq(customers.id, purchases.customerId))
+      .leftJoin(lenders, eq(lenders.id, purchases.lenderId))
+      .leftJoin(brands, eq(brands.id, purchases.brandId))
+      .where(where)
+      .orderBy(desc(purchases.purchaseDate), desc(purchases.id))
+      .limit(EMIS_PER_PAGE)
+      .offset((page - 1) * EMIS_PER_PAGE),
+    db.select({ n: count() }).from(purchases).innerJoin(customers, eq(customers.id, purchases.customerId)).where(where),
+  ]);
+  return { rows, total: total?.n ?? 0, page, pageSize: EMIS_PER_PAGE };
+}
+
 export async function countEmisDueThisWeek(db: DbOrTx, today = todayIST()): Promise<number> {
   const [row] = await db
     .select({ n: count() })

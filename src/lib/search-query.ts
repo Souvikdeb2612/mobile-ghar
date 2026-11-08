@@ -1,7 +1,8 @@
 /**
  * How the search box reads what was typed (SPEC §3.2):
  * ten digits or +91 → mobile; 15 digits → IMEI; other codes with digits
- * → bill or card number; anything else → part of a name.
+ * → bill or card number (digits alone also match the end of a bill number);
+ * anything else → part of a name.
  */
 import { normaliseMobile } from "./phone";
 import { normaliseCode } from "./utils";
@@ -28,6 +29,16 @@ export function classifySearch(raw: string): SearchQuery {
   // Letters and digits with no spaces, e.g. MG/1234 or VIP-0042: a bill or card number.
   if (/\d/.test(q) && !q.includes(" ")) return { kind: "code", code: normaliseCode(q)! };
   return { kind: "name", name: q };
+}
+
+/**
+ * The number at the end of a bill number, without leading zeros, so staff can
+ * type just the number: MG/SIL/01234 → 1234. Null when it doesn't end in digits.
+ * Matches the purchases_bill_tail_idx index expression.
+ */
+export function billTail(code: string): string | null {
+  const tail = code.replace(/^.*[/-]/, "").replace(/^0+/, "");
+  return /^\d+$/.test(tail) ? tail : null;
 }
 
 export function describeSearch(q: SearchQuery): string {
