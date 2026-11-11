@@ -23,7 +23,7 @@ import { parseRupeesToPaise } from "@/lib/money";
 import { normaliseMobile } from "@/lib/phone";
 import { LANGUAGES, type Language } from "@/lib/schemas";
 import { cleanText, normaliseCode } from "@/lib/utils";
-import { emiTermsProblems, paidWithAdvance, totalPayablePaise } from "@/lib/emi";
+import { advancePaidPaise, carriedPaidPaise, emiTermsProblems, totalPayablePaise } from "@/lib/emi";
 import { todayIST } from "@/lib/dates";
 import type { Actor } from "../actor";
 import { audit, diff, snapshot } from "../audit";
@@ -314,7 +314,8 @@ type Op =
   | { type: "createPurchase"; values: PurchaseValues }
   | { type: "updatePurchase"; id: number; changes: Partial<PurchaseValues> }
   | { type: "createPlan"; terms: PlanTerms; purchaseId?: number; customerId?: number }
-  | { type: "updatePlan"; planId: number; terms: PlanTerms };
+  /** Without an amount paid in the file, the amount paid is worked out from the plan as it is when written. */
+  | { type: "updatePlan"; planId: number; terms: PlanTerms; paidFromFile: boolean };
 
 /** What to do with a row. `ref` names the bill it turned out to be about, for the report. */
 type RowPlan = { ops: Op[]; outcome: ImportRowOutcome; reasons: string[]; ref?: string };
@@ -328,7 +329,7 @@ interface Writer {
   createPurchase(customerId: number, values: PurchaseValues): Promise<number>;
   updatePurchase(id: number, changes: Partial<PurchaseValues>, before: PurchaseState): Promise<void>;
   createPlan(purchaseId: number, customerId: number, terms: PlanTerms): Promise<number>;
-  updatePlan(plan: PlanState, customerId: number | null, terms: PlanTerms): Promise<void>;
+  updatePlan(plan: PlanState, customerId: number | null, terms: PlanTerms, paidFromFile: boolean): Promise<void>;
 }
 
 function changedFields<T extends Record<string, unknown>>(current: T, next: Partial<T>, caseInsensitive: Array<keyof T> = []): Partial<T> {
@@ -371,6 +372,10 @@ function wholeNumber(r: Record<string, Cell>, key: string, label: string, errors
  */
 const EMI_DETAIL_KEYS = ["paidAmount", "emiAmount", "tenureMonths", "advanceEmis", "firstDueDate"];
 const NO_EMI_DETAILS = "No EMI details in this row yet.";
+
+/** Whether a row has EMI details. A sheet may fill "0" in its advance EMI column before the details are known. */
+const hasEmiDetails = (r: Record<string, Cell>) =>
+  EMI_DETAIL_KEYS.some((k) => present(r, k) && !(k === "advanceEmis" && /^0+(?:\.0+)?$/.test(cellText(r[k] ?? null))));
 
 type LedgerReading = { kind: "finance" | "cash" | "bank" | "unknown-finance" | "other"; lenderId: number | null };
 
@@ -608,11 +613,11 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
     ].filter(Boolean);
     if (missing.length) {
       // A sales sheet has the down payment from the day of the sale; the EMI details come later.
-      notes.push(EMI_DETAIL_KEYS.some((f) => present(r, f)) ? `EMI plan not created: ${missing.join(", ")} missing.` : noDetailsNote);
+      notes.push(hasEmiDetails(r) ? `EMI plan not created: ${missing.join(", ")} missing.` : noDetailsNote);
     } else {
       const complete = terms as PlanTerms;
-      // Without an amount paid in the file, EMIs paid in advance count as paid.
-      if (paidAmountPaise === null) complete.paidAmountPaise = paidWithAdvance(complete.paidAmountPaise, complete);
+      // Without an amount paid in the file, EMIs paid in advance count as paid, and what was paid beyond them is kept.
+      if (paidAmountPaise === null) complete.paidAmountPaise = existingPlan ? carriedPaidPaise(existingPlan, complete) : advancePaidPaise(complete);
       const problems = emiTermsProblems(complete);
       if (problems.length) errors.push(...problems);
       else if (complete.firstDueDate < purchaseValues.purchaseDate) errors.push("First EMI date is before the purchase date.");
@@ -645,7 +650,7 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   if (planTerms) {
     if (existingPlan) {
       const changed = (Object.keys(planTerms) as Array<keyof PlanTerms>).some((k) => planTerms![k] !== existingPlan[k]);
-      if (changed) ops.push({ type: "updatePlan", planId: existingPlan.id, terms: planTerms });
+      if (changed) ops.push({ type: "updatePlan", planId: existingPlan.id, terms: planTerms, paidFromFile: present(r, "paidAmount") });
     } else {
       if (planTerms.paidAmountPaise > totalPayablePaise(planTerms)) {
         return { ops: [], outcome: "failed", reasons: ["Amount paid is more than EMI amount × number of EMIs."] };
@@ -725,7 +730,7 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
   if (Object.values(r).every((c) => cellText(c) === "")) return { ops: [], outcome: "skipped", reasons: ["Blank row."] };
   // A sheet of every sale, such as the shop's own, has cash sales, and finance
   // sales whose EMI details aren't filled in yet. Neither is a mistake.
-  const hasDetails = EMI_DETAIL_KEYS.some((k) => present(r, k));
+  const hasDetails = hasEmiDetails(r);
   const hasValues = hasDetails || present(r, "downPayment");
   if (present(r, "paymentType") && parsePaymentType(r.paymentType ?? null) === "cash") {
     return { ops: [], outcome: "skipped", reasons: [hasValues ? "Cash sale, so its EMI columns were ignored." : "Cash sale, so it has no EMI plan."] };
@@ -771,8 +776,8 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
     firstDueDate: firstDue ?? plan!.firstDueDate,
     paidAmountPaise: paid ?? plan?.paidAmountPaise ?? 0,
   };
-  // Without an amount paid in the row, EMIs paid in advance count as paid.
-  if (paid === null) terms.paidAmountPaise = paidWithAdvance(terms.paidAmountPaise, terms);
+  // Without an amount paid in the row, EMIs paid in advance count as paid, and what was paid beyond them is kept.
+  if (paid === null) terms.paidAmountPaise = plan ? carriedPaidPaise(plan, terms) : advancePaidPaise(terms);
   const termProblems = emiTermsProblems(terms);
   if (termProblems.length) return fail(termProblems);
   if (terms.firstDueDate < purchase.purchaseDate) return fail(["First EMI date is before the purchase date."]);
@@ -780,7 +785,7 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
   if (plan) {
     const changed = (Object.keys(terms) as Array<keyof PlanTerms>).some((k) => terms[k] !== plan[k]);
     if (!changed) return { ops: [], outcome: "skipped", reasons: ["Already up to date."], ref };
-    return { ops: [{ type: "updatePlan", planId: plan.id, terms }], outcome: "updated", reasons: [], ref };
+    return { ops: [{ type: "updatePlan", planId: plan.id, terms, paidFromFile: paid !== null }], outcome: "updated", reasons: [], ref };
   }
   return { ops: [{ type: "createPlan", terms, purchaseId: purchase.id, customerId: purchase.customerId }], outcome: "new", reasons: [], ref };
 }
@@ -865,7 +870,7 @@ async function runOps(ops: Op[], state: State, writer: Writer, existingCustomer:
         const customerId = ctx.customerId ?? state.purchaseById.get(plan.purchaseId)?.customerId ?? null;
         // Read before writing: the database writer updates the plan in memory too.
         const before = plan.agreementNo;
-        await writer.updatePlan(plan, customerId, op.terms);
+        await writer.updatePlan(plan, customerId, op.terms, op.paidFromFile);
         applied.push(() => {
           Object.assign(plan, op.terms);
           // Keep finding the plan by its agreement number after the number changes.
@@ -931,7 +936,7 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
       await audit(tx, actor, { action: "emi_plan.created", entity: "emi_plan", entityId: row!.id, customerId, after: { ...planAuditView(row!), ...source } });
       return row!.id;
     },
-    async updatePlan(plan, customerId, terms) {
+    async updatePlan(plan, customerId, terms, paidFromFile) {
       const now = new Date();
       // Re-read the plan under a lock and change only what the file changes
       // (compared with what the import planned from), so edits made while a
@@ -940,6 +945,7 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
       if (!current) throw new UserError("That EMI plan no longer exists.");
       const intended: Partial<PlanTerms> = {};
       for (const k of Object.keys(terms) as Array<keyof PlanTerms>) {
+        if (k === "paidAmountPaise" && !paidFromFile) continue;
         if (terms[k] !== plan[k]) (intended as Record<string, unknown>)[k] = terms[k];
       }
       const nextTerms: PlanTerms = {
@@ -953,7 +959,8 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
         paidAmountPaise: current.paidAmountPaise,
         ...intended,
       };
-      if (!("paidAmountPaise" in intended)) nextTerms.paidAmountPaise = paidWithAdvance(nextTerms.paidAmountPaise, nextTerms);
+      // An amount paid the file doesn't give is worked out from the plan as it is now, so a payment recorded meanwhile is kept.
+      if (!paidFromFile) nextTerms.paidAmountPaise = carriedPaidPaise(current, nextTerms);
       const problems = emiTermsProblems(nextTerms);
       if (problems.length) throw new UserError(problems[0]!);
       const status = statusAfterChange(current, nextTerms, actor, now);

@@ -5,6 +5,7 @@ import { addDays, addMonthsClamped } from "@/lib/dates";
 import { customers, emiPlans, emiReminders, messages, settings } from "@/server/db/schema";
 import { resetEnvCache } from "@/server/env";
 import { createCustomer } from "@/server/services/customers";
+import { updatePlanTerms } from "@/server/services/emis";
 import { createPurchase } from "@/server/services/purchases";
 import { SETTING_DEFAULTS } from "@/server/settings";
 import type { Sender } from "@/server/whatsapp/client";
@@ -63,6 +64,21 @@ describe("automatic EMI reminders", () => {
     const rows = await remindersFor(planId);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ kind: "first", instalmentNo: 4, dueDate: addDays(TODAY, 3) });
+  });
+
+  it("doesn't remind twice for one due date when advance EMIs renumber the instalments", async () => {
+    const { planId } = await planDueOn(addDays(TODAY, 3));
+    await scheduleReminders(t.db, NOW);
+    expect((await remindersFor(planId)).map((r) => r.instalmentNo)).toEqual([4]);
+    // The shop then records 2 EMIs paid in advance: the same due date is now instalment 6.
+    const [plan] = await t.db.select().from(emiPlans).where(eq(emiPlans.id, planId));
+    const { lenderId, agreementNo, downPaymentPaise, emiAmountPaise, tenureMonths, firstDueDate, paidAmountPaise } = plan!;
+    const terms = { lenderId, agreementNo, downPaymentPaise, emiAmountPaise, tenureMonths, firstDueDate, paidAmountPaise, advanceEmis: 2 };
+    await updatePlanTerms(t.db, t.staff, planId, terms, { keepPaid: true });
+    const [after] = await t.db.select().from(emiPlans).where(eq(emiPlans.id, planId));
+    expect(after).toMatchObject({ advanceEmis: 2, paidAmountPaise: 5 * 1_500_00, nextDueDate: addDays(TODAY, 3) });
+    await scheduleReminders(t.db, NOW);
+    expect(await remindersFor(planId)).toHaveLength(1);
   });
 
   it("skips customers who opted out", async () => {

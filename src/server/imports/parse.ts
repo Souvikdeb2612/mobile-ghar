@@ -154,27 +154,41 @@ function readSheet(grid: Grid, kind: ImportKind): ParsedSheet {
 }
 
 /**
- * Reads a file for an import of the given kind; only customer imports read
- * Tally registers. Without a sheet name, a workbook's best-fitting sheet is
- * read (the first, when none fits better).
+ * Which sheet to read: the best fit, for a new upload, or the one stored on
+ * the import. A stored null is the first sheet with data: a CSV file, or an
+ * import uploaded before sheets could be chosen.
  */
-export async function parseImportFile(fileName: string, data: Buffer, kind: ImportKind = "customers", sheetName: string | null = null): Promise<ParsedFile> {
+export type SheetChoice = "best" | { name: string | null };
+
+/** Reads a file for an import of the given kind; only customer imports read Tally registers. */
+export async function parseImportFile(fileName: string, data: Buffer, kind: ImportKind = "customers", sheet: SheetChoice = "best"): Promise<ParsedFile> {
   const type = fileKind(fileName);
   if (!type) throw new UserError("Upload an Excel (.xlsx) or CSV (.csv) file.");
   if (data.byteLength > MAX_IMPORT_BYTES) throw new UserError("The file is larger than 10 MB. Split it into smaller files.");
   const grids = await readGrids(type, data);
-  let grid = grids[0]!;
-  if (sheetName !== null) {
-    const named = grids.find((g) => g.name === sheetName);
-    if (!named) throw new UserError(`The file has no sheet called "${sheetName}" with data in it.`);
-    grid = named;
-  } else if (grids.length > 1) {
-    let best = fit(kind, grid);
-    for (const g of grids.slice(1)) {
-      const score = fit(kind, g);
-      if (score > best) [grid, best] = [g, score];
+  const sheetNames = grids.flatMap((g) => (g.name === null ? [] : [g.name]));
+  const read = (grid: Grid): ParsedFile => ({ ...readSheet(grid, kind), sheetName: grid.name, sheetNames });
+
+  if (sheet !== "best") {
+    const grid = sheet.name === null ? grids[0] : grids.find((g) => g.name === sheet.name);
+    if (!grid) throw new UserError(`The file has no sheet called "${sheet.name}" with data in it.`);
+    return read(grid);
+  }
+  if (grids.length === 1) return read(grids[0]!);
+  // The best-fitting sheet that can be read and has data rows. One that can't
+  // (a Tally register missing a column, say) doesn't block the upload: the
+  // admin can still choose it and see why.
+  const ranked = grids.map((g, i) => ({ g, i, score: fit(kind, g) })).sort((a, b) => b.score - a.score || a.i - b.i);
+  let firstProblem: UserError | null = null;
+  for (const { g } of ranked) {
+    try {
+      const parsed = read(g);
+      if (parsed.rows.length > 0) return parsed;
+      firstProblem ??= new UserError(`Sheet "${g.name}" has a header row but no data.`);
+    } catch (err) {
+      if (!(err instanceof UserError)) throw err;
+      firstProblem ??= err;
     }
   }
-  const sheet = readSheet(grid, kind);
-  return { ...sheet, sheetName: grid.name, sheetNames: grids.flatMap((g) => (g.name === null ? [] : [g.name])) };
+  throw firstProblem!;
 }

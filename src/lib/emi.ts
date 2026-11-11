@@ -126,11 +126,18 @@ export function emiTermsProblems(t: EmiTerms): string[] {
 }
 
 /**
- * The amount paid to store when it isn't given: the current amount, but never
- * less than the advance EMIs, which were paid at the purchase.
+ * The amount paid after the terms change when no new amount is given: the
+ * advance EMIs are worked out again for the new terms, and what was paid
+ * beyond the old ones is kept, up to the plan's total. So raising the advance
+ * EMIs from 0 to 2 after one EMI was recorded gives 3 EMIs paid, and the next
+ * due date stays the same.
  */
-export function paidWithAdvance(currentPaise: number, t: Pick<EmiTerms, "emiAmountPaise" | "advanceEmis">): number {
-  return Math.max(currentPaise, advancePaidPaise(t));
+export function carriedPaidPaise(
+  before: Pick<EmiTerms, "emiAmountPaise" | "advanceEmis" | "paidAmountPaise">,
+  after: Pick<EmiTerms, "emiAmountPaise" | "advanceEmis" | "tenureMonths">,
+): number {
+  const beyondAdvance = Math.max(0, before.paidAmountPaise - advancePaidPaise(before));
+  return Math.min(totalPayablePaise(after), advancePaidPaise(after) + beyondAdvance);
 }
 
 /** Values to store on the plan whenever the paid amount or terms change. */

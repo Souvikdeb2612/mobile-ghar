@@ -1,7 +1,7 @@
 /** EMI plans (SPEC §3.3): paid amount, next due date, balance, closing, lists. */
 import { and, asc, count, desc, eq, gte, isNull, lte, lt, sql, type SQL } from "drizzle-orm";
 import { addDays, todayIST, type PlainDate } from "@/lib/dates";
-import { advancePaidPaise, derivePlanState, emiTermsProblems, nextInstalmentNo, paidWithAdvance, type EmiTerms } from "@/lib/emi";
+import { advancePaidPaise, carriedPaidPaise, derivePlanState, emiTermsProblems, nextInstalmentNo, type EmiTerms } from "@/lib/emi";
 import { assertCan, type Actor } from "../actor";
 import { audit, diff, snapshot } from "../audit";
 import type { Db, DbOrTx } from "../db";
@@ -117,8 +117,8 @@ export async function updatePlanTerms(
   const now = opts.now ?? new Date();
   const [plan] = await tx.select().from(emiPlans).where(eq(emiPlans.id, planId)).for("update");
   if (!plan) throw new NotFoundError();
-  // Keeping the paid amount still counts any advance EMIs as paid.
-  if (opts.keepPaid) terms = { ...terms, paidAmountPaise: paidWithAdvance(plan.paidAmountPaise, terms) };
+  // Keeping the paid amount: the advance EMIs are worked out for the new terms, and what was paid beyond them is kept.
+  if (opts.keepPaid) terms = { ...terms, paidAmountPaise: carriedPaidPaise(plan, terms) };
   const problems = emiTermsProblems(terms);
   if (problems.length) throw new UserError(problems[0]!);
   const next = { ...terms, ...statusAfterChange(plan, terms, actor, now) };

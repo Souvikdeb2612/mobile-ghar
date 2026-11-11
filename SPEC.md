@@ -95,7 +95,7 @@ Each finance purchase has one EMI plan:
 
 Rules:
 
-- EMIs paid in advance at the counter are instalments 1 to *A*. They count as paid, so the amount paid is never less than EMI amount × *A*, and no reminders go out for them. When a form or import doesn't give the amount paid, it is set to that.
+- EMIs paid in advance at the counter are instalments 1 to *A*. They count as paid, so the amount paid is never less than EMI amount × *A*, and no reminders go out for them. When a plan is added, or its terms change, without an amount paid being given, the advance EMIs are worked out for the new terms and anything paid beyond them is kept, so recorded payments and the next due date don't move.
 - Instalment *n* after those is due on the first EMI date plus *n − A − 1* months, on the same day of the month. If that day doesn't exist in a month, use the month's last day. Without advance EMIs, instalment *n* is due on the first EMI date plus *n − 1* months.
 - Instalments paid = amount paid ÷ EMI amount, rounded down. The next due date is the due date of the next instalment. Store it on the plan (`next_due_date`) and update it whenever the paid amount changes.
 - Balance = EMI amount × number of EMIs − amount paid.
@@ -112,7 +112,7 @@ Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing 
 - Sent automatically a set number of days before each due date: default 3 days, at 10:00 IST. Both are admin settings.
 - An optional second reminder on the due date, off by default.
 - A **Send reminder** button on the customer and EMI pages for manual reminders.
-- At most one automatic reminder of each kind per instalment. Manual sends are always logged.
+- At most one automatic reminder of each kind per instalment, and per due date. Manual sends are always logged.
 - Never sent to customers who have opted out, or for closed or archived plans.
 - Template variables: customer name, phone model, EMI amount, due date and lender. The customer's language is used, falling back to English.
 - Reminders are not blocked by the monthly cap, but they count toward the spend shown on the dashboard.
@@ -197,7 +197,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 ### 3.8 Data import
 
 - Takes Excel (`.xlsx`) or CSV files exported from TallyPrime or the shop's own sheets. Column layouts are agreed in Week 1.
-- **Workbooks with several sheets**: a new upload reads the sheet that fits the import best: a Tally register for the customers import, or else the sheet with the most recognised columns. The admin can read another sheet before the dry run, which clears the column choices.
+- **Workbooks with several sheets**: a new upload reads the sheet that fits the import best: a Tally register for the customers import, or else the sheet with the most recognised columns. A sheet that can't be read, or has no data rows, is passed over. The admin can read another sheet before the dry run, which clears the column choices.
 - **Steps**: upload the file, map its columns (mappings are saved for next time), run a dry run, confirm, then import.
 - **Dry run**: shows new, updated, skipped and failed rows, with row numbers and reasons.
 - **Matching**: customers by normalised mobile number; purchases by bill number and IMEI. An IMEI is never duplicated.
@@ -211,7 +211,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
   - the brand from the item name (names and other names), the RAM/storage variant from the item name, and the item name as the model.
 
   Cancelled bills, and sales to a business with a GSTIN and no mobile number, are skipped with the reason. The report shows each row's spreadsheet row and bill number. A register needs its Gross Total and Value columns and its item lines.
-- **EMI details and paid amounts** (second import type): adds EMI plans to finance purchases already in the app, or updates their terms and the amount paid. Each row is matched to a purchase by agreement number, IMEI or bill number; the customer's mobile is used only when the row has none of those and the customer has one finance purchase. For lender reports or a sheet typed by staff. Rows for cash sales (when the file has a cash-or-finance column), and rows without EMI details yet, are skipped with the reason. A down payment or agreement number alone isn't EMI details, but it updates a plan that exists.
+- **EMI details and paid amounts** (second import type): adds EMI plans to finance purchases already in the app, or updates their terms and the amount paid. Each row is matched to a purchase by agreement number, IMEI or bill number; the customer's mobile is used only when the row has none of those and the customer has one finance purchase. For lender reports or a sheet typed by staff. Rows for cash sales (when the file has a sale type column), and rows without EMI details yet, are skipped with the reason. A down payment or agreement number alone isn't EMI details, but it updates a plan that exists.
 - **The shop's sales sheet** (the client's template, "ENTRY": one sale per row below a title block). Its column names are recognised by both import types, including EMIs paid in advance. It is meant for the EMI details import, after the month's Tally register has brought in the sales. A brand of "Others" leaves the brand empty, or takes it from the model name. A finance company of "Other Finance" fails the row, because reminders name the company. The VIP customer ID isn't matched automatically. The consent, cost, profit, delivery and follow-up columns aren't imported.
 
 ### 3.9 Backups and handover

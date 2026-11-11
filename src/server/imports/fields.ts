@@ -52,7 +52,7 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: "model", label: "Model", group: "Purchase", aliases: ["model", "phone model", "item", "item name", "product", "stock item", "model name"] },
     { key: "variant", label: "Variant (RAM/storage)", group: "Purchase", aliases: ["variant", "storage / variant", "ram/rom", "ram rom", "storage", "memory", "config"] },
     { key: "colour", label: "Colour", group: "Purchase", aliases: ["colour", "color"] },
-    { key: "imei1", label: "IMEI 1", group: "Purchase", aliases: ["imei", "imei 1", "imei1", "imei no", "imei number", "imei no 1", "imei / serial", "serial no", "serial number"] },
+    { key: "imei1", label: "IMEI 1", group: "Purchase", aliases: ["imei", "imei 1", "imei1", "imei no", "imei number", "imei no 1", "imei / serial"] },
     { key: "imei2", label: "IMEI 2", group: "Purchase", aliases: ["imei 2", "imei2", "imei no 2"] },
     { key: "amount", label: "Amount (₹, after discount)", group: "Purchase", aliases: ["amount", "bill amount", "net amount", "total", "total amount", "value", "price", "sale amount", "selling price", "sale price"] },
     { key: "paymentType", label: "Cash or finance", group: "Purchase", aliases: ["payment type", "payment", "mode", "payment mode", "cash finance", "sale type", "sales type"] },
@@ -86,7 +86,8 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
       key: "paymentType",
       label: "Cash or finance (cash sales are skipped)",
       group: "Other",
-      aliases: ["payment type", "payment mode", "cash finance", "sale type", "sales type"],
+      // Only names that mean the sale's type: a lender's report may have "Payment Mode" for how an EMI was paid.
+      aliases: ["sale type", "sales type", "cash finance", "cash or finance"],
     },
   ],
 };

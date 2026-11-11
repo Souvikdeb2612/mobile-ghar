@@ -41,7 +41,7 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
   if (editable) {
     const bytes = await importFileBytes(db, job.id);
     if (bytes) {
-      const sheet = await parseImportFile(job.fileName, bytes, job.kind, job.sheetName);
+      const sheet = await parseImportFile(job.fileName, bytes, job.kind, { name: job.sheetName });
       sheetNames = sheet.sheetNames;
       samples = Object.fromEntries(sheet.headers.map((h, i) => [h, sheet.rows.slice(0, 3).map((r) => cellText(r[i] ?? null)).filter(Boolean)]));
       if (sheet.format === "tally-sales-register") register = sheet.summary ?? null;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   balancePaise,
+  carriedPaidPaise,
   dueDateOf,
   emiSchedule,
   emiTermsProblems,
@@ -8,7 +9,6 @@ import {
   instalmentsPaid,
   nextDueDate,
   nextInstalmentNo,
-  paidWithAdvance,
 } from "@/lib/emi";
 import { AUTO_CLOSE_REASON, statusAfterChange } from "@/server/services/emis";
 import { SYSTEM_ACTOR } from "@/server/actor";
@@ -99,9 +99,37 @@ describe("EMIs paid in advance (SPEC §3.3)", () => {
     expect(emiTermsProblems({ ...adv, paidAmountPaise: 2_375_00 })[0]).toMatch(/must include the EMIs paid in advance/);
   });
 
-  it("raises a paid amount that leaves them out, and keeps a larger one", () => {
-    expect(paidWithAdvance(0, adv)).toBe(2_375_00 * 2);
-    expect(paidWithAdvance(2_375_00 * 5, adv)).toBe(2_375_00 * 5);
+  describe("when the terms change without a new amount paid", () => {
+    const emi = 2_375_00;
+
+    it("adds advance EMIs to what was already paid, so the next due date stays", () => {
+      const before = { ...adv, advanceEmis: 0, paidAmountPaise: emi };
+      expect(nextDueDate(before)).toBe("2027-01-02");
+      const paid = carriedPaidPaise(before, adv);
+      expect(paid).toBe(emi * 3);
+      expect(nextDueDate({ ...adv, paidAmountPaise: paid })).toBe("2027-01-02");
+    });
+
+    it("takes away advance EMIs that were entered by mistake", () => {
+      expect(carriedPaidPaise(adv, { ...adv, advanceEmis: 1 })).toBe(emi);
+      expect(carriedPaidPaise(adv, { ...adv, advanceEmis: 0 })).toBe(0);
+      expect(nextDueDate({ ...adv, advanceEmis: 0, paidAmountPaise: 0 })).toBe("2026-12-02");
+    });
+
+    it("works the advance EMIs out again at a new EMI amount", () => {
+      const after = { ...adv, emiAmountPaise: 1_500_00 };
+      expect(carriedPaidPaise({ ...adv, paidAmountPaise: emi * 3 }, after)).toBe(1_500_00 * 2 + emi);
+      expect(nextDueDate({ ...after, paidAmountPaise: carriedPaidPaise(adv, after) })).toBe("2026-12-02");
+    });
+
+    it("never goes past the plan's total", () => {
+      expect(carriedPaidPaise({ ...adv, advanceEmis: 0, paidAmountPaise: emi * 10 }, adv)).toBe(emi * 10);
+    });
+
+    it("leaves the amount alone when nothing about the advance EMIs changes", () => {
+      expect(carriedPaidPaise({ ...adv, paidAmountPaise: emi * 4 + 100_00 }, adv)).toBe(emi * 4 + 100_00);
+      expect(carriedPaidPaise({ ...plan, paidAmountPaise: 2_499_00 * 2 }, plan)).toBe(2_499_00 * 2);
+    });
   });
 });
 

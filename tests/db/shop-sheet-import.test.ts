@@ -4,6 +4,7 @@
  * catch-all choices ("Others", "Other Finance") and EMIs paid in advance
  * (SPEC §3.3). Synthetic data only.
  */
+import ExcelJS from "exceljs";
 import { asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { brands, emiPlans, importJobs, purchases } from "@/server/db/schema";
@@ -51,7 +52,8 @@ function sales(filledLater = false): SalesRow[] {
     sale(5, { "Purchase Date": "2026-10-28", Brand: "Samsung", "Phone Model": "Galaxy A07", ...finance("Other Finance"), "Selling Price (₹)": 9999, "Down Payment (₹)": 1000, "IMEI / Serial": Number(imei[4]), ...emi(1500, 6) }),
     sale(6, { "Purchase Date": "2026-10-28", Brand: "OTHERS", "Phone Model": "Feature Phone F1", "Sale Type": "Cash", "Selling Price (₹)": 1499 }),
     sale(7, { "Purchase Date": "2026-10-29", Brand: "Others", "Phone Model": "Vivo Y19", "Sale Type": "Cash", "Selling Price (₹)": 11999, "IMEI / Serial": Number(imei[5]) }),
-    sale(8, { "Purchase Date": "2026-10-29", Brand: "Samsung", "Phone Model": "Galaxy A35", ...finance("Bajaj Finance"), "Selling Price (₹)": 30999, "Down Payment (₹)": 5000, "IMEI / Serial": Number(imei[6]) }),
+    // A sheet may fill 0 in the advance EMI column before the EMI details are known.
+    sale(8, { "Purchase Date": "2026-10-29", Brand: "Samsung", "Phone Model": "Galaxy A35", ...finance("Bajaj Finance"), "Selling Price (₹)": 30999, "Down Payment (₹)": 5000, "IMEI / Serial": Number(imei[6]), "Advance EMI Count (Manual)": 0 }),
   ];
 }
 const register: TallyBill[] = [
@@ -75,8 +77,24 @@ describe("a workbook with several sheets", () => {
     expect(forEmis.meta[0]!.row).toBe(7);
     const forCustomers = await parseImportFile("shop.xlsx", book, "customers");
     expect(forCustomers).toMatchObject({ sheetName: "TAX INVOICE Register", format: "tally-sales-register" });
-    expect((await parseImportFile("shop.xlsx", book, "customers", "REWARDS")).headers[0]).toBe("VIP Card ID");
-    await expect(parseImportFile("shop.xlsx", book, "customers", "Sheet9")).rejects.toThrow(/no sheet called "Sheet9"/);
+    expect((await parseImportFile("shop.xlsx", book, "customers", { name: "REWARDS" })).headers[0]).toBe("VIP Card ID");
+    await expect(parseImportFile("shop.xlsx", book, "customers", { name: "Sheet9" })).rejects.toThrow(/no sheet called "Sheet9"/);
+    // An import uploaded before sheets could be chosen has no sheet stored, and keeps reading the first.
+    expect((await parseImportFile("shop.xlsx", book, "emi_payments", { name: null })).sheetName).toBe("TAX INVOICE Register");
+  });
+
+  it("passes over a sheet that can't be read, or has no data, instead of refusing the upload", async () => {
+    const wb = new ExcelJS.Workbook();
+    // A register without its Gross Total and Value columns can't be read.
+    const broken = wb.addWorksheet("TAX INVOICE Register");
+    [["TEST SHOP"], ["TAX INVOICE Register"], ["Date", "Particulars", "Voucher No."], [new Date(Date.UTC(2026, 9, 26)), "Cash", "T/1"]].forEach((r) => broken.addRow(r));
+    wb.addWorksheet("Template").addRow(["Bill Number", "Customer Name", "Mobile Number", "IMEI / Serial", "Selling Price (₹)", "Sale Type"]);
+    const sales = wb.addWorksheet("Sales");
+    sales.addRow(["Bill Number", "Customer Name", "Mobile Number", "Selling Price (₹)"]);
+    sales.addRow(["S/99", "Test Sheet Nine", 9000080099, 9999]);
+    const book = Buffer.from(await wb.xlsx.writeBuffer());
+    expect((await parseImportFile("book.xlsx", book, "customers")).sheetName).toBe("Sales");
+    await expect(parseImportFile("book.xlsx", book, "customers", { name: "TAX INVOICE Register" })).rejects.toThrow(/no Gross Total or Value column/);
   });
 });
 
@@ -145,6 +163,17 @@ describe("importing the shop's sales sheet (SPEC §3.8)", () => {
     // An advance EMI added to an existing plan counts as paid; the due dates stay the same.
     expect(await planFor("S/2")).toMatchObject({ tenureMonths: 6, advanceEmis: 1, paidAmountPaise: 3_283_00, nextDueDate: "2026-12-02" });
     expect(await planFor("S/4")).toMatchObject({ tenureMonths: 6, advanceEmis: 1, paidAmountPaise: 1_500_00, nextDueDate: "2026-12-02", lenderId: t.lenderId });
+  });
+
+  it("keeps an EMI recorded as paid when advance EMIs are added later", async () => {
+    const plan = (await planFor("S/2"))!;
+    await updatePaidAmount(t.db, t.staff, plan.id, 3_283_00 * 2); // December's EMI, after the advance one
+    expect(await planFor("S/2")).toMatchObject({ advanceEmis: 1, nextDueDate: "2027-01-02" });
+    const rows = sales(true).map((r) => (r["Bill Number"] === "S/2" ? { ...r, "Advance EMI Count (Manual)": 2 } : r));
+    const id = await createImportJob(t.db, t.admin, { kind: "emi_payments", fileName: "shop-advance.xlsx", data: await shopWorkbook(rows, register) });
+    await runDryRun(t.db, t.admin, id, autoMap("emi_payments", (await getImportJob(t.db, id))!.headers, {}));
+    expect((await importNow(id)).counts).toMatchObject({ updated: 1, failed: 1 });
+    expect(await planFor("S/2")).toMatchObject({ advanceEmis: 2, paidAmountPaise: 3_283_00 * 3, nextDueDate: "2027-01-02" });
   });
 
   it("refuses a paid amount that leaves out the EMIs paid in advance", async () => {

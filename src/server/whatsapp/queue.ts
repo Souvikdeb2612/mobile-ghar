@@ -106,6 +106,15 @@ export async function queueReminder(
     if (recent) return { queued: false, reason: "duplicate", detail: "A reminder for this EMI was sent in the last 10 minutes." };
   }
 
+  if (kind !== "manual") {
+    // Once per due date too: changing the EMIs paid in advance renumbers instalments, not their dates.
+    const [sameDate] = await tx
+      .select({ id: emiReminders.id })
+      .from(emiReminders)
+      .where(and(eq(emiReminders.emiPlanId, planId), eq(emiReminders.kind, kind), eq(emiReminders.dueDate, dueDate)));
+    if (sameDate) return { queued: false, reason: "duplicate", detail: "This reminder has already been sent." };
+  }
+
   const inserted = await tx
     .insert(emiReminders)
     .values({ emiPlanId: planId, instalmentNo, dueDate, kind, createdBy: actor.id })

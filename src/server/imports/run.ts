@@ -118,9 +118,14 @@ export async function runDryRun(db: Db, actor: Actor, id: number, mapping: Recor
   const problems = mappingProblems(job.kind, clean, job.headers);
   if (problems.length) throw new UserError(problems[0]!);
 
-  const sheet = await parseImportFile(job.fileName, job.fileData, job.kind, job.sheetName);
+  const sheet = await parseImportFile(job.fileName, job.fileData, job.kind, { name: job.sheetName });
   const result = await dryRunImport(db, job.kind, sheet, clean);
   await db.transaction(async (tx) => {
+    // The admin may have chosen another sheet, or confirmed or cancelled the import, while this ran.
+    const [current] = await tx.select({ status: importJobs.status, sheetName: importJobs.sheetName }).from(importJobs).where(eq(importJobs.id, id)).for("update");
+    if ((current?.status !== "uploaded" && current?.status !== "checked") || current.sheetName !== job.sheetName) {
+      throw new UserError("This import changed while the dry run was running. Reload the page.");
+    }
     await tx
       .update(importJobs)
       .set({ mapping: clean, status: "checked", counts: result.counts, report: compactReport(result), checkedAt: new Date() })
@@ -136,7 +141,7 @@ export async function changeImportSheet(db: Db, actor: Actor, id: number, sheetN
   if (job.status !== "uploaded" && job.status !== "checked") throw new UserError("This import has already run.");
   if (!job.fileData) throw new UserError("The file for this import has been deleted. Upload it again.");
   if (sheetName === job.sheetName) return;
-  const sheet = await parseImportFile(job.fileName, job.fileData, job.kind, sheetName);
+  const sheet = await parseImportFile(job.fileName, job.fileData, job.kind, { name: sheetName });
   if (sheet.rows.length === 0) throw new UserError(`Sheet "${sheetName}" has a header row but no data.`);
   await db.transaction(async (tx) => {
     const [current] = await tx.select({ status: importJobs.status }).from(importJobs).where(eq(importJobs.id, id)).for("update");
@@ -186,7 +191,7 @@ export async function executeImportJob(db: Db, id: number): Promise<void> {
   try {
     if (!actor) throw new UserError("The admin who started this import can no longer run imports.");
     if (!job.fileData || !job.mapping) throw new UserError("The file or column mapping is missing.");
-    const sheet = await parseImportFile(job.fileName, job.fileData, job.kind, job.sheetName);
+    const sheet = await parseImportFile(job.fileName, job.fileData, job.kind, { name: job.sheetName });
     const result = await executeImport(db, actor, id, job.kind, sheet, job.mapping, async (_done, counts) => {
       await db.update(importJobs).set({ counts }).where(eq(importJobs.id, id));
     });
