@@ -17,13 +17,13 @@
  */
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { formatImei, imeiProblem, normaliseImei } from "@/lib/imei";
-import { cellText, hasFinanceMarker, ledgerKind, parseFlexibleDate, parseItemType, parseLanguage, parsePaymentType, type Cell } from "@/lib/import-values";
+import { cellText, hasFinanceMarker, isCatchAllName, ledgerKind, parseFlexibleDate, parseItemType, parseLanguage, parsePaymentType, type Cell } from "@/lib/import-values";
 import { brandKey, brandMatcher, findBrandInText, lenderKey, nameIndex, type BrandMatcher } from "@/lib/list-match";
 import { parseRupeesToPaise } from "@/lib/money";
 import { normaliseMobile } from "@/lib/phone";
 import { LANGUAGES, type Language } from "@/lib/schemas";
 import { cleanText, normaliseCode } from "@/lib/utils";
-import { emiTermsProblems, totalPayablePaise } from "@/lib/emi";
+import { emiTermsProblems, paidWithAdvance, totalPayablePaise } from "@/lib/emi";
 import { todayIST } from "@/lib/dates";
 import type { Actor } from "../actor";
 import { audit, diff, snapshot } from "../audit";
@@ -91,6 +91,7 @@ type PlanState = {
   downPaymentPaise: number | null;
   emiAmountPaise: number;
   tenureMonths: number;
+  advanceEmis: number;
   firstDueDate: string;
   paidAmountPaise: number;
   status: "active" | "closed";
@@ -269,6 +270,7 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
       downPaymentPaise: p.downPaymentPaise,
       emiAmountPaise: p.emiAmountPaise,
       tenureMonths: p.tenureMonths,
+      advanceEmis: p.advanceEmis,
       firstDueDate: p.firstDueDate,
       paidAmountPaise: p.paidAmountPaise,
       status: p.status,
@@ -352,6 +354,23 @@ function money(r: Record<string, Cell>, key: string, label: string, errors: stri
   if (p === null) errors.push(`${label} "${cellText(r[key] ?? null)}" isn't an amount in rupees.`);
   return p;
 }
+
+/** A whole number such as a count of EMIs, or null when the cell is empty. */
+function wholeNumber(r: Record<string, Cell>, key: string, label: string, errors: string[]): number | null {
+  if (!present(r, key)) return null;
+  const text = cellText(r[key] ?? null);
+  if (/^\d{1,3}(?:\.0+)?$/.test(text)) return Number.parseInt(text, 10);
+  errors.push(`${label} "${text}" isn't a whole number.`);
+  return null;
+}
+
+/**
+ * The values that make an EMI plan, or update its paid amount. A down payment
+ * or agreement number alone, as a sales sheet has from the day of the sale,
+ * can only add to a plan that exists.
+ */
+const EMI_DETAIL_KEYS = ["paidAmount", "emiAmount", "tenureMonths", "advanceEmis", "firstDueDate"];
+const NO_EMI_DETAILS = "No EMI details in this row yet.";
 
 type LedgerReading = { kind: "finance" | "cash" | "bank" | "unknown-finance" | "other"; lenderId: number | null };
 
@@ -446,9 +465,14 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
 
     let brandId: number | null = null;
     if (present(r, "brand")) {
-      brandId = state.brandByName.get(brandKey(cellText(r.brand ?? null))) ?? null;
-      if (brandId === null) {
-        errors.push(`Brand "${cellText(r.brand ?? null)}" isn't in the brand list. Add it, or add it as another name of a brand, in Settings → Lenders and brands.`);
+      const brand = cellText(r.brand ?? null);
+      brandId = state.brandByName.get(brandKey(brand)) ?? null;
+      if (brandId === null && isCatchAllName(brand)) {
+        // A sheet's "Others" choice names no brand: look for one in the model name instead.
+        brandId = present(r, "model") ? findBrandInText(cellText(r.model ?? null), state.brands) : null;
+        if (brandId === null) notes.push(`Brand "${brand}" doesn't name a brand, so the brand was left empty.`);
+      } else if (brandId === null) {
+        errors.push(`Brand "${brand}" isn't in the brand list. Add it, or add it as another name of a brand, in Settings → Lenders and brands.`);
       }
     } else if (present(r, "model")) {
       // No brand column (a Tally register, say): look for one in the model name.
@@ -480,7 +504,11 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
       const lender = cellText(r.lender ?? null);
       lenderId = state.lenderByName.get(lenderKey(lender)) ?? null;
       if (lenderId === null) {
-        errors.push(`Finance company "${lender}" isn't in the lender list. Add it, or add it as another name of a lender, in Settings → Lenders and brands.`);
+        errors.push(
+          isCatchAllName(lender)
+            ? `Finance company "${lender}" doesn't say which company it is, and reminders name the company. Put the company's name in the file, then run the dry run again.`
+            : `Finance company "${lender}" isn't in the lender list. Add it, or add it as another name of a lender, in Settings → Lenders and brands.`,
+        );
       }
     } else if (present(r, "ledger")) {
       const ledger = cellText(r.ledger ?? null);
@@ -547,8 +575,9 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   }
 
   // --- EMI plan ---
-  const emiFields = ["agreementNo", "downPayment", "emiAmount", "tenureMonths", "firstDueDate", "paidAmount"];
+  const emiFields = ["agreementNo", "downPayment", ...EMI_DETAIL_KEYS];
   const hasEmi = emiFields.some((f) => present(r, f));
+  const noDetailsNote = "No EMI details yet, so no reminders can be sent. Add them under EMIs → Needs details, or import them.";
   let planTerms: PlanTerms | null = null;
   const existingPlan = matchedPurchase ? state.planByPurchase.get(matchedPurchase.id) : undefined;
   if (hasEmi && purchaseValues?.paymentType === "finance" && purchaseValues.lenderId) {
@@ -558,6 +587,7 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
     const tenureText = cellText(r.tenureMonths ?? null);
     const tenureMonths = /^\d{1,3}$/.test(tenureText) ? Number(tenureText) : null;
     if (present(r, "tenureMonths") && tenureMonths === null) errors.push(`Number of EMIs "${tenureText}" isn't a whole number.`);
+    const advanceEmis = wholeNumber(r, "advanceEmis", "EMIs paid in advance", errors);
     const firstDueDate = parseFlexibleDate(r.firstDueDate ?? null);
     if (present(r, "firstDueDate") && !firstDueDate) errors.push(`First EMI date "${cellText(r.firstDueDate ?? null)}" isn't a date.`);
 
@@ -567,6 +597,7 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
       downPaymentPaise: downPaymentPaise ?? existingPlan?.downPaymentPaise ?? null,
       emiAmountPaise: emiAmountPaise ?? existingPlan?.emiAmountPaise ?? null,
       tenureMonths: tenureMonths ?? existingPlan?.tenureMonths ?? null,
+      advanceEmis: advanceEmis ?? existingPlan?.advanceEmis ?? 0,
       firstDueDate: firstDueDate ?? existingPlan?.firstDueDate ?? null,
       paidAmountPaise: paidAmountPaise ?? existingPlan?.paidAmountPaise ?? 0,
     };
@@ -576,9 +607,12 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
       terms.firstDueDate === null ? "first EMI date" : null,
     ].filter(Boolean);
     if (missing.length) {
-      notes.push(`EMI plan not created: ${missing.join(", ")} missing.`);
+      // A sales sheet has the down payment from the day of the sale; the EMI details come later.
+      notes.push(EMI_DETAIL_KEYS.some((f) => present(r, f)) ? `EMI plan not created: ${missing.join(", ")} missing.` : noDetailsNote);
     } else {
       const complete = terms as PlanTerms;
+      // Without an amount paid in the file, EMIs paid in advance count as paid.
+      if (paidAmountPaise === null) complete.paidAmountPaise = paidWithAdvance(complete.paidAmountPaise, complete);
       const problems = emiTermsProblems(complete);
       if (problems.length) errors.push(...problems);
       else if (complete.firstDueDate < purchaseValues.purchaseDate) errors.push("First EMI date is before the purchase date.");
@@ -587,7 +621,7 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   } else if (hasEmi && purchaseValues && purchaseValues.paymentType === "cash") {
     notes.push("EMI columns ignored for a cash purchase.");
   } else if (purchaseValues?.paymentType === "finance" && !existingPlan) {
-    notes.push("No EMI details yet, so no reminders can be sent. Add them under EMIs → Needs details, or import them.");
+    notes.push(noDetailsNote);
   }
 
   if (errors.length) return { ops: [], outcome: "failed", reasons: [...new Set(errors)] };
@@ -689,6 +723,15 @@ function findEmiPurchase(r: Record<string, Cell>, state: State): { purchase?: Pu
 /** A row of the EMI import: add an EMI plan to a finance purchase, or update its terms and paid amount. */
 function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
   if (Object.values(r).every((c) => cellText(c) === "")) return { ops: [], outcome: "skipped", reasons: ["Blank row."] };
+  // A sheet of every sale, such as the shop's own, has cash sales, and finance
+  // sales whose EMI details aren't filled in yet. Neither is a mistake.
+  const hasDetails = EMI_DETAIL_KEYS.some((k) => present(r, k));
+  const hasValues = hasDetails || present(r, "downPayment");
+  if (present(r, "paymentType") && parsePaymentType(r.paymentType ?? null) === "cash") {
+    return { ops: [], outcome: "skipped", reasons: [hasValues ? "Cash sale, so its EMI columns were ignored." : "Cash sale, so it has no EMI plan."] };
+  }
+  // An agreement number on its own is something to set, once the purchase is found by IMEI, bill or mobile.
+  if (!hasValues && !present(r, "agreementNo")) return { ops: [], outcome: "skipped", reasons: [NO_EMI_DETAILS] };
   const errors: string[] = [];
   const paid = money(r, "paidAmount", "Amount paid", errors);
   const emi = money(r, "emiAmount", "EMI amount", errors);
@@ -698,10 +741,7 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
   if (tenureText && tenure === null) errors.push(`Number of EMIs "${tenureText}" isn't a whole number.`);
   const firstDue = parseFlexibleDate(r.firstDueDate ?? null);
   if (present(r, "firstDueDate") && !firstDue) errors.push(`First EMI date "${cellText(r.firstDueDate ?? null)}" isn't a date.`);
-  // An agreement number on its own is something to set, once the purchase is found by IMEI, bill or mobile.
-  if (errors.length === 0 && paid === null && emi === null && down === null && tenure === null && !firstDue && !cleanText(r.agreementNo)) {
-    errors.push("Nothing to update: the amount paid and the EMI details are empty.");
-  }
+  const advance = wholeNumber(r, "advanceEmis", "EMIs paid in advance", errors);
   const { purchase, problems } = findEmiPurchase(r, state);
   errors.push(...problems);
   if (errors.length || !purchase) return failed(errors);
@@ -717,6 +757,7 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
     return fail([`The plan for bill ${purchase.billNo} has agreement number ${plan.agreementNo}, not ${agreement}. Check the row, or correct the plan on the customer page.`]);
   }
   if (!plan) {
+    if (!hasDetails) return { ops: [], outcome: "skipped", reasons: [NO_EMI_DETAILS], ref };
     const missing = [emi === null && "EMI amount", tenure === null && "number of EMIs", !firstDue && "first EMI date"].filter(Boolean);
     if (missing.length) return fail([`Bill ${purchase.billNo} has no EMI plan yet. To add one, give the ${missing.join(", ")}.`]);
   }
@@ -726,9 +767,12 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
     downPaymentPaise: down ?? plan?.downPaymentPaise ?? null,
     emiAmountPaise: emi ?? plan!.emiAmountPaise,
     tenureMonths: tenure ?? plan!.tenureMonths,
+    advanceEmis: advance ?? plan?.advanceEmis ?? 0,
     firstDueDate: firstDue ?? plan!.firstDueDate,
     paidAmountPaise: paid ?? plan?.paidAmountPaise ?? 0,
   };
+  // Without an amount paid in the row, EMIs paid in advance count as paid.
+  if (paid === null) terms.paidAmountPaise = paidWithAdvance(terms.paidAmountPaise, terms);
   const termProblems = emiTermsProblems(terms);
   if (termProblems.length) return fail(termProblems);
   if (terms.firstDueDate < purchase.purchaseDate) return fail(["First EMI date is before the purchase date."]);
@@ -904,10 +948,12 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
         downPaymentPaise: current.downPaymentPaise,
         emiAmountPaise: current.emiAmountPaise,
         tenureMonths: current.tenureMonths,
+        advanceEmis: current.advanceEmis,
         firstDueDate: current.firstDueDate,
         paidAmountPaise: current.paidAmountPaise,
         ...intended,
       };
+      if (!("paidAmountPaise" in intended)) nextTerms.paidAmountPaise = paidWithAdvance(nextTerms.paidAmountPaise, nextTerms);
       const problems = emiTermsProblems(nextTerms);
       if (problems.length) throw new UserError(problems[0]!);
       const status = statusAfterChange(current, nextTerms, actor, now);

@@ -9,15 +9,31 @@ export const IMPORT_KINDS: Record<ImportKind, { label: string; description: stri
   customers: {
     label: "Customers and purchases (or a Tally sales register)",
     description:
-      "One row per purchase (or per customer), or a TallyPrime sales register as exported. Customers are matched by mobile number, purchases by IMEI or bill number. EMI columns create or update the EMI plan.",
+      "One row per purchase (or per customer), such as the shop's sales sheet, or a TallyPrime sales register as exported. Customers are matched by mobile number, purchases by IMEI or bill number. EMI columns create or update the EMI plan.",
   },
   // The key predates EMI details; it's stored on past imports, so it stays.
   emi_payments: {
     label: "EMI details and paid amounts",
     description:
-      "Adds EMI details to finance purchases already in the app, or updates them and the amount paid so far. Each row is matched to a purchase by agreement number, IMEI, bill number or the customer's mobile number.",
+      "Adds EMI details to finance purchases already in the app, or updates them and the amount paid so far. Each row is matched to a purchase by agreement number, IMEI, bill number or the customer's mobile number. Cash sales, and rows without EMI details yet, are skipped.",
   },
 };
+
+// Names for the EMI columns, including the shop's own sheet ("Monthly EMI (₹)",
+// "EMI Tenure (Months)", "First EMI Due Date", "Advance EMI Count (Manual)").
+const EMI_AMOUNT = ["emi", "emi amount", "emi amt", "monthly emi", "instalment", "installment"];
+const TENURE = ["tenure", "no of emi", "no of emis", "number of emis", "emis", "tenure months", "months", "emi tenure", "emi tenure months"];
+const FIRST_DUE = ["first emi date", "first due date", "first emi due date", "emi start date", "first emi", "emi start"];
+const ADVANCE_EMIS = [
+  "advance emi",
+  "advance emis",
+  "advance emi count",
+  "advance emi count manual",
+  "no of advance emi",
+  "no of advance emis",
+  "number of advance emis",
+  "emis paid in advance",
+];
 
 export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
   customers: [
@@ -33,13 +49,13 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: "purchaseDate", label: "Purchase date", group: "Purchase", aliases: ["date", "bill date", "invoice date", "purchase date", "sale date"] },
     { key: "itemType", label: "Item type (phone or other)", group: "Purchase", aliases: ["item type", "type", "category"] },
     { key: "brand", label: "Brand", group: "Purchase", aliases: ["brand", "make", "company", "manufacturer"] },
-    { key: "model", label: "Model", group: "Purchase", aliases: ["model", "item", "item name", "product", "stock item", "model name"] },
-    { key: "variant", label: "Variant (RAM/storage)", group: "Purchase", aliases: ["variant", "ram/rom", "ram rom", "storage", "memory", "config"] },
+    { key: "model", label: "Model", group: "Purchase", aliases: ["model", "phone model", "item", "item name", "product", "stock item", "model name"] },
+    { key: "variant", label: "Variant (RAM/storage)", group: "Purchase", aliases: ["variant", "storage / variant", "ram/rom", "ram rom", "storage", "memory", "config"] },
     { key: "colour", label: "Colour", group: "Purchase", aliases: ["colour", "color"] },
-    { key: "imei1", label: "IMEI 1", group: "Purchase", aliases: ["imei", "imei 1", "imei1", "imei no", "imei number", "imei no 1"] },
+    { key: "imei1", label: "IMEI 1", group: "Purchase", aliases: ["imei", "imei 1", "imei1", "imei no", "imei number", "imei no 1", "imei / serial", "serial no", "serial number"] },
     { key: "imei2", label: "IMEI 2", group: "Purchase", aliases: ["imei 2", "imei2", "imei no 2"] },
-    { key: "amount", label: "Amount (₹, after discount)", group: "Purchase", aliases: ["amount", "bill amount", "net amount", "total", "total amount", "value", "price", "sale amount"] },
-    { key: "paymentType", label: "Cash or finance", group: "Purchase", aliases: ["payment type", "payment", "mode", "payment mode", "cash finance"] },
+    { key: "amount", label: "Amount (₹, after discount)", group: "Purchase", aliases: ["amount", "bill amount", "net amount", "total", "total amount", "value", "price", "sale amount", "selling price", "sale price"] },
+    { key: "paymentType", label: "Cash or finance", group: "Purchase", aliases: ["payment type", "payment", "mode", "payment mode", "cash finance", "sale type", "sales type"] },
     { key: "lender", label: "Finance company", group: "Purchase", aliases: ["lender", "finance", "financer", "financier", "finance company", "finance by"] },
     {
       key: "ledger",
@@ -49,26 +65,34 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     },
     { key: "agreementNo", label: "Agreement or loan number", group: "EMI", aliases: ["agreement no", "agreement", "agreement number", "loan no", "loan number", "loan account", "loan id"] },
     { key: "downPayment", label: "Down payment (₹)", group: "EMI", aliases: ["down payment", "downpayment", "dp", "advance"] },
-    { key: "emiAmount", label: "EMI amount (₹)", group: "EMI", aliases: ["emi", "emi amount", "emi amt", "instalment", "installment"] },
-    { key: "tenureMonths", label: "Number of EMIs", group: "EMI", aliases: ["tenure", "no of emi", "no of emis", "number of emis", "emis", "tenure months", "months"] },
-    { key: "firstDueDate", label: "First EMI date", group: "EMI", aliases: ["first emi date", "first due date", "emi start date", "first emi", "emi start"] },
+    { key: "emiAmount", label: "EMI amount (₹)", group: "EMI", aliases: EMI_AMOUNT },
+    { key: "tenureMonths", label: "Number of EMIs", group: "EMI", aliases: TENURE },
+    { key: "advanceEmis", label: "EMIs paid in advance", group: "EMI", aliases: ADVANCE_EMIS },
+    { key: "firstDueDate", label: "First EMI date", group: "EMI", aliases: FIRST_DUE },
     { key: "paidAmount", label: "Amount paid so far (₹)", group: "EMI", aliases: ["paid", "amount paid", "paid amount", "emi paid", "total paid"] },
   ],
   emi_payments: [
     { key: "agreementNo", label: "Agreement or loan number", group: "Find the purchase by", aliases: ["agreement no", "agreement", "agreement number", "loan no", "loan number", "loan account", "loan account no", "loan id", "lan", "lan no"] },
-    { key: "imei1", label: "IMEI", group: "Find the purchase by", aliases: ["imei", "imei 1", "imei1", "imei no", "serial no", "serial number"] },
+    { key: "imei1", label: "IMEI", group: "Find the purchase by", aliases: ["imei", "imei 1", "imei1", "imei no", "imei number", "imei / serial", "serial no", "serial number"] },
     { key: "billNo", label: "Bill number", group: "Find the purchase by", aliases: ["bill no", "bill", "bill number", "invoice", "invoice no", "invoice number"] },
     { key: "mobile", label: "Customer's mobile", group: "Find the purchase by", aliases: ["mobile", "mobile no", "mobile number", "customer mobile", "phone", "phone no", "contact no"] },
-    { key: "emiAmount", label: "EMI amount (₹)", group: "EMI details", aliases: ["emi", "emi amount", "emi amt", "instalment", "installment", "instalment amount"] },
-    { key: "tenureMonths", label: "Number of EMIs", group: "EMI details", aliases: ["tenure", "no of emi", "no of emis", "number of emis", "emis", "tenure months", "months"] },
-    { key: "firstDueDate", label: "First EMI date", group: "EMI details", aliases: ["first emi date", "first due date", "emi start date", "first emi", "emi start"] },
+    { key: "emiAmount", label: "EMI amount (₹)", group: "EMI details", aliases: [...EMI_AMOUNT, "instalment amount"] },
+    { key: "tenureMonths", label: "Number of EMIs", group: "EMI details", aliases: TENURE },
+    { key: "advanceEmis", label: "EMIs paid in advance", group: "EMI details", aliases: ADVANCE_EMIS },
+    { key: "firstDueDate", label: "First EMI date", group: "EMI details", aliases: FIRST_DUE },
     { key: "downPayment", label: "Down payment (₹)", group: "EMI details", aliases: ["down payment", "downpayment", "dp", "advance"] },
     { key: "paidAmount", label: "Amount paid so far (₹)", group: "Paid amount", aliases: ["paid", "amount paid", "paid amount", "emi paid", "total paid"] },
+    {
+      key: "paymentType",
+      label: "Cash or finance (cash sales are skipped)",
+      group: "Other",
+      aliases: ["payment type", "payment mode", "cash finance", "sale type", "sales type"],
+    },
   ],
 };
 
 /** The EMI import must set at least one of these. */
-export const EMI_VALUE_FIELDS = ["paidAmount", "emiAmount", "tenureMonths", "firstDueDate", "downPayment"] as const;
+export const EMI_VALUE_FIELDS = ["paidAmount", "emiAmount", "tenureMonths", "advanceEmis", "firstDueDate", "downPayment"] as const;
 
 /** Field → header, from the saved mapping where the header still exists, else by known names. */
 export function autoMap(kind: ImportKind, headers: string[], saved: Record<string, string>): Record<string, string> {

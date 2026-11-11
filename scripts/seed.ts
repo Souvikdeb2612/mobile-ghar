@@ -263,17 +263,20 @@ async function main() {
 
   type NewPlan = typeof emiPlans.$inferInsert;
   const planValues: NewPlan[] = [];
-  for (const p of purchaseRows.filter((r) => r.paymentType === "finance")) {
+  for (const [i, p] of purchaseRows.filter((r) => r.paymentType === "finance").entries()) {
     const tenure = pick([6, 8, 9, 10, 12, 12, 15, 18]);
     const down = Math.round((p.amountPaise * pick([0, 0.1, 0.2])) / 10000) * 10000;
     const emi = Math.ceil((p.amountPaise - down) / tenure / 10000) * 10000;
+    // About one finance sale in eight had one or two EMIs paid in advance at
+    // the counter. Chosen by position, so the random data stays the same.
+    const advance = i % 8 === 3 ? 1 + (Math.floor(i / 8) % 2) : 0;
     const firstDueDate = addMonthsClamped(p.purchaseDate, 1);
-    // How many instalments have fallen due, and how many the customer has paid.
+    // How many instalments after the advance ones have fallen due, and how many the customer has paid.
     let due = 0;
-    while (due < tenure && addMonthsClamped(firstDueDate, due) <= today) due++;
+    while (due < tenure - advance && addMonthsClamped(firstDueDate, due) <= today) due++;
     const behind = chance(0.12) ? between(1, 2) : 0;
-    const paidCount = Math.max(0, Math.min(tenure, due - behind));
-    const terms = { emiAmountPaise: emi, tenureMonths: tenure, firstDueDate, paidAmountPaise: paidCount * emi };
+    const paidCount = advance + Math.max(0, Math.min(tenure - advance, due - behind));
+    const terms = { emiAmountPaise: emi, tenureMonths: tenure, advanceEmis: advance, firstDueDate, paidAmountPaise: paidCount * emi };
     const { nextDueDate, fullyPaid } = derivePlanState(terms);
     planValues.push({
       purchaseId: p.id,

@@ -1,17 +1,28 @@
 /**
  * Reads an uploaded .xlsx or .csv into a header row and data rows. A
  * TallyPrime sales register is recognised and turned into one row per item
- * (./tally.ts); anything else is read as a plain table.
+ * (./tally.ts); anything else is read as a plain table. A workbook can have
+ * several sheets (the client's has the Tally register, the shop's sales sheet
+ * and its VIP card register): a new upload reads the one that best fits the
+ * import, and the admin can choose another.
  */
 import ExcelJS from "exceljs";
 import Papa from "papaparse";
 import type { Cell } from "@/lib/import-values";
 import { UserError } from "../errors";
-import type { ImportKind } from "./fields";
+import { autoMap, type ImportKind } from "./fields";
 import type { ParsedSheet } from "./sheet";
 import { flattenTallySalesRegister, isTallySalesRegister, missingTallyColumns } from "./tally";
 
 export type { ParsedSheet, RowMeta, SheetFormat } from "./sheet";
+
+/** A file as read: the sheet's rows, which sheet it is, and the sheets the file has. */
+export type ParsedFile = ParsedSheet & {
+  /** The sheet read; null for a CSV file. */
+  sheetName: string | null;
+  /** The workbook's sheets with data, in order; empty for a CSV file. */
+  sheetNames: string[];
+};
 
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 50_000;
@@ -58,17 +69,21 @@ function headerIndex(rows: Cell[][]): number {
   return first;
 }
 
-function readTable(rows: Cell[][]): ParsedSheet {
-  const h = headerIndex(rows);
-  if (h === -1) throw new UserError("The file is empty.");
-  // Column names must be unique for mapping: a second "IMEI" becomes "IMEI (2)".
+/** Column names must be unique for mapping: a second "IMEI" becomes "IMEI (2)". */
+function headerNames(row: Cell[]): string[] {
   const seen = new Map<string, number>();
-  const headers = rows[h]!.map((c, i) => {
+  return row.map((c, i) => {
     const name = c === null || String(c).trim() === "" ? `Column ${i + 1}` : String(c).trim();
     const n = (seen.get(name) ?? 0) + 1;
     seen.set(name, n);
     return n === 1 ? name : `${name} (${n})`;
   });
+}
+
+function readTable(rows: Cell[][]): ParsedSheet {
+  const h = headerIndex(rows);
+  if (h === -1) throw new UserError("The file is empty.");
+  const headers = headerNames(rows[h]!);
   const data = rows.slice(h + 1).map((r) => headers.map((_, i) => r[i] ?? null));
   // Keep blank rows in place so row numbers match the spreadsheet; drop trailing ones.
   let end = data.length;
@@ -78,12 +93,15 @@ function readTable(rows: Cell[][]): ParsedSheet {
   return { headers, rows: result, meta: result.map((_, i) => ({ row: h + 2 + i })), format: "table" };
 }
 
-async function readGrid(kind: "xlsx" | "csv", data: Buffer): Promise<Cell[][]> {
+type Grid = { name: string | null; rows: Cell[][] };
+
+/** The sheets with data, in order: visible ones, or hidden ones if no visible sheet has any. A CSV file is one sheet with no name. */
+async function readGrids(kind: "xlsx" | "csv", data: Buffer): Promise<Grid[]> {
   if (kind === "csv") {
-    const text = data.toString("utf8").replace(/^﻿/, "");
+    const text = data.toString("utf8").replace(/^\uFEFF/, "");
     const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
     if (parsed.errors.length && parsed.data.length === 0) throw new UserError("The CSV file couldn't be read.");
-    return parsed.data.map((r) => r.map((c) => (c === "" ? null : c)));
+    return [{ name: null, rows: parsed.data.map((r) => r.map((c) => (c === "" ? null : c))) }];
   }
   const workbook = new ExcelJS.Workbook();
   try {
@@ -91,31 +109,40 @@ async function readGrid(kind: "xlsx" | "csv", data: Buffer): Promise<Cell[][]> {
   } catch {
     throw new UserError("The Excel file couldn't be read. Save it as .xlsx and try again.");
   }
-  const sheet = workbook.worksheets.find((w) => w.rowCount > 0);
-  if (!sheet) throw new UserError("The Excel file has no data.");
-  const rows: Cell[][] = [];
-  sheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
-    const values = row.values as ExcelJS.CellValue[]; // 1-based
-    rows[rowNumber - 1] = values.slice(1).map(excelCell);
-  });
-  for (let i = 0; i < rows.length; i++) rows[i] ??= [];
-  return rows;
+  const grids: Array<Grid & { visible: boolean }> = [];
+  for (const sheet of workbook.worksheets) {
+    if (sheet.rowCount === 0) continue;
+    const rows: Cell[][] = [];
+    sheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
+      const values = row.values as ExcelJS.CellValue[]; // 1-based
+      rows[rowNumber - 1] = values.slice(1).map(excelCell);
+    });
+    for (let i = 0; i < rows.length; i++) rows[i] ??= [];
+    if (rows.every((r) => filled(r).length === 0)) continue;
+    grids.push({ name: sheet.name, rows, visible: sheet.state === "visible" });
+  }
+  const visible = grids.filter((g) => g.visible);
+  const result = (visible.length ? visible : grids).map(({ name, rows }) => ({ name, rows }));
+  if (result.length === 0) throw new UserError("The Excel file has no data.");
+  return result;
 }
 
-/** Reads a file for an import of the given kind; only customer imports read Tally registers. */
-export async function parseImportFile(fileName: string, data: Buffer, kind: ImportKind = "customers"): Promise<ParsedSheet> {
-  const type = fileKind(fileName);
-  if (!type) throw new UserError("Upload an Excel (.xlsx) or CSV (.csv) file.");
-  if (data.byteLength > MAX_IMPORT_BYTES) throw new UserError("The file is larger than 10 MB. Split it into smaller files.");
-  const grid = await readGrid(type, data);
-  if (grid.every((r) => filled(r).length === 0)) throw new UserError("The file is empty.");
+/** How well a sheet fits the import: a Tally register for customers, else the number of columns recognised. */
+function fit(kind: ImportKind, grid: Grid): number {
+  if (kind === "customers" && isTallySalesRegister(grid.rows)) return Number.MAX_SAFE_INTEGER;
+  const h = headerIndex(grid.rows);
+  return h === -1 ? -1 : Object.keys(autoMap(kind, headerNames(grid.rows[h]!), {})).length;
+}
 
-  if (kind === "customers" && isTallySalesRegister(grid)) {
-    const missing = missingTallyColumns(grid);
+function readSheet(grid: Grid, kind: ImportKind): ParsedSheet {
+  const rows = grid.rows;
+  if (rows.every((r) => filled(r).length === 0)) throw new UserError("The file is empty.");
+  if (kind === "customers" && isTallySalesRegister(rows)) {
+    const missing = missingTallyColumns(rows);
     if (missing.length) {
       throw new UserError(`This Tally register has no ${missing.join(" or ")} column. In Tally, show ${missing.length > 1 ? "them" : "it"} and export the register again.`);
     }
-    const register = flattenTallySalesRegister(grid);
+    const register = flattenTallySalesRegister(rows);
     const billsToImport = register.meta.some((m) => !m.skip);
     if (billsToImport && register.summary?.itemLines === 0) {
       throw new UserError("This Tally register has no item lines, so phones and IMEIs can't be read. In Tally, show item details and batch (IMEI) numbers, then export the register again.");
@@ -123,5 +150,31 @@ export async function parseImportFile(fileName: string, data: Buffer, kind: Impo
     if (register.rows.length > MAX_IMPORT_ROWS) tooManyRows(register.rows.length);
     return register;
   }
-  return readTable(grid);
+  return readTable(rows);
+}
+
+/**
+ * Reads a file for an import of the given kind; only customer imports read
+ * Tally registers. Without a sheet name, a workbook's best-fitting sheet is
+ * read (the first, when none fits better).
+ */
+export async function parseImportFile(fileName: string, data: Buffer, kind: ImportKind = "customers", sheetName: string | null = null): Promise<ParsedFile> {
+  const type = fileKind(fileName);
+  if (!type) throw new UserError("Upload an Excel (.xlsx) or CSV (.csv) file.");
+  if (data.byteLength > MAX_IMPORT_BYTES) throw new UserError("The file is larger than 10 MB. Split it into smaller files.");
+  const grids = await readGrids(type, data);
+  let grid = grids[0]!;
+  if (sheetName !== null) {
+    const named = grids.find((g) => g.name === sheetName);
+    if (!named) throw new UserError(`The file has no sheet called "${sheetName}" with data in it.`);
+    grid = named;
+  } else if (grids.length > 1) {
+    let best = fit(kind, grid);
+    for (const g of grids.slice(1)) {
+      const score = fit(kind, g);
+      if (score > best) [grid, best] = [g, score];
+    }
+  }
+  const sheet = readSheet(grid, kind);
+  return { ...sheet, sheetName: grid.name, sheetNames: grids.flatMap((g) => (g.name === null ? [] : [g.name])) };
 }

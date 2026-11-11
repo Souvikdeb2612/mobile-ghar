@@ -56,6 +56,14 @@ export function cellText(value: Cell): string {
   return String(value).trim();
 }
 
+/**
+ * A sheet's catch-all choice, such as "Others" for a brand or "Other Finance"
+ * for a finance company, which doesn't name one.
+ */
+export function isCatchAllName(value: string): boolean {
+  return /^others?(?: (?:brands?|finance(?: compan(?:y|ies))?|financ(?:ers?|iers?)|compan(?:y|ies)|lenders?|nbfcs?))?$/i.test(value.trim().replace(/\s+/g, " "));
+}
+
 /** "Finance", "EMI", "Bajaj" → finance; "Cash", "UPI", "Card" → cash. */
 export function parsePaymentType(value: Cell): "cash" | "finance" | null {
   const s = cellText(value).toLowerCase();
@@ -111,11 +119,11 @@ export function parseItemType(value: Cell): "phone" | "other" | null {
   return "other";
 }
 
-/** Header names compared loosely: case, punctuation and extra spaces ignored. */
+/** Header names compared loosely: case, punctuation, the rupee sign and extra spaces ignored. */
 export function normaliseHeader(h: string): string {
   return h
     .toLowerCase()
-    .replace(/[._:#()\-/\\]+/g, " ")
+    .replace(/[._:#()\-/\\₹]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }

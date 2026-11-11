@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { ActionForm, SelectField, SubmitButton, TextField } from "@/components/form";
 import { NativeSelect } from "@/components/ui/input";
-import { dryRunAction, uploadImportAction } from "./actions";
+import { chooseSheetAction, dryRunAction, uploadImportAction } from "./actions";
 
 export function UploadForm({ kinds }: { kinds: Array<{ value: string; label: string }> }) {
   return (
@@ -12,6 +12,25 @@ export function UploadForm({ kinds }: { kinds: Array<{ value: string; label: str
       <SelectField name="kind" label="The file contains" options={kinds} defaultValue={kinds[0]?.value} />
       <TextField name="file" label="Excel (.xlsx) or CSV file, up to 10 MB" type="file" accept=".xlsx,.csv" className="h-auto py-2" required />
       <SubmitButton pendingText="Uploading…">Upload and map columns</SubmitButton>
+    </ActionForm>
+  );
+}
+
+/** Shown when the workbook has more than one sheet with data. */
+export function SheetForm({ id, sheets, current }: { id: number; sheets: string[]; current: string | null }) {
+  return (
+    <ActionForm action={chooseSheetAction} className="flex flex-wrap items-end gap-2 space-y-0">
+      <input type="hidden" name="id" value={id} />
+      <SelectField
+        name="sheet"
+        label="Sheet to import"
+        options={sheets.map((s) => ({ value: s, label: s }))}
+        defaultValue={current}
+        wrapperClassName="min-w-48 flex-1"
+      />
+      <SubmitButton variant="secondary" pendingText="Reading…">
+        Read this sheet
+      </SubmitButton>
     </ActionForm>
   );
 }

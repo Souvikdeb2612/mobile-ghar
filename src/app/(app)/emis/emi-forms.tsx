@@ -5,7 +5,19 @@ import { paiseToInput } from "@/lib/money";
 import { closePlanAction, updatePaidAction } from "./actions";
 
 /** "Update paid amount": type the new total, or record one more EMI. */
-export function UpdatePaidForm({ planId, paidPaise, emiPaise, compact }: { planId: number; paidPaise: number; emiPaise: number; compact?: boolean }) {
+export function UpdatePaidForm({
+  planId,
+  paidPaise,
+  emiPaise,
+  advanceEmis = 0,
+  compact,
+}: {
+  planId: number;
+  paidPaise: number;
+  emiPaise: number;
+  advanceEmis?: number;
+  compact?: boolean;
+}) {
   return (
     <div className="space-y-2">
       <ActionForm action={updatePaidAction} successToast="Paid amount saved." className={compact ? "space-y-2" : undefined}>
@@ -16,6 +28,7 @@ export function UpdatePaidForm({ planId, paidPaise, emiPaise, compact }: { planI
             label="Total paid so far (₹)"
             inputMode="decimal"
             defaultValue={paiseToInput(paidPaise)}
+            hint={advanceEmis ? `Includes the ${advanceEmis === 1 ? "EMI" : `${advanceEmis} EMIs`} paid in advance.` : undefined}
             wrapperClassName="min-w-40 flex-1"
           />
           <SubmitButton variant="secondary">Save</SubmitButton>

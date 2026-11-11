@@ -190,7 +190,8 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="font-medium">
                         EMI {formatPaise(plan.emiAmountPaise)} × {plan.tenureMonths}
-                        <span className="font-normal text-muted-foreground"> · {p.plan!.lenderName}{plan.agreementNo ? ` · ${plan.agreementNo}` : ""}</span>
+                        <span className="font-normal text-muted-foreground">
+                          {plan.advanceEmis ? ` (${plan.advanceEmis} in advance)` : ""} · {p.plan!.lenderName}{plan.agreementNo ? ` · ${plan.agreementNo}` : ""}</span>
                       </p>
                       <DueBadge nextDueDate={plan.nextDueDate} today={today} status={plan.status} />
                     </div>
@@ -237,7 +238,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                       <details className="rounded-md border bg-card p-3">
                         <summary className="cursor-pointer text-sm font-medium">Update paid amount</summary>
                         <div className="mt-3">
-                          <UpdatePaidForm planId={plan.id} paidPaise={plan.paidAmountPaise} emiPaise={plan.emiAmountPaise} />
+                          <UpdatePaidForm planId={plan.id} paidPaise={plan.paidAmountPaise} emiPaise={plan.emiAmountPaise} advanceEmis={plan.advanceEmis} />
                         </div>
                       </details>
                     )}

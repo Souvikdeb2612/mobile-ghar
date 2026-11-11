@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   balancePaise,
+  dueDateOf,
   emiSchedule,
   emiTermsProblems,
   instalmentDueDate,
   instalmentsPaid,
   nextDueDate,
   nextInstalmentNo,
+  paidWithAdvance,
 } from "@/lib/emi";
 import { AUTO_CLOSE_REASON, statusAfterChange } from "@/server/services/emis";
 import { SYSTEM_ACTOR } from "@/server/actor";
 
-const plan = { emiAmountPaise: 2_499_00, tenureMonths: 6, firstDueDate: "2026-01-31", paidAmountPaise: 0 };
+const plan = { emiAmountPaise: 2_499_00, tenureMonths: 6, advanceEmis: 0, firstDueDate: "2026-01-31", paidAmountPaise: 0 };
 
 describe("EMI schedule (SPEC §3.3)", () => {
   it("keeps the same day of the month, or the last day when it doesn't exist", () => {
@@ -52,6 +54,54 @@ describe("EMI schedule (SPEC §3.3)", () => {
     expect(emiTermsProblems({ ...plan, emiAmountPaise: 0 })[0]).toMatch(/EMI amount/);
     expect(emiTermsProblems({ ...plan, tenureMonths: 0 })[0]).toMatch(/Number of EMIs/);
     expect(emiTermsProblems({ ...plan, paidAmountPaise: 2_499_00 * 7 })[0]).toMatch(/can't be more/);
+  });
+});
+
+describe("EMIs paid in advance (SPEC §3.3)", () => {
+  // 10 EMIs in all, 2 of them paid at the counter; the first one due after the sale is on 2 December.
+  const adv = { emiAmountPaise: 2_375_00, tenureMonths: 10, advanceEmis: 2, firstDueDate: "2026-12-02", paidAmountPaise: 2_375_00 * 2 };
+
+  it("counts them as paid and starts the due dates at the first EMI date", () => {
+    expect(instalmentsPaid(adv)).toBe(2);
+    expect(nextInstalmentNo(adv)).toBe(3);
+    expect(nextDueDate(adv)).toBe("2026-12-02");
+    expect(dueDateOf(adv, 1)).toBeNull();
+    expect(dueDateOf(adv, 2)).toBeNull();
+    expect(dueDateOf(adv, 3)).toBe("2026-12-02");
+    expect(dueDateOf(adv, 10)).toBe("2027-07-02");
+    expect(balancePaise(adv)).toBe(2_375_00 * 8);
+  });
+
+  it("lists them first in the schedule, without a due date", () => {
+    const rows = emiSchedule(adv, "2026-11-11");
+    expect(rows).toHaveLength(10);
+    expect(rows.slice(0, 3).map((r) => [r.state, r.dueDate])).toEqual([
+      ["advance", null],
+      ["advance", null],
+      ["upcoming", "2026-12-02"],
+    ]);
+    expect(rows.at(-1)!.dueDate).toBe("2027-07-02");
+  });
+
+  it("moves on as later EMIs are paid, and ends after the last", () => {
+    expect(nextDueDate({ ...adv, paidAmountPaise: 2_375_00 * 3 })).toBe("2027-01-02");
+    expect(nextDueDate({ ...adv, paidAmountPaise: 2_375_00 * 10 })).toBeNull();
+  });
+
+  it("changes nothing for plans without them", () => {
+    for (let n = 1; n <= 6; n++) expect(dueDateOf(plan, n)).toBe(instalmentDueDate(plan.firstDueDate, n));
+  });
+
+  it("rejects advance EMIs that don't fit the plan", () => {
+    expect(emiTermsProblems(adv)).toEqual([]);
+    expect(emiTermsProblems({ ...adv, advanceEmis: 10 })[0]).toMatch(/fewer than the number of EMIs/);
+    expect(emiTermsProblems({ ...adv, advanceEmis: -1 })[0]).toMatch(/0 or more/);
+    expect(emiTermsProblems({ ...adv, paidAmountPaise: 2_375_00 })[0]).toMatch(/must include the EMIs paid in advance/);
+  });
+
+  it("raises a paid amount that leaves them out, and keeps a larger one", () => {
+    expect(paidWithAdvance(0, adv)).toBe(2_375_00 * 2);
+    expect(paidWithAdvance(2_375_00 * 5, adv)).toBe(2_375_00 * 5);
   });
 });
 

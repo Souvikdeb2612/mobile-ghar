@@ -49,6 +49,7 @@ export type PlanDefaults = {
   downPaymentPaise: number | null;
   emiAmountPaise: number;
   tenureMonths: number;
+  advanceEmis: number;
   firstDueDate: string;
   paidAmountPaise: number;
 } | null;
@@ -205,15 +206,23 @@ export function PurchaseFields({
             <SelectField name="lenderId" label="Finance company" placeholder="Choose" options={lenders.map((l) => ({ value: l.id, label: l.name }))} defaultValue={purchase?.lenderId} required />
             <TextField name="agreementNo" label="Agreement or loan number (optional)" defaultValue={plan?.agreementNo} />
             <TextField name="emiAmount" label="EMI amount (₹)" inputMode="decimal" defaultValue={paiseToInput(plan?.emiAmountPaise)} required />
-            <TextField name="tenureMonths" label="Number of EMIs" inputMode="numeric" defaultValue={plan?.tenureMonths} placeholder="6" required />
-            <TextField name="firstDueDate" label="First EMI date" type="date" defaultValue={plan?.firstDueDate} required />
+            <TextField name="tenureMonths" label="Number of EMIs" inputMode="numeric" defaultValue={plan?.tenureMonths} placeholder="6" hint="All of them, including any paid in advance." required />
+            <TextField
+              name="advanceEmis"
+              label="EMIs paid in advance (optional)"
+              inputMode="numeric"
+              defaultValue={plan?.advanceEmis ? plan.advanceEmis : ""}
+              placeholder="0"
+              hint="Paid at the counter. No reminders are sent for them."
+            />
+            <TextField name="firstDueDate" label="First EMI date" type="date" defaultValue={plan?.firstDueDate} hint="The first EMI due after the sale, after any paid in advance." required />
             <TextField name="downPayment" label="Down payment (₹, optional)" inputMode="decimal" defaultValue={paiseToInput(plan?.downPaymentPaise)} />
             {plan ? (
               <p className="self-end text-sm text-muted-foreground">
                 Amount paid so far: <strong className="text-foreground">₹{paiseToInput(plan.paidAmountPaise)}</strong>. Change it with “Update paid amount” on the customer page.
               </p>
             ) : (
-              <TextField name="paidAmount" label="Amount paid so far (₹)" inputMode="decimal" defaultValue="0" hint="Usually 0 for a new sale." />
+              <TextField name="paidAmount" label="Amount paid so far (₹, optional)" inputMode="decimal" hint="Leave empty for a new sale. EMIs paid in advance count as paid." />
             )}
           </div>
         </div>

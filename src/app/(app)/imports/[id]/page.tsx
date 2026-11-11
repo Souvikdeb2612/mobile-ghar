@@ -15,7 +15,7 @@ import { getImportJob } from "@/server/imports/run";
 import { getImportMapping } from "@/server/settings";
 import { requirePermission } from "@/server/session";
 import { cancelImportAction, confirmImportAction } from "../actions";
-import { AutoRefresh, MappingForm } from "../forms";
+import { AutoRefresh, MappingForm, SheetForm } from "../forms";
 import { IMPORT_STATUS } from "../status";
 import { importFileBytes } from "./file";
 
@@ -36,11 +36,13 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
 
   let samples: Record<string, string[]> = {};
   let register: ParsedSheet["summary"] | null = null;
+  let sheetNames: string[] = [];
   let mapping = job.mapping ?? {};
   if (editable) {
     const bytes = await importFileBytes(db, job.id);
     if (bytes) {
-      const sheet = await parseImportFile(job.fileName, bytes, job.kind);
+      const sheet = await parseImportFile(job.fileName, bytes, job.kind, job.sheetName);
+      sheetNames = sheet.sheetNames;
       samples = Object.fromEntries(sheet.headers.map((h, i) => [h, sheet.rows.slice(0, 3).map((r) => cellText(r[i] ?? null)).filter(Boolean)]));
       if (sheet.format === "tally-sales-register") register = sheet.summary ?? null;
     }
@@ -57,7 +59,8 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
         back={{ href: "/imports", label: "Imports" }}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            {IMPORT_KINDS[job.kind].label} · {job.rowCount.toLocaleString("en-IN")} rows · uploaded by {job.createdByName} {formatDateTime(job.createdAt)}
+            {IMPORT_KINDS[job.kind].label}
+            {job.sheetName ? ` · sheet “${job.sheetName}”` : ""} · {plural(job.rowCount, "row")} · uploaded by {job.createdByName} {formatDateTime(job.createdAt)}
             <Badge tone={tone}>{label}</Badge>
           </span>
         }
@@ -87,8 +90,17 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
               <CardDescription>{IMPORT_KINDS[job.kind].description} Your choices are saved for next time.</CardDescription>
             </div>
           </CardHeader>
-          <CardContent>
-            <MappingForm id={job.id} fields={IMPORT_FIELDS[job.kind]} headers={job.headers} mapping={mapping} samples={samples} />
+          <CardContent className="space-y-5">
+            {sheetNames.length > 1 && (
+              <div className="space-y-1.5 rounded-lg border p-3">
+                <SheetForm id={job.id} sheets={sheetNames} current={job.sheetName} />
+                <p className="text-xs text-muted-foreground">
+                  This file has {sheetNames.length} sheets with data. Reading another sheet clears the column choices and any dry run.
+                </p>
+              </div>
+            )}
+            {/* A new sheet has new columns: start the choices afresh. */}
+            <MappingForm key={job.sheetName ?? ""} id={job.id} fields={IMPORT_FIELDS[job.kind]} headers={job.headers} mapping={mapping} samples={samples} />
           </CardContent>
         </Card>
       )}

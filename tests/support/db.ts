@@ -137,6 +137,7 @@ export function purchaseInput(overrides: Record<string, unknown> = {}) {
     downPayment: null,
     emiAmount: null,
     tenureMonths: null,
+    advanceEmis: null,
     firstDueDate: null,
     paidAmount: null,
     ...overrides,
