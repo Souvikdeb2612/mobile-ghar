@@ -251,3 +251,11 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 
 **2026-11-12: A reminder skipped while consent was withdrawn goes out again once the customer agrees again (SPEC §3.4).** If a customer withdraws consent to reminders, or opts out, after a reminder is queued, the reminder is skipped ("No reminder consent" or "Opted out" in the message log). If they agree again, or the admin lifts the opt-out, before that due date, the next reminder run queues a fresh one. The skipped message stays in the message log; only the bookkeeping row that stops a due date being reminded twice is released, as when switching out of test mode.
 *Why:* Without this, the skipped reminder blocked that due date for good, so a customer who said yes again got no reminder until the next instalment.
+
+**2026-11-12: From go-live the app is the shop's main record, and the shop stops keeping its sales sheet (SPEC §3.8, §9 Q6, Q17).** The client's answer, through Souvik: staff will record everything in the app and won't keep a separate sheet.
+- The shop's sales sheet is imported once, to bring in existing records, after the Tally registers for the same period. After that, staff enter sales, EMI details and consent in the app, and update paid amounts there (*Update paid amount* or *Record one EMI paid*). There's no monthly sheet upload.
+- "EMI Paid Through Date" isn't read. A plan brought in from the sheet counts only its EMIs paid in advance as paid, so an older one shows under EMIs → Overdue, with no automatic reminders, until staff record what has been paid. If many existing customers are affected, the go-live import could read that column once instead; that would first need the client to confirm what the date means.
+- The import rules that stop an old sheet undoing consent stay, because a sheet can still be uploaded again.
+- Souvik mentioned copying the data to a spreadsheet as a backup, if needed. That would be an export, which is out of scope (§4) and would be quoted separately. Backups don't depend on it: the server's daily backups and the nightly off-site database dump cover them (§3.9).
+
+*Why:* With one place to record sales and payments, the app and a sheet can't disagree, and staff don't type everything twice. Reading the paid-through date would only have mattered for a sheet uploaded every month.
