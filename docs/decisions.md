@@ -222,3 +222,10 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 *Why:* The client will keep EMI details in this sheet from now on, so it should upload without retyping or reshaping. An independent review of the first version found the paid-amount, reminder, sheet and column problems fixed above. Checked against the dummy template in a throwaway database:
 - As EMI details, the sales sheet was picked by itself and its 26 cash rows were skipped. Its finance rows matched no purchase, only because the dummy sheet's bills aren't in the dummy register.
 - As customers, the only failures were the 4 "Other Finance" rows, one row with 4 of 4 EMIs paid in advance, a US-style date and an IMEI typo.
+
+**2026-11-12: Client answers on the first EMI date and VIP cards (SPEC §9 Q23, Q5).**
+- First EMI date: "The first EMI due date is the date of the first EMI they pay." This answered whether it is the first EMI after any paid in advance, so it is read as yes. The app already works this way, so nothing changes. If the client meant the date the advance EMIs were paid, only how the form and imports read the date would change.
+- VIP cards: the client sets price bands, and a phone bought in a band gets that band's VIP card (for example, ₹10,000 to ₹20,000). These are the reward slabs, which admin can already edit in Settings, so nothing changes. Each qualifying bill gets its own pre-printed card, recorded on its voucher.
+- Not changed yet: the customer's separate VIP card number (SPEC §3.2). It can hold only one card, while a customer earns a card with each qualifying bill. Removing it needs Souvik's decision.
+
+*Why:* The client's answers, passed on by Souvik on 12 November.
