@@ -6,7 +6,7 @@
  * reminders. With more reminders than the daily limit allows, some go out a
  * few days early (see lib/reminder-plan.ts).
  */
-import { and, asc, eq, gt, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { addDays, istDateOf, istMinutesOfDay, parseTimeOfDay, type PlainDate } from "@/lib/dates";
 import { planRemindersForToday } from "@/lib/reminder-plan";
 import { SYSTEM_ACTOR } from "../actor";
@@ -64,6 +64,47 @@ export async function releaseTestReminders(db: Db, mode: "dry_run" | "allowlist"
   return released.length;
 }
 
+/** Skip reasons that end once the customer agrees again or an admin lifts the opt-out. */
+const WITHDRAWN_REASONS = ["no_reminder_consent", "opted_out"];
+
+/**
+ * A reminder skipped because consent was withdrawn (or the customer opted
+ * out) after it was queued keeps its row, which would stop that due date from
+ * being reminded again. Once the customer can get reminders again, those rows
+ * are released for instalments still ahead, so the next run queues a fresh
+ * reminder. The skipped message stays in the message log.
+ */
+export async function releaseWithdrawnReminders(db: Db, today: PlainDate): Promise<number> {
+  const released = await db
+    .delete(emiReminders)
+    .where(
+      and(
+        or(
+          and(eq(emiReminders.kind, "first"), gt(emiReminders.dueDate, today)),
+          and(eq(emiReminders.kind, "second"), gte(emiReminders.dueDate, today)),
+        ),
+        inArray(
+          emiReminders.messageId,
+          db
+            .select({ id: messages.id })
+            .from(messages)
+            .innerJoin(customers, eq(customers.id, messages.customerId))
+            .where(
+              and(
+                eq(messages.status, "skipped"),
+                inArray(messages.errorCode, WITHDRAWN_REASONS),
+                eq(customers.remindersOptIn, true),
+                isNull(customers.optedOutAt),
+              ),
+            ),
+        ),
+      ),
+    )
+    .returning({ id: emiReminders.id });
+  if (released.length) log.info("Released reminders skipped while consent was withdrawn", { count: released.length });
+  return released.length;
+}
+
 export async function scheduleReminders(db: Db, now = new Date()): Promise<ReminderRun> {
   const settings = await getSetting(db, "reminders");
   const messaging = await getSetting(db, "messaging");
@@ -75,6 +116,8 @@ export async function scheduleReminders(db: Db, now = new Date()): Promise<Remin
   // Missed today (e.g. the server was down)? Tomorrow's run catches up any
   // reminder whose due date is still ahead.
   if (minutes > start + SEND_WINDOW_MINUTES) return { ...run, note: "outside today's sending window" };
+
+  await releaseWithdrawnReminders(db, today);
 
   // First reminders: plans due after today and within the planning window
   // that don't yet have a first reminder for their next instalment.
