@@ -120,6 +120,51 @@ describe("consent to EMI reminders (SPEC §3.4)", () => {
     const [m] = await t.db.select().from(messages).where(eq(messages.id, id));
     expect(m).toMatchObject({ status: "skipped", errorCode: "no_reminder_consent" });
   });
+
+  it("reminds again when the customer agrees again before the due date", async () => {
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 3));
+    await scheduleReminders(t.db, NOW);
+    const [first] = await remindersFor(planId);
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    await updateCustomer(t.db, t.staff, customerId, customerInput({ mobile: c!.mobile, ...noConsent, baselineRemindersOptIn: "1" }));
+    await dispatchMessages(t.db, { sender: async () => ({ ok: true, wamid: "never" }), now: () => NOW });
+    const [skipped] = await t.db.select().from(messages).where(eq(messages.id, first!.messageId!));
+    expect(skipped).toMatchObject({ status: "skipped", errorCode: "no_reminder_consent" });
+
+    // Still without consent: the skipped reminder stays, and nothing new is queued.
+    await scheduleReminders(t.db, NOW);
+    expect((await remindersFor(planId)).map((r) => r.id)).toEqual([first!.id]);
+
+    await updateCustomer(t.db, t.staff, customerId, customerInput({ mobile: c!.mobile, baselineRemindersOptIn: "0" }));
+    await scheduleReminders(t.db, NOW);
+    const rows = await remindersFor(planId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "first", dueDate: addDays(TODAY, 3) });
+    expect(rows[0]!.messageId).not.toBe(first!.messageId);
+    const [fresh] = await t.db.select().from(messages).where(eq(messages.id, rows[0]!.messageId!));
+    expect(fresh).toMatchObject({ status: "queued" });
+    // The skipped one stays in the message log.
+    expect(await t.db.select().from(messages).where(eq(messages.id, first!.messageId!))).toHaveLength(1);
+  });
+
+  it("reminds again when an opt-out is lifted before the due date", async () => {
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 3));
+    await scheduleReminders(t.db, NOW);
+    const [first] = await remindersFor(planId);
+    await t.db.update(customers).set({ optedOutAt: NOW }).where(eq(customers.id, customerId));
+    await dispatchMessages(t.db, { sender: async () => ({ ok: true, wamid: "never" }), now: () => NOW });
+    const [skipped] = await t.db.select().from(messages).where(eq(messages.id, first!.messageId!));
+    expect(skipped).toMatchObject({ status: "skipped", errorCode: "opted_out" });
+
+    await scheduleReminders(t.db, NOW);
+    expect((await remindersFor(planId)).map((r) => r.id)).toEqual([first!.id]);
+
+    await t.db.update(customers).set({ optedOutAt: null }).where(eq(customers.id, customerId));
+    await scheduleReminders(t.db, NOW);
+    const rows = await remindersFor(planId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.messageId).not.toBe(first!.messageId);
+  });
 });
 
 describe("sending", () => {
