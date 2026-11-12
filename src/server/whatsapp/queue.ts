@@ -41,6 +41,7 @@ export type ReminderContext = NonNullable<Awaited<ReturnType<typeof loadReminder
 /** Why no reminder can be sent for this plan right now, or null. */
 export function reminderBlocker(ctx: ReminderContext): string | null {
   if (ctx.customer.optedOutAt) return "This customer has opted out of WhatsApp messages.";
+  if (!ctx.customer.remindersOptIn) return "This customer hasn't agreed to EMI reminders on WhatsApp. Tick it on their page once they agree.";
   if (ctx.customer.archivedAt || ctx.purchase.archivedAt || ctx.plan.archivedAt) return "This record is archived.";
   if (ctx.plan.status !== "active") return "This EMI plan is closed.";
   if (!ctx.plan.nextDueDate) return "Every instalment is recorded as paid.";

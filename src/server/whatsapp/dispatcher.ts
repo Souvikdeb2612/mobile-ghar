@@ -33,7 +33,13 @@ type Claim =
 
 async function skipReason(tx: DbOrTx, m: Message, now: Date): Promise<[string, string] | null> {
   const [customer] = await tx
-    .select({ optedOutAt: customers.optedOutAt, archivedAt: customers.archivedAt, offersOptIn: customers.offersOptIn, mobile: customers.mobile })
+    .select({
+      optedOutAt: customers.optedOutAt,
+      archivedAt: customers.archivedAt,
+      offersOptIn: customers.offersOptIn,
+      remindersOptIn: customers.remindersOptIn,
+      mobile: customers.mobile,
+    })
     .from(customers)
     .where(eq(customers.id, m.customerId));
   if (!customer) return ["missing_customer", "Customer not found"];
@@ -54,6 +60,7 @@ async function skipReason(tx: DbOrTx, m: Message, now: Date): Promise<[string, s
   }
 
   if (m.emiPlanId) {
+    if (!customer.remindersOptIn) return ["no_reminder_consent", "Customer hasn't agreed to EMI reminders"];
     const [row] = await tx
       .select({ plan: emiPlans, purchaseArchivedAt: purchases.archivedAt })
       .from(emiPlans)

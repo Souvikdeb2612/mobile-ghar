@@ -80,7 +80,7 @@ Note on the wording: an opt-out keyword stops *all* messages, EMI reminders incl
 ## Opt-in and opt-out
 
 - **Offers** need opt-in, recorded with date and source (counter, a "YES" reply, a form).
-- **EMI reminders** go to finance customers as part of their purchase. They stop if the customer opts out.
+- **EMI reminders** need opt-in too: Meta's rules cover every template message, utility ones included. It's recorded with date and source on the customer form (asked at every finance sale), or imported from the shop's sheet. Only customers who agreed get reminders, and they stop if the customer opts out.
 - **Opt-out keywords** set `opted_out_at` immediately and stop every message. Defaults are `STOP` and `UNSUBSCRIBE`, plus local-language equivalents in settings.
 - When Meta reports error 131050 (the person stopped marketing messages from the business inside WhatsApp), the app turns offers off for that customer. EMI reminders continue unless they opt out.
 

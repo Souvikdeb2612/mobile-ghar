@@ -23,6 +23,8 @@ test.describe("counter work on a 360 px phone (staff)", () => {
     await page.getByLabel("EMI amount (₹)").fill("2100");
     await page.getByLabel("Number of EMIs").fill("12");
     await page.getByLabel("First EMI date").fill("2030-01-31");
+    await page.getByLabel("Customer agreed to get EMI reminders on WhatsApp").check();
+    await expect(page.getByLabel("How they agreed to reminders")).toHaveValue("Signed at counter");
     await noHorizontalScroll(page);
     await page.getByRole("button", { name: "Save customer" }).click();
 
@@ -44,6 +46,17 @@ test.describe("counter work on a 360 px phone (staff)", () => {
 
     await page.getByRole("button", { name: "Send reminder" }).click();
     await expect(page.getByText(/dry-run mode, so nothing was sent/)).toBeVisible();
+  });
+
+  test("customers who haven't agreed to reminders are listed, and get none", async ({ page }) => {
+    await signIn(page, STAFF);
+    await page.goto("/emis?view=consent");
+    await expect(page.getByText(/haven't agreed to EMI reminders/).first()).toBeVisible();
+    await noHorizontalScroll(page);
+    await page.locator('a[href^="/emis/"]').first().click();
+    await expect(page.getByText(/hasn't agreed to EMI reminders on WhatsApp, so none are sent/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send reminder" })).toHaveCount(0);
+    await noHorizontalScroll(page);
   });
 
   test("finance sales without EMI details are listed, and open the purchase to add them", async ({ page }) => {

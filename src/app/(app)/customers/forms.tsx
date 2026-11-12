@@ -21,6 +21,8 @@ export type CustomerDefaults = {
   dob: string | null;
   language: string;
   notes: string | null;
+  remindersOptIn: boolean;
+  remindersOptInSource: string | null;
   offersOptIn: boolean;
   offersOptInSource: string | null;
   optedOutAt: Date | null;
@@ -55,6 +57,9 @@ export type PlanDefaults = {
 
 const languageOptions = Object.entries(LANGUAGES).map(([value, label]) => ({ value, label }));
 const consentSources = ["Signed at counter", "Replied YES on WhatsApp", "Form", "Told staff in person"];
+/** The usual ways to agree, plus the one already on record if it is different. */
+const sourceOptions = (current: string | null | undefined) =>
+  [...new Set([...consentSources, ...(current ? [current] : [])])].map((s) => ({ value: s, label: s }));
 
 function Section({ title, children, description }: { title: string; description?: string; children: React.ReactNode }) {
   return (
@@ -72,6 +77,7 @@ function Section({ title, children, description }: { title: string; description?
 export function CustomerFields({ customer, mobile, isAdmin }: { customer?: CustomerDefaults; mobile?: string; isAdmin: boolean }) {
   const state = useFormState();
   const submitted = state?.values;
+  const [remindersOn, setRemindersOn] = useState(submitted ? submitted.remindersOptIn === "on" : Boolean(customer?.remindersOptIn));
   const [optIn, setOptIn] = useState(submitted ? submitted.offersOptIn === "on" : Boolean(customer?.offersOptIn));
   const [optOut, setOptOut] = useState(submitted ? submitted.optOut === "on" : Boolean(customer?.optedOutAt));
   const hadOptOut = Boolean(customer?.optedOutAt);
@@ -80,6 +86,7 @@ export function CustomerFields({ customer, mobile, isAdmin }: { customer?: Custo
       {customer && (
         <>
           <input type="hidden" name="baselineOptOut" value={customer.optedOutAt ? "1" : "0"} />
+          <input type="hidden" name="baselineRemindersOptIn" value={customer.remindersOptIn ? "1" : "0"} />
           <input type="hidden" name="baselineOffersOptIn" value={customer.offersOptIn ? "1" : "0"} />
         </>
       )}
@@ -103,17 +110,32 @@ export function CustomerFields({ customer, mobile, isAdmin }: { customer?: Custo
 
       <div className="space-y-3 rounded-lg bg-muted/60 p-3">
         <CheckboxField
+          name="remindersOptIn"
+          label="Customer agreed to get EMI reminders on WhatsApp"
+          hint="Reminders only go to customers who agreed. Ask at every finance sale."
+          defaultChecked={customer?.remindersOptIn}
+          onChange={(e) => setRemindersOn(e.currentTarget.checked)}
+        />
+        {remindersOn && (
+          <SelectField
+            name="remindersOptInSource"
+            label="How they agreed to reminders"
+            options={sourceOptions(customer?.remindersOptInSource)}
+            defaultValue={customer?.remindersOptInSource ?? consentSources[0]}
+          />
+        )}
+        <CheckboxField
           name="offersOptIn"
           label="Customer agreed to receive offers on WhatsApp"
-          hint="Only customers who agreed get offer messages. EMI reminders don't need this."
+          hint="Only customers who agreed get offer messages."
           defaultChecked={customer?.offersOptIn}
           onChange={(e) => setOptIn(e.currentTarget.checked)}
         />
         {optIn && (
           <SelectField
             name="offersOptInSource"
-            label="How they agreed"
-            options={[...new Set([...consentSources, ...(customer?.offersOptInSource ? [customer.offersOptInSource] : [])])].map((s) => ({ value: s, label: s }))}
+            label="How they agreed to offers"
+            options={sourceOptions(customer?.offersOptInSource)}
             defaultValue={customer?.offersOptInSource ?? consentSources[0]}
           />
         )}

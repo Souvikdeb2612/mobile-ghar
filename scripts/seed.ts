@@ -197,6 +197,7 @@ async function main() {
     const language = rand() < 0.7 ? "en" : pick(["hi", "bn", "bn", "as"] as const);
     const optedIn = chance(0.25);
     const optedOut = !optedIn && chance(0.02);
+    const agreedToReminders = chance(0.85);
     customerValues.push({
       name: `${pick(FIRST_NAMES)} ${pick(SURNAMES)}`,
       mobile: `+919000${String(i).padStart(6, "0")}`,
@@ -204,6 +205,9 @@ async function main() {
       address: chance(0.8) ? `House ${between(1, 250)}, ${pick(LOCALITIES)}, Silchar` : null,
       dob: chance(0.3) ? `${between(1965, 2005)}-${String(between(1, 12)).padStart(2, "0")}-${String(between(1, 28)).padStart(2, "0")}` : null,
       language,
+      remindersOptIn: agreedToReminders,
+      remindersOptInAt: agreedToReminders ? istToUtc(addDays(today, -between(1, 400)), "11:00") : null,
+      remindersOptInSource: agreedToReminders ? "Signed at counter" : null,
       offersOptIn: optedIn,
       offersOptInAt: optedIn ? istToUtc(addDays(today, -between(1, 400)), "12:00") : null,
       offersOptInSource: optedIn ? pick(["Signed at counter", "Replied YES on WhatsApp"]) : null,

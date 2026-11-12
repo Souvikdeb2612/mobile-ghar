@@ -33,7 +33,7 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
   const today = todayIST();
   const isAdmin = can(user.role, "archive");
   const archived = Boolean(plan.archivedAt || purchase.archivedAt || customer.archivedAt);
-  const canRemind = plan.status === "active" && !archived && !customer.optedOutAt;
+  const canRemind = plan.status === "active" && !archived && !customer.optedOutAt && customer.remindersOptIn;
 
   return (
     <div className="space-y-5">
@@ -56,6 +56,15 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
         }
       />
       {customer.optedOutAt && <Alert tone="warning">This customer opted out of WhatsApp messages, so no reminders are sent.</Alert>}
+      {!customer.optedOutAt && !customer.remindersOptIn && plan.status === "active" && !archived && (
+        <Alert tone="warning">
+          This customer hasn&apos;t agreed to EMI reminders on WhatsApp, so none are sent.{" "}
+          <Link href={`/customers/${customer.id}/edit`} className="font-medium underline underline-offset-4">
+            Record their agreement
+          </Link>{" "}
+          once they agree.
+        </Alert>
+      )}
       {plan.status === "closed" && (
         <Alert tone="info" title={`Closed${plan.closedAt ? ` on ${formatDateTime(plan.closedAt)}` : ""}`}>
           {plan.closeReason ?? "No reason recorded"}. No reminders are sent for closed plans.

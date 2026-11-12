@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDays, addMonthsClamped } from "@/lib/dates";
 import { customers, emiPlans, emiReminders, messages, settings } from "@/server/db/schema";
 import { resetEnvCache } from "@/server/env";
-import { createCustomer } from "@/server/services/customers";
+import { createCustomer, updateCustomer } from "@/server/services/customers";
 import { updatePlanTerms } from "@/server/services/emis";
 import { createPurchase } from "@/server/services/purchases";
 import { SETTING_DEFAULTS } from "@/server/settings";
@@ -94,6 +94,31 @@ describe("automatic EMI reminders", () => {
     const queued = (await Promise.all(plans.map((p) => remindersFor(p.planId)))).flat();
     expect(queued).toHaveLength(3); // 2 stay for tomorrow, their target day
     await setDailyLimit(250);
+  });
+});
+
+describe("consent to EMI reminders (SPEC §3.4)", () => {
+  const noConsent = { remindersOptIn: false, remindersOptInSource: null };
+
+  it("reminds only customers who agreed, and refuses a manual reminder without consent", async () => {
+    const agreed = await planDueOn(addDays(TODAY, 3));
+    const notAgreed = await planDueOn(addDays(TODAY, 3), noConsent);
+    await scheduleReminders(t.db, NOW);
+    expect(await remindersFor(agreed.planId)).toHaveLength(1);
+    expect(await remindersFor(notAgreed.planId)).toHaveLength(0);
+    await expect(t.db.transaction((tx) => requestManualReminder(tx, t.staff, notAgreed.planId, SETTING_DEFAULTS.messaging))).rejects.toThrow(
+      /hasn't agreed to EMI reminders/,
+    );
+  });
+
+  it("doesn't send a waiting reminder once the customer withdraws consent", async () => {
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 23));
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    await updateCustomer(t.db, t.staff, customerId, customerInput({ mobile: c!.mobile, ...noConsent, baselineRemindersOptIn: "1" }));
+    await dispatchMessages(t.db, { sender: async () => ({ ok: true, wamid: "never" }), now: () => NOW });
+    const [m] = await t.db.select().from(messages).where(eq(messages.id, id));
+    expect(m).toMatchObject({ status: "skipped", errorCode: "no_reminder_consent" });
   });
 });
 

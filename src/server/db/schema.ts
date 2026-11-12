@@ -245,6 +245,10 @@ export const customers = pgTable(
     address: text("address"),
     dob: plainDate("dob"),
     language: languageEnum("language").notNull().default("en"),
+    // EMI reminders go only to customers who agreed (SPEC §3.4); Meta needs opt-in for every template.
+    remindersOptIn: boolean("reminders_opt_in").notNull().default(false),
+    remindersOptInAt: tstz("reminders_opt_in_at"),
+    remindersOptInSource: text("reminders_opt_in_source"),
     offersOptIn: boolean("offers_opt_in").notNull().default(false),
     offersOptInAt: tstz("offers_opt_in_at"),
     offersOptInSource: text("offers_opt_in_source"),

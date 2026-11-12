@@ -119,6 +119,20 @@ export function parseItemType(value: Cell): "phone" | "other" | null {
   return "other";
 }
 
+// A word, then the end or a separator: "Yes", "Yes - signed", "No (asked later)".
+const ANSWER_END = String.raw`(?=$|[\s,;:.(/\-–])`;
+const YES = new RegExp(String.raw`^(?:yes|y|true|1|agreed?|ok(?:ay)?|✓|✔|☑|✅)${ANSWER_END}`);
+const NO = new RegExp(String.raw`^(?:no|n|false|0|not agreed|declined?|refused|✗|✘|❌)${ANSWER_END}`);
+
+/** A consent cell: "Yes", "Agreed", a tick or TRUE → true; "No", "Declined" or FALSE → false; null when blank or neither. */
+export function parseYesNo(value: Cell): boolean | null {
+  const s = cellText(value).toLowerCase();
+  if (!s) return null;
+  if (NO.test(s)) return false;
+  if (YES.test(s)) return true;
+  return null;
+}
+
 /** Header names compared loosely: case, punctuation, the rupee sign and extra spaces ignored. */
 export function normaliseHeader(h: string): string {
   return h

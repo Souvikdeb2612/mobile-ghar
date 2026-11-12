@@ -262,6 +262,7 @@ export async function getPlanDetail(db: DbOrTx, planId: number) {
         mobile: customers.mobile,
         language: customers.language,
         optedOutAt: customers.optedOutAt,
+        remindersOptIn: customers.remindersOptIn,
         archivedAt: customers.archivedAt,
       },
     })
@@ -297,7 +298,8 @@ export async function getPlanDetail(db: DbOrTx, planId: number) {
   return { ...row, reminders, nextInstalment: nextInstalmentNo(row.plan) };
 }
 
-export type EmiView = "week" | "overdue" | "active" | "closed";
+/** "consent": active plans whose customer hasn't agreed to EMI reminders, so none are sent. */
+export type EmiView = "week" | "overdue" | "active" | "closed" | "consent";
 
 export type EmiListFilters = {
   view: EmiView;
@@ -321,6 +323,8 @@ function viewConditions(view: EmiView, today: PlainDate): SQL[] {
       return [...live, eq(emiPlans.status, "active")];
     case "closed":
       return [...live, eq(emiPlans.status, "closed")];
+    case "consent":
+      return [...live, eq(emiPlans.status, "active"), isNull(customers.optedOutAt), eq(customers.remindersOptIn, false)];
   }
 }
 
@@ -356,6 +360,7 @@ export async function listEmiPlans(db: DbOrTx, f: EmiListFilters, today = todayI
       customerName: customers.name,
       mobile: customers.mobile,
       optedOutAt: customers.optedOutAt,
+      remindersOptIn: customers.remindersOptIn,
       model: purchases.model,
       brandName: brands.name,
       lastReminderAt: sql<string | null>`(select max(r.created_at)::text from emi_reminders r where r.emi_plan_id = ${ref(emiPlans.id)})`,

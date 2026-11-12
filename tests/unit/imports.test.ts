@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excelSerialToDate, isCatchAllName, normaliseHeader, parseFlexibleDate, parseLanguage, parsePaymentType } from "@/lib/import-values";
+import { excelSerialToDate, isCatchAllName, normaliseHeader, parseFlexibleDate, parseLanguage, parsePaymentType, parseYesNo } from "@/lib/import-values";
 import { autoMap, mappingProblems } from "@/server/imports/fields";
 import { SALES_HEADER } from "../support/shop-sheet";
 
@@ -79,6 +79,8 @@ describe("column mapping", () => {
       tenureMonths: "EMI Tenure (Months)",
       advanceEmis: "Advance EMI Count (Manual)",
       firstDueDate: "First EMI Due Date",
+      remindersOptIn: "EMI Reminder Consent",
+      offersOptIn: "Offers Consent",
     });
     expect(autoMap("emi_payments", headers, {})).toEqual({
       imei1: "IMEI / Serial",
@@ -90,6 +92,8 @@ describe("column mapping", () => {
       firstDueDate: "First EMI Due Date",
       downPayment: "Down Payment (₹)",
       paymentType: "Sale Type",
+      remindersOptIn: "EMI Reminder Consent",
+      offersOptIn: "Offers Consent",
     });
   });
 
@@ -108,5 +112,13 @@ describe("VIP cards (SPEC §9 Q5)", () => {
   it("leaves a VIP card column out of the customer, even from an old saved mapping", () => {
     expect(autoMap("customers", ["Name", "Mobile", "VIP Card No"], {})).toEqual({ name: "Name", mobile: "Mobile" });
     expect(autoMap("customers", ["Name", "Mobile", "VIP"], { vipCardNo: "VIP" })).toEqual({ name: "Name", mobile: "Mobile" });
+  });
+});
+
+describe("consent columns (SPEC §3.8)", () => {
+  it("reads Yes and No the ways sheets write them", () => {
+    for (const v of ["Yes", " yes ", "Y", "TRUE", true, 1, "Agreed", "✓", "Yes - signed form"]) expect(parseYesNo(v)).toBe(true);
+    for (const v of ["No", "n", "FALSE", false, 0, "Not agreed", "Declined", "N/A"]) expect(parseYesNo(v)).toBe(false);
+    for (const v of ["", null, "Maybe", "Yesterday", "Nope"]) expect(parseYesNo(v)).toBeNull();
   });
 });

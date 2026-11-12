@@ -237,3 +237,13 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 **2026-11-12: Customers no longer have their own VIP card number (SPEC §3.2, §9 Q5).** The field is gone from the customer form and page, search, the customers import and the database (`customers.vip_card_no`, migration `0005`). A VIP card is the voucher card, so its number is recorded on the voucher, and searching for it still finds the customer. Older activity still shows the field's past values.
 
 *Why:* The client said a phone bought in a price band gets that band's VIP card, so a customer can earn a card with each qualifying bill. One number per customer couldn't hold them all, and it repeated the voucher's card number. Souvik agreed on 12 November. The column is dropped rather than left unused, because there is no production data yet.
+
+**2026-11-12: EMI reminders need the customer's consent (SPEC §3.4, §3.8, §9 Q24).**
+- Customers have `reminders_opt_in`, with when and how they agreed, like the offers opt-in. Staff tick it on the customer form, which asks how they agreed; unticking it withdraws it. An edit form opened earlier can't undo consent recorded in the meantime.
+- Automatic reminders (first and on the due date), manual sends and the dispatcher all check it. A reminder already waiting to send is skipped if consent is withdrawn first ("No reminder consent" in the message log).
+- Existing customers start without it, so they get no reminders until it's recorded. EMIs → Needs consent lists active plans whose customer hasn't agreed. The plan and customer pages say why no reminders go out, with a link to record it.
+- Both imports read consent columns ("EMI Reminder Consent", "Offers Consent"). A Yes records it, with the time of the import and the source "Imported from a sheet". A No or a blank changes nothing.
+- The EMI details import records consent for the customer with the row's mobile, or else the purchase's customer, even on a row it skips, such as a cash sale. The shop's sheet is uploaded as EMI details, so this is how its consent reaches the app.
+- The offers hint no longer says reminders don't need consent.
+
+*Why:* Meta's rules need opt-in naming the business before any template message, reminders included, and the shop's sheet already records it. Souvik chose this on 12 November (option A). Imports only add consent, because a sheet can be older than consent given or withdrawn since; withdrawing is deliberate, on the customer's page or by replying STOP.

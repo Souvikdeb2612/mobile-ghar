@@ -17,7 +17,18 @@
  */
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import { formatImei, imeiProblem, normaliseImei } from "@/lib/imei";
-import { cellText, hasFinanceMarker, isCatchAllName, ledgerKind, parseFlexibleDate, parseItemType, parseLanguage, parsePaymentType, type Cell } from "@/lib/import-values";
+import {
+  cellText,
+  hasFinanceMarker,
+  isCatchAllName,
+  ledgerKind,
+  parseFlexibleDate,
+  parseItemType,
+  parseLanguage,
+  parsePaymentType,
+  parseYesNo,
+  type Cell,
+} from "@/lib/import-values";
 import { brandKey, brandMatcher, findBrandInText, lenderKey, nameIndex, type BrandMatcher } from "@/lib/list-match";
 import { parseRupeesToPaise } from "@/lib/money";
 import { normaliseMobile } from "@/lib/phone";
@@ -61,6 +72,12 @@ type CustomerState = {
   dob: string | null;
   language: Language;
   notes: string | null;
+  remindersOptIn: boolean;
+  remindersOptInAt: Date | null;
+  remindersOptInSource: string | null;
+  offersOptIn: boolean;
+  offersOptInAt: Date | null;
+  offersOptInSource: string | null;
   archived: boolean;
 };
 
@@ -102,6 +119,8 @@ type PlanState = {
 };
 
 type State = {
+  /** When this run started: recorded with any consent a row adds. */
+  now: Date;
   customersByMobile: Map<string, CustomerState>;
   customerById: Map<number, CustomerState>;
   purchaseByImei: Map<string, PurchaseState>;
@@ -153,6 +172,7 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
   }
 
   const state: State = {
+    now: new Date(),
     customersByMobile: new Map(),
     customerById: new Map(),
     purchaseByImei: new Map(),
@@ -195,6 +215,12 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
       dob: c.dob,
       language: c.language,
       notes: c.notes,
+      remindersOptIn: c.remindersOptIn,
+      remindersOptInAt: c.remindersOptInAt,
+      remindersOptInSource: c.remindersOptInSource,
+      offersOptIn: c.offersOptIn,
+      offersOptInAt: c.offersOptInAt,
+      offersOptInSource: c.offersOptInSource,
       archived: Boolean(c.archivedAt),
     };
     state.customersByMobile.set(c.mobile, s);
@@ -284,6 +310,12 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
         if (purchase) addPurchase(purchase);
       }
     }
+  }
+  // The customers of purchases found by IMEI, bill or agreement number, so an EMI
+  // row without a known mobile can still record its customer's consent.
+  const purchaseCustomers = [...new Set([...state.purchaseById.values()].map((p) => p.customerId))].filter((id) => !state.customerById.has(id));
+  for (const part of chunk(purchaseCustomers)) {
+    for (const c of await db.select().from(customers).where(inArray(customers.id, part))) addCustomer(c);
   }
   return state;
 }
@@ -406,6 +438,65 @@ function describeReading(reading: LedgerReading, state: State): string {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Consent (SPEC §3.8): a Yes records it; a No or a blank leaves it as it is, so
+// an old sheet can't undo consent given since. Customers withdraw it on their
+// page, or by replying STOP.
+// ---------------------------------------------------------------------------
+
+const CONSENT_KEYS = ["remindersOptIn", "offersOptIn"] as const;
+type ConsentKey = (typeof CONSENT_KEYS)[number];
+type ConsentValues = Pick<CustomerState, "remindersOptIn" | "remindersOptInAt" | "remindersOptInSource" | "offersOptIn" | "offersOptInAt" | "offersOptInSource">;
+type RowConsent = { yes: ConsentKey[]; notes: string[] };
+const CONSENT_NAMES: Record<ConsentKey, string> = { remindersOptIn: "EMI reminder consent", offersOptIn: "Offers consent" };
+export const IMPORTED_CONSENT_SOURCE = "Imported from a sheet";
+const NO_CONSENT_CUSTOMER = "The consent wasn't recorded, because the row's mobile number doesn't match a customer.";
+
+/** The consents a row says Yes to, and notes for values that are neither Yes nor No. */
+function readConsent(r: Record<string, Cell>): RowConsent {
+  const out: RowConsent = { yes: [], notes: [] };
+  for (const key of CONSENT_KEYS) {
+    if (!present(r, key)) continue;
+    const answer = parseYesNo(r[key] ?? null);
+    if (answer === true) out.yes.push(key);
+    else if (answer === null) out.notes.push(`${CONSENT_NAMES[key]} "${cellText(r[key] ?? null)}" isn't Yes or No, so it was left as it was.`);
+  }
+  return out;
+}
+
+/** The customer's consent as it stands, or none for a new customer. */
+function consentOf(c: CustomerState | undefined): ConsentValues {
+  return {
+    remindersOptIn: c?.remindersOptIn ?? false,
+    remindersOptInAt: c?.remindersOptInAt ?? null,
+    remindersOptInSource: c?.remindersOptInSource ?? null,
+    offersOptIn: c?.offersOptIn ?? false,
+    offersOptInAt: c?.offersOptInAt ?? null,
+    offersOptInSource: c?.offersOptInSource ?? null,
+  };
+}
+
+/** The fields that record the consents a row adds and the customer doesn't have yet. */
+function consentToAdd(c: CustomerState | undefined, yes: ConsentKey[], now: Date): Partial<ConsentValues> {
+  const out: Partial<ConsentValues> = {};
+  if (yes.includes("remindersOptIn") && !c?.remindersOptIn) {
+    Object.assign(out, { remindersOptIn: true, remindersOptInAt: now, remindersOptInSource: IMPORTED_CONSENT_SOURCE });
+  }
+  if (yes.includes("offersOptIn") && !c?.offersOptIn) {
+    Object.assign(out, { offersOptIn: true, offersOptInAt: now, offersOptInSource: IMPORTED_CONSENT_SOURCE });
+  }
+  return out;
+}
+
+/** The update that records a row's new consents on an existing customer, with a note; null when there's none. */
+function consentUpdate(c: CustomerState | undefined, consent: RowConsent, now: Date): { op: Op; note: string } | null {
+  if (!c || c.archived || consent.yes.length === 0) return null;
+  const changes = consentToAdd(c, consent.yes, now);
+  if (Object.keys(changes).length === 0) return null;
+  const what = [changes.remindersOptIn && "EMI reminders", changes.offersOptIn && "offers"].filter(Boolean).join(" and ");
+  return { op: { type: "updateCustomer", id: c.id, changes }, note: `Recorded the customer's consent to ${what}.` };
+}
+
 function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   const errors: string[] = [];
   const notes: string[] = [];
@@ -428,6 +519,8 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   const existing = mobile ? state.customersByMobile.get(mobile) : undefined;
   if (existing?.archived) errors.push("This customer's record is archived. Restore it before importing.");
 
+  const consent = readConsent(r);
+  notes.push(...consent.notes);
   const customerValues: CustomerValues = {
     name: name ?? "",
     mobile: mobile ?? "",
@@ -436,6 +529,8 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
     dob,
     language: language ?? existing?.language ?? "en",
     notes: cleanText(r.notes),
+    ...consentOf(existing),
+    ...consentToAdd(existing, consent.yes, state.now),
   };
 
   // --- Purchase ---
@@ -710,15 +805,26 @@ function findEmiPurchase(r: Record<string, Cell>, state: State): { purchase?: Pu
 /** A row of the EMI import: add an EMI plan to a finance purchase, or update its terms and paid amount. */
 function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
   if (Object.values(r).every((c) => cellText(c) === "")) return { ops: [], outcome: "skipped", reasons: ["Blank row."] };
+  // Consent belongs to the customer: the one with the row's mobile, or else the
+  // purchase's. A row whose EMI part is skipped still records it.
+  const consent = readConsent(r);
+  const mobile = normaliseMobile(r.mobile);
+  const byMobile = mobile ? state.customersByMobile.get(mobile) : undefined;
+  const skip = (reason: string, ref?: string, customer = byMobile): RowPlan => {
+    const added = consentUpdate(customer, consent, state.now);
+    const notes = [...consent.notes, ...(consent.yes.length && !customer ? [NO_CONSENT_CUSTOMER] : [])];
+    if (added) return { ops: [added.op], outcome: "updated", reasons: [reason, added.note, ...notes], ref };
+    return { ops: [], outcome: "skipped", reasons: [reason, ...notes], ref };
+  };
   // A sheet of every sale, such as the shop's own, has cash sales, and finance
   // sales whose EMI details aren't filled in yet. Neither is a mistake.
   const hasDetails = hasEmiDetails(r);
   const hasValues = hasDetails || present(r, "downPayment");
   if (present(r, "paymentType") && parsePaymentType(r.paymentType ?? null) === "cash") {
-    return { ops: [], outcome: "skipped", reasons: [hasValues ? "Cash sale, so its EMI columns were ignored." : "Cash sale, so it has no EMI plan."] };
+    return skip(hasValues ? "Cash sale, so its EMI columns were ignored." : "Cash sale, so it has no EMI plan.");
   }
   // An agreement number on its own is something to set, once the purchase is found by IMEI, bill or mobile.
-  if (!hasValues && !present(r, "agreementNo")) return { ops: [], outcome: "skipped", reasons: [NO_EMI_DETAILS] };
+  if (!hasValues && !present(r, "agreementNo")) return skip(NO_EMI_DETAILS);
   const errors: string[] = [];
   const paid = money(r, "paidAmount", "Amount paid", errors);
   const emi = money(r, "emiAmount", "EMI amount", errors);
@@ -733,6 +839,7 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
   errors.push(...problems);
   if (errors.length || !purchase) return failed(errors);
   const ref = purchase.billNo;
+  const customer = byMobile ?? state.customerById.get(purchase.customerId);
   const fail = (reasons: string[]): RowPlan => ({ ...failed(reasons), ref });
   if (purchase.paymentType !== "finance") return fail([`Bill ${purchase.billNo} was a cash sale, so it has no EMI plan.`]);
   if (purchase.archived) return fail([`Bill ${purchase.billNo} is archived. Restore it before importing.`]);
@@ -744,7 +851,7 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
     return fail([`The plan for bill ${purchase.billNo} has agreement number ${plan.agreementNo}, not ${agreement}. Check the row, or correct the plan on the customer page.`]);
   }
   if (!plan) {
-    if (!hasDetails) return { ops: [], outcome: "skipped", reasons: [NO_EMI_DETAILS], ref };
+    if (!hasDetails) return skip(NO_EMI_DETAILS, ref, customer);
     const missing = [emi === null && "EMI amount", tenure === null && "number of EMIs", !firstDue && "first EMI date"].filter(Boolean);
     if (missing.length) return fail([`Bill ${purchase.billNo} has no EMI plan yet. To add one, give the ${missing.join(", ")}.`]);
   }
@@ -764,12 +871,17 @@ function planEmiRow(r: Record<string, Cell>, state: State): RowPlan {
   if (termProblems.length) return fail(termProblems);
   if (terms.firstDueDate < purchase.purchaseDate) return fail(["First EMI date is before the purchase date."]);
 
+  const added = consentUpdate(customer, consent, state.now);
+  const consentOps = added ? [added.op] : [];
   if (plan) {
     const changed = (Object.keys(terms) as Array<keyof PlanTerms>).some((k) => terms[k] !== plan[k]);
-    if (!changed) return { ops: [], outcome: "skipped", reasons: ["Already up to date."], ref };
-    return { ops: [{ type: "updatePlan", planId: plan.id, terms, paidFromFile: paid !== null }], outcome: "updated", reasons: [], ref };
+    if (!changed) {
+      if (added) return { ops: consentOps, outcome: "updated", reasons: [added.note, ...consent.notes], ref };
+      return { ops: [], outcome: "skipped", reasons: ["Already up to date.", ...consent.notes], ref };
+    }
+    return { ops: [{ type: "updatePlan", planId: plan.id, terms, paidFromFile: paid !== null }, ...consentOps], outcome: "updated", reasons: consent.notes, ref };
   }
-  return { ops: [{ type: "createPlan", terms, purchaseId: purchase.id, customerId: purchase.customerId }], outcome: "new", reasons: [], ref };
+  return { ops: [{ type: "createPlan", terms, purchaseId: purchase.id, customerId: purchase.customerId }, ...consentOps], outcome: "new", reasons: consent.notes, ref };
 }
 
 // ---------------------------------------------------------------------------

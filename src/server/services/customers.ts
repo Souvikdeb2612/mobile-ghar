@@ -31,6 +31,8 @@ const AUDITED_FIELDS = [
   "address",
   "dob",
   "language",
+  "remindersOptIn",
+  "remindersOptInSource",
   "offersOptIn",
   "offersOptInSource",
   "optedOutAt",
@@ -59,8 +61,30 @@ export async function findCustomerByMobile(db: DbOrTx, mobile: string) {
  */
 function consentChanges(existing: Customer | null, input: CustomerInput, actor: Actor, now: Date): Partial<Customer> {
   const out: Partial<Customer> = {};
+  const toggledReminders =
+    !existing || input.baselineRemindersOptIn === undefined || input.remindersOptIn !== (input.baselineRemindersOptIn === "1");
   const toggledOptIn = !existing || input.baselineOffersOptIn === undefined || input.offersOptIn !== (input.baselineOffersOptIn === "1");
   const toggledOptOut = !existing || input.baselineOptOut === undefined || input.optOut !== (input.baselineOptOut === "1");
+
+  if (toggledReminders) {
+    if (input.remindersOptIn && !existing?.remindersOptIn) {
+      out.remindersOptIn = true;
+      out.remindersOptInAt = now;
+      out.remindersOptInSource = input.remindersOptInSource;
+    } else if (!input.remindersOptIn && existing?.remindersOptIn) {
+      out.remindersOptIn = false;
+      out.remindersOptInAt = null;
+      out.remindersOptInSource = null;
+    }
+  }
+  if (
+    input.remindersOptIn &&
+    existing?.remindersOptIn &&
+    input.remindersOptInSource &&
+    input.remindersOptInSource !== existing.remindersOptInSource
+  ) {
+    out.remindersOptInSource = input.remindersOptInSource;
+  }
 
   if (toggledOptIn) {
     if (input.offersOptIn && !existing?.offersOptIn) {

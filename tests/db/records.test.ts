@@ -45,6 +45,25 @@ describe("customers and purchases", () => {
     expect(after!.n).toBe(before!.n);
   });
 
+  it("records consent to EMI reminders with when and how, and an old form can't undo it", async () => {
+    const input = customerInput({ remindersOptIn: true, remindersOptInSource: "Signed at counter" });
+    const id = await createCustomer(t.db, t.staff, input);
+    const read = async () => (await t.db.select().from(customers).where(eq(customers.id, id)))[0]!;
+    const created = await read();
+    expect(created).toMatchObject({ remindersOptIn: true, remindersOptInSource: "Signed at counter" });
+    expect(created.remindersOptInAt).toBeInstanceOf(Date);
+    const [log] = await t.db.select().from(auditLog).where(eq(auditLog.customerId, id));
+    expect(log!.after).toMatchObject({ remindersOptIn: true, remindersOptInSource: "Signed at counter" });
+
+    // A form opened before the consent was recorded, with the box unticked, leaves it alone.
+    await updateCustomer(t.db, t.staff, id, { ...input, remindersOptIn: false, baselineRemindersOptIn: "0", notes: "Saved from an old form" });
+    expect(await read()).toMatchObject({ remindersOptIn: true, notes: "Saved from an old form" });
+
+    // Unticking the box withdraws it.
+    await updateCustomer(t.db, t.staff, id, { ...input, remindersOptIn: false, baselineRemindersOptIn: "1" });
+    expect(await read()).toMatchObject({ remindersOptIn: false, remindersOptInAt: null, remindersOptInSource: null });
+  });
+
   it("only lets the admin archive or clear an opt-out", async () => {
     const input = customerInput({ optOut: true, optOutReason: "Asked at counter" });
     const id = await createCustomer(t.db, t.staff, input);

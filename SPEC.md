@@ -50,6 +50,7 @@ Every figure links to the list it was counted from.
 | Address | Optional |
 | Date of birth | Optional |
 | Message language | English, Hindi, Bengali or Assamese; default English |
+| EMI reminders | Opt-in yes/no, with date and source (e.g. "signed at counter"). Reminders only go to customers who agreed (3.4) |
 | Offer messages | Opt-in yes/no, with date and source (e.g. "signed at counter", "replied YES") |
 | Opted out | Date and keyword or reason; blocks all WhatsApp messages |
 | Notes | Free text |
@@ -112,6 +113,8 @@ Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing 
 - An optional second reminder on the due date, off by default.
 - A **Send reminder** button on the customer and EMI pages for manual reminders.
 - At most one automatic reminder of each kind per instalment, and per due date. Manual sends are always logged.
+- Only sent to customers who agreed to EMI reminders, because Meta needs opt-in before any template message, reminders included. Staff record it on the customer form (ask at every finance sale), or it comes from a consent column in an import (3.8). The app checks it when a reminder is queued, for a manual send too, and again just before sending.
+- EMIs → **Needs consent** lists active plans whose customer hasn't agreed, so staff can ask them.
 - Never sent to customers who have opted out, or for closed or archived plans.
 - Template variables: customer name, phone model, EMI amount, due date and lender. The customer's language is used, falling back to English.
 - Reminders are not blocked by the monthly cap, but they count toward the spend shown on the dashboard.
@@ -201,6 +204,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 - **Dry run**: shows new, updated, skipped and failed rows, with row numbers and reasons.
 - **Matching**: customers by normalised mobile number; purchases by bill number and IMEI. An IMEI is never duplicated.
 - Running an import again updates existing records rather than duplicating them.
+- **Consent columns** (EMI reminder consent, offers consent), in either import type: a Yes records the consent, with the time of the import and the source "Imported from a sheet". A No or a blank changes nothing, so an old sheet can't undo consent given since; staff withdraw it on the customer's page, and STOP stops everything. The EMI details import records it for the customer with the row's mobile number (or else the purchase's customer), even on a row it skips. A value that is neither Yes nor No is noted in the report.
 - Each import is recorded with file name, user, time and counts. Uploaded files are deleted once the import finishes.
 - **TallyPrime sales register.** The "TAX INVOICE Register", exported with item details and IMEIs as the client's sample is, is recognised and read as it comes. Each bill spans a bill row, item rows and IMEI rows. The import takes:
   - the bill number, date and buyer's name;
@@ -211,7 +215,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 
   Cancelled bills, and sales to a business with a GSTIN and no mobile number, are skipped with the reason. The report shows each row's spreadsheet row and bill number. A register needs its Gross Total and Value columns and its item lines.
 - **EMI details and paid amounts** (second import type): adds EMI plans to finance purchases already in the app, or updates their terms and the amount paid. Each row is matched to a purchase by agreement number, IMEI or bill number; the customer's mobile is used only when the row has none of those and the customer has one finance purchase. For lender reports or a sheet typed by staff. Rows for cash sales (when the file has a sale type column), and rows without EMI details yet, are skipped with the reason. A down payment or agreement number alone isn't EMI details, but it updates a plan that exists.
-- **The shop's sales sheet** (the client's template, "ENTRY": one sale per row below a title block). Its column names are recognised by both import types, including EMIs paid in advance. It is meant for the EMI details import, after the month's Tally register has brought in the sales. A brand of "Others" leaves the brand empty, or takes it from the model name. A finance company of "Other Finance" fails the row, because reminders name the company. The VIP customer ID isn't matched automatically. The consent, cost, profit, delivery and follow-up columns aren't imported.
+- **The shop's sales sheet** (the client's template, "ENTRY": one sale per row below a title block). Its column names are recognised by both import types, including EMIs paid in advance. It is meant for the EMI details import, after the month's Tally register has brought in the sales. A brand of "Others" leaves the brand empty, or takes it from the model name. A finance company of "Other Finance" fails the row, because reminders name the company. The VIP customer ID isn't matched automatically. Its consent columns are read as above. The cost, profit, delivery and follow-up columns aren't imported.
 
 ### 3.9 Backups and handover
 
@@ -244,7 +248,8 @@ users             name, username (unique), email (placeholder), role (admin|staf
                   and accounts.password holds the argon2id hash)
 login_attempts    username, ip, success                         (sign-in rate limits)
 customers         name, mobile (unique), alt_mobile, address, dob,
-                  language (en|hi|bn|as), offers_opt_in, offers_opt_in_at, offers_opt_in_source,
+                  language (en|hi|bn|as), reminders_opt_in, reminders_opt_in_at, reminders_opt_in_source,
+                  offers_opt_in, offers_opt_in_at, offers_opt_in_source,
                   opted_out_at, opt_out_reason, notes, source (manual|import), import_id, created_by
 lenders           name (unique), aliases (other names, text[]), active
 brands            name (unique), aliases (other names, text[]), active
@@ -302,7 +307,7 @@ Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for
 1. Sign in
 2. Dashboard, with search
 3. Customers: list with filters, customer page, add or edit customer, add purchase (with an EMI section for finance)
-4. EMIs: due this week, all active plans, finance purchases that need EMI details, update paid amount, send reminder
+4. EMIs: due this week, all active plans, finance purchases that need EMI details, customers who need to agree to reminders, update paid amount, send reminder
 5. Messages: offers list, new offer (choose customers, template, preview and cost, send), message log
 6. Rewards: issue voucher (from a purchase), redeem voucher (by card number), voucher list by status
 7. Activity (admin)
@@ -342,7 +347,7 @@ Build with the defaults below and keep each one a setting.
 | 7 | Which of the 13 Tally company data sets matter? Which fields do the exports actually contain (IMEI, mobile)? | Partly answered by the first sample (8 November 2026): the Silchar sales register has the IMEI (one per phone) and the mobile, typed into the buyer's address, but no EMI details. Import every company's register in that format, one month per file; which companies is still open |
 | 8 | Is Meta business verification done? Who owns the Meta Business portfolio? | Assume not verified; daily limit 250 |
 | 9 | Exact reminder wording, and approval from lenders to send reminders | Informational dealer reminder, not a collection notice |
-| 10 | How is existing customers' consent for offers recorded? | Everyone starts as not opted in; opt-in is captured at the counter or from a "YES" reply |
+| 10 | How is existing customers' consent for offers recorded? | Everyone starts as not opted in; opt-in is captured at the counter or from a "YES" reply, or imported from a consent column in the shop's sheet (3.8) |
 | 11 | Subdomain name and DNS access | e.g. `app.<client-domain>` |
 | 12 | Number of staff accounts, and who gets admin | Proprietor is admin |
 | 13 | Was the cost preview and monthly cap promised to the client? | Build it; it's small |
@@ -356,7 +361,7 @@ Build with the defaults below and keep each one a setting.
 | 21 | The client's VIP card register works the reward out from the "next phone price". Is a voucher's value based on the phone that earned it, or the next one? | Answered (11 November 2026): the phone that earned it, as 3.5 says |
 | 22 | When EMIs are paid in advance, is the number of EMIs the total or only what's left? | Answered (11 November 2026): the total, including those paid in advance (3.3) |
 | 23 | When EMIs are paid in advance, is the "First EMI Due Date" in the shop's sheet the first EMI after those, or the first one they covered? | Answered (12 November 2026): the date of the first EMI the customer pays after those, as 3.3 says |
-| 24 | The shop's sheet records consent to EMI reminders and to offers. Should the app import them, and should reminders need consent? | Not imported. Reminders go to every finance customer who hasn't opted out (3.4); offer consent is recorded in the app (question 10). Needs a decision: Meta's rules (checked 11 November 2026) need opt-in naming the shop before any template message, reminders included; a signed form at the counter counts |
+| 24 | The shop's sheet records consent to EMI reminders and to offers. Should the app import them, and should reminders need consent? | Answered (12 November 2026): yes to both. Reminders go only to customers who agreed (3.4), recorded on the customer form or imported from the sheet's consent columns (3.8). Existing customers get none until their consent is recorded; EMIs → Needs consent lists them |
 
 ## 10. Milestones and acceptance
 

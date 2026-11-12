@@ -9,13 +9,13 @@ export const IMPORT_KINDS: Record<ImportKind, { label: string; description: stri
   customers: {
     label: "Customers and purchases (or a Tally sales register)",
     description:
-      "One row per purchase (or per customer), such as the shop's sales sheet, or a TallyPrime sales register as exported. Customers are matched by mobile number, purchases by IMEI or bill number. EMI columns create or update the EMI plan.",
+      "One row per purchase (or per customer), such as the shop's sales sheet, or a TallyPrime sales register as exported. Customers are matched by mobile number, purchases by IMEI or bill number. EMI columns create or update the EMI plan. A Yes in a consent column records the customer's consent; a No or a blank changes nothing.",
   },
   // The key predates EMI details; it's stored on past imports, so it stays.
   emi_payments: {
     label: "EMI details and paid amounts",
     description:
-      "Adds EMI details to finance purchases already in the app, or updates them and the amount paid so far. Each row is matched to a purchase by agreement number, IMEI, bill number or the customer's mobile number. Cash sales, and rows without EMI details yet, are skipped.",
+      "Adds EMI details to finance purchases already in the app, or updates them and the amount paid so far. Each row is matched to a purchase by agreement number, IMEI, bill number or the customer's mobile number. Cash sales, and rows without EMI details yet, are skipped. A Yes in a consent column records the consent of the customer with the row's mobile number, even on a skipped row; a No or a blank changes nothing.",
   },
 };
 
@@ -35,6 +35,10 @@ const ADVANCE_EMIS = [
   "emis paid in advance",
 ];
 
+// Consent columns, such as the shop's "EMI Reminder Consent" and "Offers Consent".
+const REMINDER_CONSENT = ["emi reminder consent", "emi reminders consent", "reminder consent", "reminders consent", "whatsapp reminder consent", "reminder opt in", "reminders opt in"];
+const OFFERS_CONSENT = ["offers consent", "offer consent", "offers opt in", "offer opt in", "whatsapp offers consent", "marketing consent", "promotional consent"];
+
 export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
   customers: [
     { key: "name", label: "Customer name", group: "Customer", required: true, aliases: ["name", "customer", "customer name", "party", "party name", "ledger", "ledger name", "buyer"] },
@@ -44,6 +48,8 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: "dob", label: "Date of birth", group: "Customer", aliases: ["dob", "date of birth", "birthday", "birth date"] },
     { key: "language", label: "Message language", group: "Customer", aliases: ["language", "lang", "message language"] },
     { key: "notes", label: "Notes", group: "Customer", aliases: ["notes", "note", "remarks", "remark"] },
+    { key: "remindersOptIn", label: "EMI reminder consent", group: "Customer", aliases: REMINDER_CONSENT },
+    { key: "offersOptIn", label: "Offers consent", group: "Customer", aliases: OFFERS_CONSENT },
     { key: "billNo", label: "Bill number", group: "Purchase", aliases: ["bill no", "bill", "bill number", "invoice", "invoice no", "invoice number", "voucher no", "vch no", "vch no."] },
     { key: "purchaseDate", label: "Purchase date", group: "Purchase", aliases: ["date", "bill date", "invoice date", "purchase date", "sale date"] },
     { key: "itemType", label: "Item type (phone or other)", group: "Purchase", aliases: ["item type", "type", "category"] },
@@ -88,6 +94,8 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
       // Only names that mean the sale's type: a lender's report may have "Payment Mode" for how an EMI was paid.
       aliases: ["sale type", "sales type", "cash finance", "cash or finance"],
     },
+    { key: "remindersOptIn", label: "EMI reminder consent", group: "Consent", aliases: REMINDER_CONSENT },
+    { key: "offersOptIn", label: "Offers consent", group: "Consent", aliases: OFFERS_CONSENT },
   ],
 };
 

@@ -90,6 +90,9 @@ export function customerInput(overrides: Record<string, unknown> = {}) {
     dob: null,
     language: "en" as const,
     notes: null,
+    // Most tests send reminders; tests about consent turn this off.
+    remindersOptIn: true,
+    remindersOptInSource: "Signed at counter",
     offersOptIn: false,
     offersOptInSource: null,
     optOut: false,

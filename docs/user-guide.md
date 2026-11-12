@@ -26,17 +26,20 @@ Use the search box at the top of every page. You can type:
    - Untick **This is a phone** for accessories (no IMEI needed).
 4. For a finance sale choose **Finance (EMI)** and fill in the finance company, EMI amount, number of EMIs and first EMI date.
    - If the customer paid some EMIs in advance at the counter, type how many in **EMIs paid in advance**. The number of EMIs is all of them, including those. The first EMI date is the first one due after them. No reminders go out for EMIs paid in advance.
-5. Tick **Customer agreed to receive offers on WhatsApp** only if they said yes, and choose how they agreed.
+5. For every finance sale, ask whether they want EMI reminders on WhatsApp. If they say yes, tick **Customer agreed to get EMI reminders on WhatsApp** and choose how they agreed. Reminders only go to customers who agreed.
+6. Tick **Customer agreed to receive offers on WhatsApp** only if they said yes, and choose how they agreed.
 
 ## EMIs
 
 The **EMIs** page shows what is due this week, what is overdue, and all active plans.
 
+**Needs consent** lists customers with an active EMI plan who haven't agreed to reminders, so none are sent. Ask them when they visit or call, then open the customer, tap *Edit* and tick **Customer agreed to get EMI reminders on WhatsApp**.
+
 **Needs details** lists finance sales with no EMI details yet, such as sales brought in from Tally. Reminders can't go out for them. Tap one, fill in the EMI amount, number of EMIs and first EMI date from the finance company's papers, and save.
 
 - **Update paid amount**: on the customer page, open *Update paid amount* and type the total paid so far, including any EMIs paid in advance, or tap *Record one EMI paid*. The next due date and balance update. When everything is paid, the plan closes by itself.
 - The finance company doesn't tell us about payments, so the paid amount is only as current as the last update. The app shows when it was last updated and by whom.
-- **Send reminder** sends a WhatsApp reminder now. Reminders also go out automatically a few days before each due date.
+- **Send reminder** sends a WhatsApp reminder now. Reminders also go out automatically a few days before each due date. Both only go to customers who agreed to reminders.
 
 Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed without a recorded payment) · **Closed**.
 
@@ -60,7 +63,7 @@ Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed
   - **Workbooks with several sheets**: the app reads the sheet that suits the import and names it at the top. To use another sheet, choose it under **Sheet to import** and tap **Read this sheet**, before the dry run.
   - **From Tally**: export the sales register (TAX INVOICE Register) with item details and IMEIs, the same way as the sample you sent, one month per file. Upload it as it is. The app reads the mobile number and date of birth from the buyer's address, the brand from the item name, and cash or finance from the ledger. The report lists each problem with its row and bill number; correct those bills in Tally and import the file again.
   - **EMI details**: choose *EMI details and paid amounts* for a sheet with the IMEI, bill number, loan number or mobile, plus the EMI amount, number of EMIs and first EMI date (a finance company's report, or a sheet typed at the shop). It adds the details to sales already in the app. A sheet with only the amount paid so far updates that.
-  - **The shop's sales sheet** (the ENTRY sheet of your template): upload the whole workbook as *EMI details and paid amounts* after the month's Tally register. Cash sales, and finance sales whose EMI details aren't filled in yet, are skipped; upload the sheet again once you've filled them in. Write the finance company's name for every finance sale: "Other Finance" can't be imported, because reminders name the company.
+  - **The shop's sales sheet** (the ENTRY sheet of your template): upload the whole workbook as *EMI details and paid amounts* after the month's Tally register. Cash sales, and finance sales whose EMI details aren't filled in yet, are skipped; upload the sheet again once you've filled them in. Write the finance company's name for every finance sale: "Other Finance" can't be imported, because reminders name the company. A Yes in **EMI Reminder Consent** or **Offers Consent** records that consent for the customer with that mobile number, even on a row that is skipped. A No changes nothing: to withdraw consent, untick it on the customer's page.
 - **Activity**: every change (who, what, when, before and after), every voucher and every message. It can't be edited or deleted.
 - **Settings**: reminder timing, message prices and the monthly cap, opt-out words, reward slabs and voucher validity, templates, finance companies and brands, and users.
   - **Other names** (Settings → Lenders and brands): if an import says a finance company or brand isn't recognised, add the name it shows as another name of the right entry, for example `TVS FINANCE` for TVS Credit, then run the dry run again.
