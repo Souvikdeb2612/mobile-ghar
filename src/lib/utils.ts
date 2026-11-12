@@ -12,7 +12,7 @@ export function cleanText(value: unknown): string | null {
   return s === "" ? null : s;
 }
 
-/** Bill, voucher card and VIP card numbers: upper case, no spaces. */
+/** Bill and voucher card numbers: upper case, no spaces. */
 export function normaliseCode(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   const s = String(value).replace(/\s+/g, "").toUpperCase();

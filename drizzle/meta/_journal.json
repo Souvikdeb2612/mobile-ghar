@@ -36,6 +36,13 @@
       "when": 1794413503512,
       "tag": "0004_advance_emis_and_sheets",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794465829224,
+      "tag": "0005_drop_customer_vip_card",
+      "breakpoints": true
     }
   ]
 }

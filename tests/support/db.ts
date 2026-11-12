@@ -88,7 +88,6 @@ export function customerInput(overrides: Record<string, unknown> = {}) {
     altMobile: null,
     address: null,
     dob: null,
-    vipCardNo: null,
     language: "en" as const,
     notes: null,
     offersOptIn: false,

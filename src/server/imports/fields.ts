@@ -42,7 +42,6 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: "altMobile", label: "Alternate mobile", group: "Customer", aliases: ["alternate mobile", "alt mobile", "other mobile", "mobile 2", "phone 2", "alternate number"] },
     { key: "address", label: "Address", group: "Customer", aliases: ["address", "addr", "customer address"] },
     { key: "dob", label: "Date of birth", group: "Customer", aliases: ["dob", "date of birth", "birthday", "birth date"] },
-    { key: "vipCardNo", label: "VIP card number", group: "Customer", aliases: ["vip card", "vip card no", "vip card number", "vip"] },
     { key: "language", label: "Message language", group: "Customer", aliases: ["language", "lang", "message language"] },
     { key: "notes", label: "Notes", group: "Customer", aliases: ["notes", "note", "remarks", "remark"] },
     { key: "billNo", label: "Bill number", group: "Purchase", aliases: ["bill no", "bill", "bill number", "invoice", "invoice no", "invoice number", "voucher no", "vch no", "vch no."] },

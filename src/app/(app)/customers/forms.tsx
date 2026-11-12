@@ -19,7 +19,6 @@ export type CustomerDefaults = {
   altMobile: string | null;
   address: string | null;
   dob: string | null;
-  vipCardNo: string | null;
   language: string;
   notes: string | null;
   offersOptIn: boolean;
@@ -98,7 +97,6 @@ export function CustomerFields({ customer, mobile, isAdmin }: { customer?: Custo
         <TextField name="altMobile" label="Alternate mobile (optional)" type="tel" inputMode="tel" defaultValue={customer?.altMobile ? formatMobile(customer.altMobile) : ""} />
         <SelectField name="language" label="Message language" options={languageOptions} defaultValue={customer?.language ?? "en"} hint="WhatsApp messages use this language when a template exists in it." />
         <TextField name="dob" label="Date of birth (optional)" type="date" defaultValue={customer?.dob} />
-        <TextField name="vipCardNo" label="VIP card number (optional)" defaultValue={customer?.vipCardNo} autoCapitalize="characters" />
       </div>
       <TextareaField name="address" label="Address (optional)" rows={2} defaultValue={customer?.address} />
       <TextareaField name="notes" label="Notes (optional)" rows={2} defaultValue={customer?.notes} />

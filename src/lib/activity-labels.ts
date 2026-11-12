@@ -59,6 +59,7 @@ export const FIELD_LABELS: Record<string, string> = {
   altMobile: "Alternate mobile",
   address: "Address",
   dob: "Date of birth",
+  // Customers had their own VIP card number until 12 November 2026; older activity still shows it.
   vipCardNo: "VIP card",
   language: "Language",
   offersOptIn: "Offers",

@@ -103,3 +103,10 @@ describe("column mapping", () => {
     expect(mappingProblems("customers", { name: "Party Name", mobile: "Party Name" }, headers)).toContain("Each column can only be used for one field.");
   });
 });
+
+describe("VIP cards (SPEC §9 Q5)", () => {
+  it("leaves a VIP card column out of the customer, even from an old saved mapping", () => {
+    expect(autoMap("customers", ["Name", "Mobile", "VIP Card No"], {})).toEqual({ name: "Name", mobile: "Mobile" });
+    expect(autoMap("customers", ["Name", "Mobile", "VIP"], { vipCardNo: "VIP" })).toEqual({ name: "Name", mobile: "Mobile" });
+  });
+});

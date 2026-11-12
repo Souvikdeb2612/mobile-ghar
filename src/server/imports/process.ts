@@ -59,7 +59,6 @@ type CustomerState = {
   altMobile: string | null;
   address: string | null;
   dob: string | null;
-  vipCardNo: string | null;
   language: Language;
   notes: string | null;
   archived: boolean;
@@ -105,7 +104,6 @@ type PlanState = {
 type State = {
   customersByMobile: Map<string, CustomerState>;
   customerById: Map<number, CustomerState>;
-  vipOwner: Map<string, number>;
   purchaseByImei: Map<string, PurchaseState>;
   purchasesByCustomer: Map<number, PurchaseState[]>;
   planByPurchase: Map<number, PlanState>;
@@ -139,7 +137,6 @@ const chunk = <T>(list: T[], size = 1000): T[][] => {
 async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise<State> {
   const mobiles = new Set<string>();
   const imeis = new Set<string>();
-  const vips = new Set<string>();
   const agreements = new Set<string>();
   const bills = new Set<string>();
   for (const r of rows) {
@@ -149,8 +146,6 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
       const i = normaliseImei(r[k]);
       if (/^\d{15}$/.test(i)) imeis.add(i);
     }
-    const v = normaliseCode(r.vipCardNo);
-    if (v) vips.add(v);
     const a = cleanText(r.agreementNo);
     if (a) agreements.add(a);
     const b = normaliseCode(r.billNo);
@@ -160,7 +155,6 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
   const state: State = {
     customersByMobile: new Map(),
     customerById: new Map(),
-    vipOwner: new Map(),
     purchaseByImei: new Map(),
     purchasesByCustomer: new Map(),
     planByPurchase: new Map(),
@@ -199,7 +193,6 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
       altMobile: c.altMobile,
       address: c.address,
       dob: c.dob,
-      vipCardNo: c.vipCardNo,
       language: c.language,
       notes: c.notes,
       archived: Boolean(c.archivedAt),
@@ -209,11 +202,6 @@ async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise
   };
   for (const part of chunk([...mobiles])) {
     for (const c of await db.select().from(customers).where(inArray(customers.mobile, part))) addCustomer(c);
-  }
-  for (const part of chunk([...vips])) {
-    for (const c of await db.select({ id: customers.id, vip: customers.vipCardNo }).from(customers).where(inArray(customers.vipCardNo, part))) {
-      state.vipOwner.set(c.vip!, c.id);
-    }
   }
 
   const purchaseIds = new Set<number>();
@@ -436,14 +424,9 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   if (present(r, "dob") && !dob) errors.push(`Date of birth "${cellText(r.dob ?? null)}" isn't a date.`);
   const language = present(r, "language") ? parseLanguage(r.language ?? null) : null;
   if (present(r, "language") && !language) errors.push(`Language "${cellText(r.language ?? null)}" should be ${Object.values(LANGUAGES).join(", ")}.`);
-  const vipCardNo = normaliseCode(r.vipCardNo);
 
   const existing = mobile ? state.customersByMobile.get(mobile) : undefined;
   if (existing?.archived) errors.push("This customer's record is archived. Restore it before importing.");
-  if (vipCardNo) {
-    const owner = state.vipOwner.get(vipCardNo);
-    if (owner !== undefined && owner !== existing?.id) errors.push(`VIP card ${vipCardNo} belongs to another customer.`);
-  }
 
   const customerValues: CustomerValues = {
     name: name ?? "",
@@ -451,7 +434,6 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
     altMobile,
     address: cleanText(r.address),
     dob,
-    vipCardNo,
     language: language ?? existing?.language ?? "en",
     notes: cleanText(r.notes),
   };
@@ -806,17 +788,13 @@ async function runOps(ops: Op[], state: State, writer: Writer, existingCustomer:
           const s: CustomerState = { id, ...op.values, archived: false };
           state.customersByMobile.set(s.mobile, s);
           state.customerById.set(id, s);
-          if (s.vipCardNo) state.vipOwner.set(s.vipCardNo, id);
         });
         break;
       }
       case "updateCustomer": {
         const before = state.customerById.get(op.id)!;
         await writer.updateCustomer(op.id, op.changes, before);
-        applied.push(() => {
-          Object.assign(before, op.changes);
-          if (op.changes.vipCardNo) state.vipOwner.set(op.changes.vipCardNo, op.id);
-        });
+        applied.push(() => Object.assign(before, op.changes));
         break;
       }
       case "createPurchase": {

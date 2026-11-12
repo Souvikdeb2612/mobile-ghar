@@ -39,7 +39,6 @@ export function findPgError(err: unknown): PgError | null {
 
 const UNIQUE_MESSAGES: Record<string, [string, string?]> = {
   customers_mobile_unique: ["Another customer already has this mobile number.", "mobile"],
-  customers_vip_card_no_unique: ["This VIP card number belongs to another customer.", "vipCardNo"],
   purchase_imeis_pkey: ["This IMEI is already recorded on another purchase.", "imei1"],
   purchases_imei1_unique: ["This IMEI is already recorded on another purchase.", "imei1"],
   purchases_imei2_unique: ["IMEI 2 is already recorded on another purchase.", "imei2"],
