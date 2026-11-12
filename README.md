@@ -59,7 +59,7 @@ npx tsx scripts/search-benchmark.ts             # search timings on the current 
 
 ## Deployment
 
-GitHub Actions runs the checks and builds the Docker image; for now, while Actions can't run on the account, `npm run release` does the same on the developer's Mac. A DigitalOcean droplet runs the image with Postgres and Caddy. See [`docs/deploy.md`](docs/deploy.md). The shop's guide is [`docs/user-guide.md`](docs/user-guide.md).
+GitHub Actions runs the checks and builds the Docker image on every push to `main`; if Actions is down, `npm run release` does the same on the developer's Mac. A DigitalOcean droplet runs the image with Postgres and Caddy. See [`docs/deploy.md`](docs/deploy.md). The shop's guide is [`docs/user-guide.md`](docs/user-guide.md).
 
 ## Repository layout
 

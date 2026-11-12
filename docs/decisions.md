@@ -229,3 +229,7 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 - Not changed yet: the customer's separate VIP card number (SPEC §3.2). It can hold only one card, while a customer earns a card with each qualifying bill. Removing it needs Souvik's decision.
 
 *Why:* The client's answers, passed on by Souvik on 12 November.
+
+**2026-11-12: GitHub Actions builds the releases again.** Every push to `main` runs all the tests and pushes the image to GitHub Container Registry (`sha-…` and `latest`). The droplet runs one with `deploy.sh`, by hand until automatic deploys are turned on (`docs/deploy.md` section 5). `npm run release` on the Mac stays as the fallback for when Actions is down.
+
+*Why:* The Mac route (2026-11-08) was a stopgap while GitHub blocked every Actions job on the account. The block had lifted by the time PR #3 was merged on 8 November, and every push to `main` since has built the image. Souvik asked to switch back on 12 November.
