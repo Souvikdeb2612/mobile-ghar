@@ -244,7 +244,6 @@ export const customers = pgTable(
     altMobile: text("alt_mobile"),
     address: text("address"),
     dob: plainDate("dob"),
-    vipCardNo: text("vip_card_no").unique(),
     language: languageEnum("language").notNull().default("en"),
     offersOptIn: boolean("offers_opt_in").notNull().default(false),
     offersOptInAt: tstz("offers_opt_in_at"),

@@ -114,7 +114,7 @@ describe("importing the shop's sales sheet (SPEC §3.8)", () => {
     const id = await createImportJob(t.db, t.admin, { kind: "customers", fileName: "shop.xlsx", data: await shopWorkbook(sales(), register) });
     await changeImportSheet(t.db, t.admin, id, "ENTRY");
     const mapping = autoMap("customers", (await getImportJob(t.db, id))!.headers, {});
-    expect(mapping.vipCardNo).toBeUndefined();
+    expect(Object.values(mapping)).not.toContain("VIP Customer ID");
     await runDryRun(t.db, t.admin, id, mapping);
     const checked = (await getImportJob(t.db, id))!;
     expect(checked.counts).toEqual({ new: 7, updated: 0, skipped: 0, failed: 1 });

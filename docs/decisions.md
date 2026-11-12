@@ -233,3 +233,7 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 **2026-11-12: GitHub Actions builds the releases again.** Every push to `main` runs all the tests and pushes the image to GitHub Container Registry (`sha-…` and `latest`). The droplet runs one with `deploy.sh`, by hand until automatic deploys are turned on (`docs/deploy.md` section 5). `npm run release` on the Mac stays as the fallback for when Actions is down.
 
 *Why:* The Mac route (2026-11-08) was a stopgap while GitHub blocked every Actions job on the account. The block had lifted by the time PR #3 was merged on 8 November, and every push to `main` since has built the image. Souvik asked to switch back on 12 November.
+
+**2026-11-12: Customers no longer have their own VIP card number (SPEC §3.2, §9 Q5).** The field is gone from the customer form and page, search, the customers import and the database (`customers.vip_card_no`, migration `0005`). A VIP card is the voucher card, so its number is recorded on the voucher, and searching for it still finds the customer. Older activity still shows the field's past values.
+
+*Why:* The client said a phone bought in a price band gets that band's VIP card, so a customer can earn a card with each qualifying bill. One number per customer couldn't hold them all, and it repeated the voucher's card number. Souvik agreed on 12 November. The column is dropped rather than left unused, because there is no production data yet.

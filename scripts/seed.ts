@@ -203,7 +203,6 @@ async function main() {
       altMobile: chance(0.1) ? `+919001${String(i).padStart(6, "0")}` : null,
       address: chance(0.8) ? `House ${between(1, 250)}, ${pick(LOCALITIES)}, Silchar` : null,
       dob: chance(0.3) ? `${between(1965, 2005)}-${String(between(1, 12)).padStart(2, "0")}-${String(between(1, 28)).padStart(2, "0")}` : null,
-      vipCardNo: chance(0.05) ? `VIP${String(i).padStart(6, "0")}` : null,
       language,
       offersOptIn: optedIn,
       offersOptInAt: optedIn ? istToUtc(addDays(today, -between(1, 400)), "12:00") : null,

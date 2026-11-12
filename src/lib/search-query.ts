@@ -26,7 +26,7 @@ export function classifySearch(raw: string): SearchQuery {
     if (mobile) return { kind: "mobile", mobile };
     return { kind: "code", code: normaliseCode(q)! };
   }
-  // Letters and digits with no spaces, e.g. MG/1234 or VIP-0042: a bill or card number.
+  // Letters and digits with no spaces, e.g. MG/1234 or MG-0042: a bill or voucher card number.
   if (/\d/.test(q) && !q.includes(" ")) return { kind: "code", code: normaliseCode(q)! };
   return { kind: "name", name: q };
 }

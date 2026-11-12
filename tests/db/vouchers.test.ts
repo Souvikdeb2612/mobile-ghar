@@ -1,10 +1,11 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addMonthsClamped, todayIST } from "@/lib/dates";
 import { auditLog, vouchers } from "@/server/db/schema";
 import { PermissionError } from "@/server/errors";
 import { createCustomer } from "@/server/services/customers";
 import { createPurchase } from "@/server/services/purchases";
+import { search } from "@/server/services/search";
 import { cancelVoucher, expireVouchers, issueVoucher, redeemVoucher } from "@/server/services/vouchers";
 import { customerInput, freshDatabase, purchaseInput, type TestContext } from "../support/db";
 
@@ -96,5 +97,22 @@ describe("nightly expiry", () => {
     expect(v!.status).toBe("expired");
     const [log] = await t.db.select().from(auditLog).where(and(eq(auditLog.action, "voucher.expired"), eq(auditLog.entityId, String(id))));
     expect(log!.actorId).toBeNull();
+  });
+});
+
+describe("VIP cards (SPEC §9 Q5)", () => {
+  it("finds the customer by the card number on their voucher", async () => {
+    const purchaseId = await buy({ amount: 20_000_00 });
+    await issueVoucher(t.db, t.staff, { purchaseId, cardNo: "MG-0042" });
+    const { query, results } = await search(t.db, "mg-0042");
+    expect(query).toEqual({ kind: "code", code: "MG-0042" });
+    expect(results).toEqual([expect.objectContaining({ customerId, matchedOn: "Voucher card MG-0042 (active)" })]);
+  });
+
+  it("keeps no VIP card number on the customer", async () => {
+    const { rows } = await t.db.execute(
+      sql`select column_name from information_schema.columns where table_name = 'customers' and column_name = 'vip_card_no'`,
+    );
+    expect(rows).toHaveLength(0);
   });
 });

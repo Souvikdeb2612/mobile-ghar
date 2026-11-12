@@ -88,16 +88,6 @@ export const requiredCode = (message: string, max = 40) =>
     return c;
   });
 
-export const optionalCode = (max = 40) =>
-  text.transform((v, ctx) => {
-    const c = normaliseCode(v);
-    if (c !== null && c.length > max) {
-      ctx.addIssue({ code: "custom", message: `Use ${max} characters or fewer.` });
-      return z.NEVER;
-    }
-    return c;
-  });
-
 export const dateField = (message: string, opts: { notFuture?: boolean } = {}) =>
   text.transform((v, ctx) => {
     const t = cleanText(v);
@@ -205,7 +195,6 @@ export const customerSchema = z
     altMobile: optionalMobileField,
     address: optionalMultiline(500),
     dob: optionalDateField({ notFuture: true }),
-    vipCardNo: optionalCode(30),
     language: languageField,
     notes: optionalMultiline(2000),
     offersOptIn: checkboxField,

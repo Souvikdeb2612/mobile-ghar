@@ -106,7 +106,6 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           <DefinitionList
             items={[
               ["Alternate mobile", c.altMobile ? formatMobile(c.altMobile) : null],
-              ["VIP card", c.vipCardNo],
               ["Date of birth", c.dob ? formatPlainDate(c.dob) : null],
               ["Message language", LANGUAGES[c.language]],
               ["Offers on WhatsApp", c.offersOptIn ? `Agreed ${c.offersOptInAt ? formatPlainDate(c.offersOptInAt.toISOString().slice(0, 10)) : ""} (${c.offersOptInSource ?? "no source"})` : "Not agreed"],

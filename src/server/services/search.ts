@@ -36,7 +36,7 @@ function billMatches(code: string) {
 }
 
 async function byCode(db: DbOrTx, code: string): Promise<SearchResult[]> {
-  const [bills, vipCards, voucherCards] = await Promise.all([
+  const [bills, voucherCards] = await Promise.all([
     db
       .select({
         customerId: customers.id,
@@ -54,10 +54,6 @@ async function byCode(db: DbOrTx, code: string): Promise<SearchResult[]> {
       .orderBy(desc(purchases.purchaseDate), desc(purchases.id))
       .limit(20),
     db
-      .select({ customerId: customers.id, name: customers.name, mobile: customers.mobile })
-      .from(customers)
-      .where(and(eq(customers.vipCardNo, code), isNull(customers.archivedAt))),
-    db
       .select({ customerId: customers.id, name: customers.name, mobile: customers.mobile, status: vouchers.status })
       .from(vouchers)
       .innerJoin(customers, eq(customers.id, vouchers.customerId))
@@ -71,7 +67,6 @@ async function byCode(db: DbOrTx, code: string): Promise<SearchResult[]> {
       purchaseId: b.purchaseId,
       matchedOn: `Bill ${b.billNo}${b.model ? ` · ${[b.brandName, b.model].filter(Boolean).join(" ")}` : ""}`,
     })),
-    ...vipCards.map((c) => ({ ...c, matchedOn: `VIP card ${code}` })),
     ...voucherCards.map((c) => ({ customerId: c.customerId, name: c.name, mobile: c.mobile, matchedOn: `Voucher card ${code} (${c.status})` })),
   ];
 }
