@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDays, addMonthsClamped } from "@/lib/dates";
 import { customers, emiPlans, emiReminders, messages, settings } from "@/server/db/schema";
 import { resetEnvCache } from "@/server/env";
-import { createCustomer } from "@/server/services/customers";
+import { createCustomer, updateCustomer } from "@/server/services/customers";
 import { updatePlanTerms } from "@/server/services/emis";
 import { createPurchase } from "@/server/services/purchases";
 import { SETTING_DEFAULTS } from "@/server/settings";
@@ -97,6 +97,31 @@ describe("automatic EMI reminders", () => {
   });
 });
 
+describe("consent to EMI reminders (SPEC §3.4)", () => {
+  const noConsent = { remindersOptIn: false, remindersOptInSource: null };
+
+  it("reminds only customers who agreed, and refuses a manual reminder without consent", async () => {
+    const agreed = await planDueOn(addDays(TODAY, 3));
+    const notAgreed = await planDueOn(addDays(TODAY, 3), noConsent);
+    await scheduleReminders(t.db, NOW);
+    expect(await remindersFor(agreed.planId)).toHaveLength(1);
+    expect(await remindersFor(notAgreed.planId)).toHaveLength(0);
+    await expect(t.db.transaction((tx) => requestManualReminder(tx, t.staff, notAgreed.planId, SETTING_DEFAULTS.messaging))).rejects.toThrow(
+      /hasn't agreed to EMI reminders/,
+    );
+  });
+
+  it("doesn't send a waiting reminder once the customer withdraws consent", async () => {
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 23));
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    await updateCustomer(t.db, t.staff, customerId, customerInput({ mobile: c!.mobile, ...noConsent, baselineRemindersOptIn: "1" }));
+    await dispatchMessages(t.db, { sender: async () => ({ ok: true, wamid: "never" }), now: () => NOW });
+    const [m] = await t.db.select().from(messages).where(eq(messages.id, id));
+    expect(m).toMatchObject({ status: "skipped", errorCode: "no_reminder_consent" });
+  });
+});
+
 describe("sending", () => {
   it("records a dry run without sending anything", async () => {
     const { planId } = await planDueOn(addDays(TODAY, 20));
@@ -176,6 +201,22 @@ describe("webhook", () => {
       [m] = await t.db.select().from(messages).where(eq(messages.id, queued));
       expect(m!.status).toBe("skipped");
     }
+  });
+});
+
+describe("offers withdrawn in WhatsApp", () => {
+  it("turns offers off when Meta reports the customer stopped marketing messages, and records when", async () => {
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 24), { offersOptIn: true, offersOptInSource: "Signed at counter" });
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    await t.db.update(messages).set({ status: "sent", wamid: "wamid.stopped", sentAt: NOW }).where(eq(messages.id, id));
+    const failed = { id: "wamid.stopped", status: "failed", timestamp: "1793000200", errors: [{ code: 131050, title: "User stopped marketing messages" }] };
+    await processWebhook(
+      t.db,
+      webhookPayloadSchema.parse({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { statuses: [failed], messages: [] } }] }] }),
+    );
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    expect(c).toMatchObject({ offersOptIn: false, offersOptInSource: null, remindersOptIn: true });
+    expect(c!.offersWithdrawnAt).toBeInstanceOf(Date);
   });
 });
 

@@ -5,14 +5,15 @@
  * (SPEC §3.3). Synthetic data only.
  */
 import ExcelJS from "exceljs";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { brands, emiPlans, importJobs, purchases } from "@/server/db/schema";
+import { auditLog, brands, customers, emiPlans, importJobs, inboundEvents, purchases } from "@/server/db/schema";
 import { autoMap } from "@/server/imports/fields";
 import { parseImportFile } from "@/server/imports/parse";
 import { changeImportSheet, confirmImport, createImportJob, executeImportJob, getImportJob, runDryRun } from "@/server/imports/run";
+import { createCustomer } from "@/server/services/customers";
 import { updatePaidAmount } from "@/server/services/emis";
-import { freshDatabase, type TestContext } from "../support/db";
+import { customerInput, freshDatabase, type TestContext } from "../support/db";
 import { SALES_HEADER, shopWorkbook, type SalesRow } from "../support/shop-sheet";
 import { fakeImei, type TallyBill } from "../support/tally";
 
@@ -46,8 +47,8 @@ const emi = (amount: number, tenure: number, advance?: number): SalesRow => ({
 function sales(filledLater = false): SalesRow[] {
   return [
     sale(1, { "Purchase Date": "2026-10-26", Brand: "Samsung", "Phone Model": "Galaxy A17 5G", "Storage / Variant": "6/128GB", ...finance("Bajaj Finance"), "Selling Price (₹)": 24999, "Down Payment (₹)": 2000, "IMEI / Serial": Number(imei[0]), ...emi(2375, 10, 2) }),
-    sale(2, { "Purchase Date": "2026-10-26", Brand: "Vivo", "Phone Model": "Y29", ...finance("HDB Financial Services"), "Selling Price (₹)": 18999, "Down Payment (₹)": 1297, "IMEI / Serial": Number(imei[1]), ...emi(3283, 6, filledLater ? 1 : undefined) }),
-    sale(3, { "Purchase Date": "2026-10-27", Brand: "Samsung", "Phone Model": "Galaxy M15", "Sale Type": "Cash", "Selling Price (₹)": 13999, "IMEI / Serial": Number(imei[2]) }),
+    sale(2, { "Purchase Date": "2026-10-26", "EMI Reminder Consent": "No", Brand: "Vivo", "Phone Model": "Y29", ...finance("HDB Financial Services"), "Selling Price (₹)": 18999, "Down Payment (₹)": 1297, "IMEI / Serial": Number(imei[1]), ...emi(3283, 6, filledLater ? 1 : undefined) }),
+    sale(3, { "Purchase Date": "2026-10-27", "Offers Consent": "Yes", Brand: "Samsung", "Phone Model": "Galaxy M15", "Sale Type": "Cash", "Selling Price (₹)": 13999, "IMEI / Serial": Number(imei[2]) }),
     sale(4, { "Purchase Date": "2026-10-27", Brand: "Vivo", "Phone Model": "T4", ...finance("Bajaj Finance"), "Selling Price (₹)": 21999, "Down Payment (₹)": 3000, "IMEI / Serial": Number(imei[3]), ...(filledLater ? emi(1500, 6, 1) : {}) }),
     sale(5, { "Purchase Date": "2026-10-28", Brand: "Samsung", "Phone Model": "Galaxy A07", ...finance("Other Finance"), "Selling Price (₹)": 9999, "Down Payment (₹)": 1000, "IMEI / Serial": Number(imei[4]), ...emi(1500, 6) }),
     sale(6, { "Purchase Date": "2026-10-28", Brand: "OTHERS", "Phone Model": "Feature Phone F1", "Sale Type": "Cash", "Selling Price (₹)": 1499 }),
@@ -66,6 +67,8 @@ async function importNow(id: number) {
   const [job] = await t.db.select().from(importJobs).where(eq(importJobs.id, id));
   return job!;
 }
+const mobileOf = (n: number) => `+91${9000080000 + n}`;
+const customerOf = async (n: number) => (await t.db.select().from(customers).where(eq(customers.mobile, mobileOf(n))))[0]!;
 const purchaseByBill = async (billNo: string) => (await t.db.select().from(purchases).where(eq(purchases.billNo, billNo)).orderBy(asc(purchases.id)))[0]!;
 const planFor = async (billNo: string) => (await t.db.select().from(emiPlans).where(eq(emiPlans.purchaseId, (await purchaseByBill(billNo)).id)))[0];
 
@@ -144,6 +147,11 @@ describe("importing the shop's sales sheet (SPEC §3.8)", () => {
     expect((await purchaseByBill("S/6")).brandId).toBeNull();
     const row6 = job.report!.rows.find((r) => r.ref === "S/6")!;
     expect(row6.reasons.join(" ")).toMatch(/"OTHERS" doesn't name a brand/);
+
+    // A Yes in a consent column records it; a No records nothing.
+    expect(await customerOf(1)).toMatchObject({ remindersOptIn: true, remindersOptInSource: "Imported from a sheet", offersOptIn: false });
+    expect(await customerOf(2)).toMatchObject({ remindersOptIn: false, remindersOptInSource: null });
+    expect(await customerOf(3)).toMatchObject({ offersOptIn: true, offersOptInSource: "Imported from a sheet" });
   });
 
   it("adds EMI details from the same sheet later, skipping cash sales and rows not filled in yet", async () => {
@@ -181,5 +189,90 @@ describe("importing the shop's sales sheet (SPEC §3.8)", () => {
     await expect(updatePaidAmount(t.db, t.staff, plan.id, 2_375_00)).rejects.toThrow(/2 EMIs paid in advance/);
     await updatePaidAmount(t.db, t.staff, plan.id, 2_375_00 * 3);
     expect(await planFor("S/1")).toMatchObject({ paidAmountPaise: 2_375_00 * 3, nextDueDate: "2027-01-02" });
+  });
+});
+
+describe("consent in the shop's sales sheet (SPEC §3.8, §9 Q24)", () => {
+  const noConsent = { remindersOptIn: false, remindersOptInAt: null, remindersOptInSource: null };
+  const recordedReminders = "Recorded the customer's consent to EMI reminders.";
+
+  it("records a Yes from the EMI details import, even on rows it skips, and never adds back consent withdrawn in the app", async () => {
+    await createCustomer(t.db, t.staff, customerInput({ mobile: mobileOf(21), remindersOptIn: false, remindersOptInSource: null }));
+    await createCustomer(t.db, t.staff, customerInput({ mobile: mobileOf(22) })); // already agreed to reminders
+    await createCustomer(t.db, t.staff, customerInput({ mobile: mobileOf(23), remindersOptIn: false, remindersOptInSource: null }));
+    const archivedId = await createCustomer(t.db, t.staff, customerInput({ mobile: mobileOf(25), remindersOptIn: false, remindersOptInSource: null }));
+    await t.db.update(customers).set({ archivedAt: new Date() }).where(eq(customers.id, archivedId));
+    // From the imports above: S/1's and S/3's customers were never asked; S/4's withdrew on their page on 10 November.
+    await t.db.update(customers).set(noConsent).where(inArray(customers.mobile, [mobileOf(1), mobileOf(3)]));
+    await t.db.update(customers).set({ ...noConsent, remindersWithdrawnAt: new Date("2026-11-10T06:00:00Z") }).where(eq(customers.mobile, mobileOf(4)));
+
+    const later = sales(true);
+    const rows = [
+      later[0]!, // S/1, whose plan is up to date
+      later[3]!, // S/4
+      { ...later[2]!, "Mobile Number": 9000089999 }, // S/3, a cash sale typed with a mobile that isn't a customer's: found by its IMEI
+      sale(21, { "Purchase Date": "2026-10-30", "Sale Type": "Cash", "Selling Price (₹)": 13999, "Offers Consent": "Yes" }),
+      sale(22, { "Purchase Date": "2026-10-30", ...finance("Bajaj Finance"), "Selling Price (₹)": 20999, "EMI Reminder Consent": "No" }),
+      sale(23, { "Purchase Date": "2026-10-30", "Sale Type": "Cash", "Selling Price (₹)": 999, "EMI Reminder Consent": "Maybe" }),
+      sale(24, { "Purchase Date": "2026-10-30", "Sale Type": "Cash", "Selling Price (₹)": 999 }),
+      sale(25, { "Purchase Date": "2026-10-30", "Sale Type": "Cash", "Selling Price (₹)": 999 }),
+    ];
+    const id = await createImportJob(t.db, t.admin, { kind: "emi_payments", fileName: "shop-consent.xlsx", data: await shopWorkbook(rows, register) });
+    await runDryRun(t.db, t.admin, id, autoMap("emi_payments", (await getImportJob(t.db, id))!.headers, {}));
+    expect((await getImportJob(t.db, id))!.counts).toEqual({ new: 0, updated: 3, skipped: 5, failed: 0 });
+    expect((await customerOf(21)).remindersOptIn).toBe(false); // the dry run writes nothing
+
+    const done = await importNow(id);
+    expect(done.counts).toEqual({ new: 0, updated: 3, skipped: 5, failed: 0 });
+    const reasons = Object.fromEntries(done.report!.rows.map((r) => [r.ref, r.reasons]));
+    expect(reasons["S/1"]).toEqual([recordedReminders]);
+    expect(reasons["S/4"]).toEqual([
+      "Already up to date.",
+      "The customer withdrew consent to EMI reminders on 10 Nov 2026, so the sheet's Yes wasn't recorded. If they agree again, tick it on their page.",
+    ]);
+    expect(reasons["S/3"]).toEqual(["Cash sale, so it has no EMI plan.", recordedReminders]);
+    expect(reasons["S/21"]).toEqual(["Cash sale, so it has no EMI plan.", "Recorded the customer's consent to EMI reminders and offers."]);
+    expect(reasons["S/22"]).toEqual(["No EMI details in this row yet."]);
+    expect(reasons["S/23"]).toEqual(["Cash sale, so it has no EMI plan.", 'EMI reminder consent "Maybe" isn\'t Yes or No, so it was left as it was.']);
+    expect(reasons["S/24"]).toEqual(["Cash sale, so it has no EMI plan.", "The consent wasn't recorded, because the row's mobile number doesn't match a customer."]);
+    expect(reasons["S/25"]).toEqual(["Cash sale, so it has no EMI plan.", "The consent wasn't recorded, because the customer's record is archived."]);
+
+    const c21 = await customerOf(21);
+    expect(c21).toMatchObject({ remindersOptIn: true, offersOptIn: true, remindersOptInSource: "Imported from a sheet", offersOptInSource: "Imported from a sheet" });
+    expect(c21.remindersOptInAt).toBeInstanceOf(Date);
+    expect(await customerOf(1)).toMatchObject({ remindersOptIn: true, remindersOptInSource: "Imported from a sheet" });
+    expect(await customerOf(3)).toMatchObject({ remindersOptIn: true });
+    expect(await customerOf(4)).toMatchObject({ remindersOptIn: false }); // withdrawn stays withdrawn
+    expect(await customerOf(22)).toMatchObject({ remindersOptIn: true, remindersOptInSource: "Signed at counter" });
+    expect(await customerOf(23)).toMatchObject({ remindersOptIn: false });
+    expect(await customerOf(25)).toMatchObject({ remindersOptIn: false });
+    const logs = await t.db.select().from(auditLog).where(eq(auditLog.customerId, c21.id));
+    expect(logs.find((l) => l.action === "customer.updated")!.after).toMatchObject({ remindersOptIn: true, offersOptIn: true, importId: id });
+  });
+
+  it("keeps a WhatsApp YES the number sent before it was a customer, when the number is on two rows", async () => {
+    await t.db.insert(inboundEvents).values({ wamid: "wamid.consent.yes", fromMobile: mobileOf(30), receivedAt: new Date("2026-11-01T05:00:00Z"), isOptIn: true, keyword: "YES" });
+    const rows = [
+      sale(30, { "Purchase Date": "2026-10-30", Brand: "Samsung", "Phone Model": "Charger", "Sale Type": "Cash", "Selling Price (₹)": 999 }),
+      sale(31, {
+        "Purchase Date": "2026-10-31",
+        "Customer Name": "Test Sheet 30",
+        "Mobile Number": 9000080030,
+        Brand: "Samsung",
+        "Phone Model": "Cable",
+        "Sale Type": "Cash",
+        "Selling Price (₹)": 499,
+        "Offers Consent": "Yes",
+      }),
+    ];
+    const id = await createImportJob(t.db, t.admin, { kind: "customers", fileName: "shop-yes.xlsx", data: await shopWorkbook(rows, register) });
+    await changeImportSheet(t.db, t.admin, id, "ENTRY");
+    await runDryRun(t.db, t.admin, id, autoMap("customers", (await getImportJob(t.db, id))!.headers, {}));
+    const done = await importNow(id);
+    expect(done.counts).toMatchObject({ new: 2, failed: 0 });
+    const c = await customerOf(30);
+    expect(c).toMatchObject({ offersOptIn: true, offersOptInSource: 'Replied "YES" on WhatsApp', remindersOptIn: true });
+    const logs = await t.db.select().from(auditLog).where(eq(auditLog.customerId, c.id));
+    expect(logs.map((l) => l.action)).not.toContain("customer.updated");
   });
 });

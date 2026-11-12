@@ -78,6 +78,7 @@ At scaffold time, use the latest stable versions and pin them.
 - Outside production, `WHATSAPP_SEND_MODE` must be `dry-run` or `allowlist`. In `allowlist` mode, only numbers in `WHATSAPP_TEST_ALLOWLIST` receive messages.
 - EMI reminder templates (utility) contain no promotional content. Meta bills mixed templates as marketing.
 - Offers only go to customers who have opted in and haven't opted out. Opt-outs take effect immediately and stop all messages.
+- EMI reminders only go to customers who agreed to them (`reminders_opt_in`) and haven't opted out. Meta needs opt-in before any template message.
 - Never write to the client's TallyPrime or its files. We only read exports the client gives us.
 - Ask before adding any paid third-party service.
 

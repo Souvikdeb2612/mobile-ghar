@@ -64,4 +64,15 @@ describe("customer form", () => {
     expect(customerSchema.parse({ name: " Rahul  Das ", mobile: "90000 12345" })).toMatchObject({ name: "Rahul Das", mobile: "+919000012345", language: "en", offersOptIn: false });
     expect(customerSchema.safeParse({ name: "Rahul", mobile: "9000012345", offersOptIn: "on" }).success).toBe(false);
   });
+
+  it("starts without consent to EMI reminders, and needs a source for it", () => {
+    expect(customerSchema.parse({ name: "Rahul", mobile: "9000012345" })).toMatchObject({ remindersOptIn: false });
+    const missing = customerSchema.safeParse({ name: "Rahul", mobile: "9000012345", remindersOptIn: "on" });
+    expect(missing.success).toBe(false);
+    expect(missing.error?.issues[0]?.path).toEqual(["remindersOptInSource"]);
+    expect(customerSchema.parse({ name: "Rahul", mobile: "9000012345", remindersOptIn: "on", remindersOptInSource: "Signed at counter" })).toMatchObject({
+      remindersOptIn: true,
+      remindersOptInSource: "Signed at counter",
+    });
+  });
 });

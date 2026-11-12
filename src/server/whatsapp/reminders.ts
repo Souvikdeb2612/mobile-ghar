@@ -2,7 +2,8 @@
  * Automatic EMI reminders (SPEC §3.4): a set number of days before each due
  * date, from the admin's send time (IST), at most one of each kind per
  * instalment and per due date (changing the EMIs paid in advance renumbers
- * instalments, not their dates). With more reminders than the daily limit allows, some go out a
+ * instalments, not their dates), and only to customers who agreed to EMI
+ * reminders. With more reminders than the daily limit allows, some go out a
  * few days early (see lib/reminder-plan.ts).
  */
 import { and, asc, eq, gt, gte, inArray, isNull, lte, sql } from "drizzle-orm";
@@ -28,6 +29,7 @@ const eligible = (today: PlainDate) => [
   isNull(purchases.archivedAt),
   isNull(customers.archivedAt),
   isNull(customers.optedOutAt),
+  eq(customers.remindersOptIn, true),
   gt(emiPlans.nextDueDate, today),
 ];
 
@@ -128,6 +130,7 @@ export async function scheduleReminders(db: Db, now = new Date()): Promise<Remin
           isNull(purchases.archivedAt),
           isNull(customers.archivedAt),
           isNull(customers.optedOutAt),
+          eq(customers.remindersOptIn, true),
           eq(emiPlans.nextDueDate, today),
           sql`not exists (select 1 from emi_reminders r where r.emi_plan_id = ${ref(emiPlans.id)} and r.kind = 'second' and (r.instalment_no = ${nextInstalmentSql} or r.due_date = ${ref(emiPlans.nextDueDate)}))`,
         ),

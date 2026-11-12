@@ -24,6 +24,7 @@ const VIEWS: Array<{ key: View; label: string }> = [
   { key: "active", label: "All active" },
   { key: "closed", label: "Closed" },
   { key: "missing", label: "Needs details" },
+  { key: "consent", label: "Needs consent" },
 ];
 const COLS = "md:grid-cols-[1.8fr_1.4fr_1fr_1fr_1fr]";
 const MISSING_COLS = "md:grid-cols-[1.8fr_1.8fr_1fr_1fr]";
@@ -61,7 +62,9 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
             ? `Instalments due ${formatPlainDate(today)} to ${formatPlainDate(addDays(today, 6))}`
             : missing
               ? "Finance purchases with no EMI details yet, so no reminders can be sent. Open one to add its EMI details."
-              : "Paid amounts are only as current as the last update by staff or import."
+              : view === "consent"
+                ? "Customers who haven't agreed to EMI reminders on WhatsApp, so none are sent. Ask them, then tick the box on their page."
+                : "Paid amounts are only as current as the last update by staff or import."
         }
       />
       <LinkTabs current={view} tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: withParams("/emis", { ...params, view: undefined }, { view: v.key }) }))} />
@@ -151,8 +154,22 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
             {list.total.toLocaleString("en-IN")} plan{list.total === 1 ? "" : "s"}
           </p>
           {list.rows.length === 0 ? (
-            <EmptyState title={view === "week" ? "No EMIs due in the next 7 days" : view === "overdue" ? "Nothing overdue" : "No plans here"}>
-              {filtered ? "Try removing a filter." : "Plans appear here when a finance purchase is added or imported."}
+            <EmptyState
+              title={
+                view === "week"
+                  ? "No EMIs due in the next 7 days"
+                  : view === "overdue"
+                    ? "Nothing overdue"
+                    : view === "consent"
+                      ? "Every customer with an active plan has agreed to reminders"
+                      : "No plans here"
+              }
+            >
+              {filtered
+                ? "Try removing a filter."
+                : view === "consent"
+                  ? "Customers who haven't agreed to EMI reminders show up here."
+                  : "Plans appear here when a finance purchase is added or imported."}
             </EmptyState>
           ) : (
             <ListTable head={["Customer", "Phone and lender", "Next due", "EMI", "Balance"]} columns={COLS}>
@@ -161,6 +178,7 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
                   <div className="min-w-0">
                     <p className="truncate font-medium">
                       {r.customerName} {r.optedOutAt && <Badge tone="warning">Opted out</Badge>}
+                      {!r.optedOutAt && !r.remindersOptIn && r.status === "active" && <Badge tone="warning">No consent</Badge>}
                     </p>
                     <p className="text-sm text-muted-foreground">{formatMobile(r.mobile)}</p>
                   </div>

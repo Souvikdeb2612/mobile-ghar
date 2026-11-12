@@ -14,6 +14,7 @@ const SKIP_REASONS: Record<string, string> = {
   not_allowlisted: "Not on test allowlist",
   opted_out: "Opted out",
   not_opted_in: "Not opted in",
+  no_reminder_consent: "No reminder consent",
   archived: "Archived",
   plan_closed: "Plan closed",
   plan_archived: "Plan archived",

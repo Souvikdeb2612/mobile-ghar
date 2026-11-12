@@ -197,6 +197,8 @@ export const customerSchema = z
     dob: optionalDateField({ notFuture: true }),
     language: languageField,
     notes: optionalMultiline(2000),
+    remindersOptIn: checkboxField,
+    remindersOptInSource: optionalText(100),
     offersOptIn: checkboxField,
     offersOptInSource: optionalText(100),
     optOut: checkboxField,
@@ -204,11 +206,19 @@ export const customerSchema = z
     // What the edit form showed when it was opened ("1" or "0"), so saving an
     // old form doesn't undo an opt-out or opt-in that arrived meanwhile.
     baselineOptOut: z.enum(["0", "1"]).optional(),
+    baselineRemindersOptIn: z.enum(["0", "1"]).optional(),
     baselineOffersOptIn: z.enum(["0", "1"]).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.altMobile && v.altMobile === v.mobile) {
       ctx.addIssue({ code: "custom", path: ["altMobile"], message: "This is the same as the main mobile number." });
+    }
+    if (v.remindersOptIn && !v.remindersOptInSource) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["remindersOptInSource"],
+        message: "Say how the customer agreed, e.g. signed at counter.",
+      });
     }
     if (v.offersOptIn && !v.offersOptInSource) {
       ctx.addIssue({

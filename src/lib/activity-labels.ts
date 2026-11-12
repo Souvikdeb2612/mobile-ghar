@@ -62,6 +62,8 @@ export const FIELD_LABELS: Record<string, string> = {
   // Customers had their own VIP card number until 12 November 2026; older activity still shows it.
   vipCardNo: "VIP card",
   language: "Language",
+  remindersOptIn: "EMI reminders",
+  remindersOptInSource: "Reminders consent source",
   offersOptIn: "Offers",
   offersOptInSource: "Offers consent source",
   optedOutAt: "Opted out",
