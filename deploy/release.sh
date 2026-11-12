@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds a release on the developer's Mac while GitHub Actions can't run on the
-# account (docs/decisions.md, 2026-11-08). See `npm run release -- --help`.
+# Builds a release on the developer's Mac, the fallback for when GitHub Actions
+# is down (docs/decisions.md, 2026-11-08 and 2026-11-12).
+# See `npm run release -- --help`.
 # Written for macOS's bash 3.2: no arrays, no newer expansions.
 set -euo pipefail
 
