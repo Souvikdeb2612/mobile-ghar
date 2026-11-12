@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { excelSerialToDate, normaliseHeader, parseFlexibleDate, parseLanguage, parsePaymentType } from "@/lib/import-values";
+import { excelSerialToDate, isCatchAllName, normaliseHeader, parseFlexibleDate, parseLanguage, parsePaymentType } from "@/lib/import-values";
 import { autoMap, mappingProblems } from "@/server/imports/fields";
+import { SALES_HEADER } from "../support/shop-sheet";
 
 describe("reading spreadsheet values", () => {
   it.each([
@@ -33,6 +34,11 @@ describe("reading spreadsheet values", () => {
     expect(parseLanguage("Assamese")).toBe("as");
     expect(parseLanguage("French")).toBeNull();
   });
+
+  it("knows a sheet's catch-all choices, which name no brand or company", () => {
+    for (const v of ["OTHERS", "Other", "Other Finance", "other  brand", "Others Finance Company"]) expect(isCatchAllName(v)).toBe(true);
+    for (const v of ["Bajaj Finance", "Otherworld Mobiles", "Other Finance Ltd", ""]) expect(isCatchAllName(v)).toBe(false);
+  });
 });
 
 describe("column mapping", () => {
@@ -48,6 +54,42 @@ describe("column mapping", () => {
       imei1: "IMEI",
       amount: "Amount",
       lender: "Financer",
+    });
+  });
+
+  it("recognises the shop's sales sheet, apart from its VIP customer ID", () => {
+    const headers = [...SALES_HEADER];
+    expect(normaliseHeader("Selling Price (₹)")).toBe("selling price");
+    const customers = autoMap("customers", headers, {});
+    expect(customers).toEqual({
+      name: "Customer Name",
+      mobile: "Mobile Number",
+      billNo: "Bill Number",
+      purchaseDate: "Purchase Date",
+      brand: "Brand",
+      model: "Phone Model",
+      variant: "Storage / Variant",
+      colour: "Colour",
+      imei1: "IMEI / Serial",
+      amount: "Selling Price (₹)",
+      paymentType: "Sale Type",
+      lender: "Finance Company",
+      downPayment: "Down Payment (₹)",
+      emiAmount: "Monthly EMI (₹)",
+      tenureMonths: "EMI Tenure (Months)",
+      advanceEmis: "Advance EMI Count (Manual)",
+      firstDueDate: "First EMI Due Date",
+    });
+    expect(autoMap("emi_payments", headers, {})).toEqual({
+      imei1: "IMEI / Serial",
+      billNo: "Bill Number",
+      mobile: "Mobile Number",
+      emiAmount: "Monthly EMI (₹)",
+      tenureMonths: "EMI Tenure (Months)",
+      advanceEmis: "Advance EMI Count (Manual)",
+      firstDueDate: "First EMI Due Date",
+      downPayment: "Down Payment (₹)",
+      paymentType: "Sale Type",
     });
   });
 

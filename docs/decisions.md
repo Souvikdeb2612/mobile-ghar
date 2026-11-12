@@ -168,7 +168,7 @@ Only commits on `origin/main` are deployed. `deploy.sh` uses a copied image (a n
 - A register must have the Gross Total and Value columns and at least one item line, or the upload is refused with what to show in Tally.
 - The report gives each row's spreadsheet row and bill number. One file per company per month keeps files well under the 10 MB and 50,000-row limits.
 - Message language stays English for imported customers (SPEC §3.2 default), although most Silchar customers speak Bengali (Q20).
-*Why:* Asking the shop to reshape Tally exports for 13 companies would be slow and error-prone, and this layout is Tally's standard register. Checked against the sample in a throwaway database: 49 purchases for 48 customers imported, with brand, lender and variant on all of them. The 3 failed rows (two IMEI typos and a 9-digit mobile) are for the client to correct in Tally. A re-import created nothing new.
+*Why:* Asking the shop to reshape Tally exports for 13 companies would be slow and error-prone, and this layout is Tally's standard register. Checked against the sample in a throwaway database: 49 purchases for 48 customers imported, with brand, lender and variant on all of them. The 3 failed rows (two IMEI typos and a 9-digit mobile) are typos in the sample, which is dummy data (corrected 11 November). A re-import created nothing new.
 
 **2026-11-08: A plain sheet's header row is the first row with two or more different values.** Title rows above it, such as a company name across merged cells, are skipped, and report row numbers count from the real sheet row.
 *Why:* Before this, a title row was taken as the header row, which left only its own columns to map.
@@ -180,3 +180,45 @@ Only commits on `origin/main` are deployed. `deploy.sh` uses a copied image (a n
 
 EMIs → Needs details lists finance purchases that have no plan, newest first. Each opens the purchase to add its details.
 *Why:* Tally has no EMI details, and reminders need them (SPEC §9 Q17). This takes a lender's report or a sheet typed by staff, and the list shows staff what is left to fill in.
+
+**2026-11-11: The client's sample files are dummy data, shared for their layouts and rules.** Their values, and the typos in them, mean nothing, so the client isn't asked to correct anything. Test data in the repo stays synthetic, because the dummy mobile numbers look real.
+*Why:* Souvik confirmed it on 11 November, after the client sent a workbook with the Tally register, its sales sheet ("ENTRY") and its VIP card register ("REWARDS").
+
+**2026-11-11: Client answers on vouchers, the number of EMIs and EMI details (SPEC §9 Q17, Q21, Q22).**
+- A voucher's value comes from the price of the phone that earned it, not the next phone, as SPEC §3.5 says. Nothing changes.
+- The number of EMIs is the total, including any paid in advance.
+- The shop has EMI details written down for some current finance customers, and will keep them for every finance sale from now on, in its sales sheet.
+
+*Why:* The client's answers, passed on by Souvik on 11 November.
+
+**2026-11-11: EMI plans record EMIs paid in advance (SPEC §3.3).**
+- A plan has "EMIs paid in advance" (default 0). They are instalments 1 to A, count as paid and get no reminders.
+- The amount paid includes them, so it can't be less than EMI amount × A.
+- When a plan is added, or its terms change, without an amount paid being given (the purchase form, or a sheet with no paid column), the advance EMIs are worked out for the new terms and what was paid beyond the old ones is kept. Adding 2 advance EMIs to a plan with one EMI recorded gives 3 paid, and the next due date stays. An import only overwrites the amount paid when the file gives one, so a payment staff record while it runs is kept.
+- Each kind of automatic reminder goes out once per due date as well as once per instalment. Changing the advance EMIs renumbers the instalments but not their dates, so a reminder already sent for a date isn't sent again.
+- The first EMI date is the first EMI due after the purchase, after the advance ones. Instalment n is due on the first EMI date plus n − A − 1 months. Plans without advance EMIs are unchanged.
+- Balance, closing and reminders still follow the amount paid.
+
+*Why:* The shop's sheet has an advance EMI count, and the client said the number of EMIs includes them. Without this, reminders would go out for EMIs already paid. The first EMI date is read as the first EMI the customer pays after the sale: it is the date on the lender's papers, and the sheet calls it "due". The dummy rows disagree with each other on this, so it is SPEC §9 Q23. If the client means the other date, only how the form and imports read it changes.
+
+**2026-11-11: An import reads the workbook sheet that fits it best, and the admin can choose another (SPEC §3.8).**
+- A new upload considers the sheets with data: the visible ones, or the hidden ones if no visible sheet has data.
+- It reads a Tally register for the customers import, and otherwise the sheet with the most recognised columns. On a tie, the first sheet wins. A sheet that can't be read (a register missing a column) or has no data rows is passed over, so it doesn't block the upload; the admin can still choose it and see why.
+- Imports uploaded before this change have no sheet stored and keep reading the first sheet with data.
+- When there is more than one sheet, the import page has **Sheet to import**. Reading another sheet clears the column choices and any dry run. The sheet is stored on the import (`import_jobs.sheet_name`) and the change is logged.
+
+*Why:* The client's template keeps the Tally register, the sales sheet and the VIP card register in one workbook. The app used to read only the first sheet, so the sales sheet was ignored without a word.
+
+**2026-11-11: The shop's sales sheet imports as it is (SPEC §3.8).**
+- Its column names are recognised: Selling Price (₹), Phone Model, Storage / Variant, IMEI / Serial, Sale Type, Monthly EMI (₹), EMI Tenure (Months), First EMI Due Date and Advance EMI Count. Column matching ignores the ₹ sign.
+- The VIP Customer ID isn't matched automatically. In the template it numbers every row, cash sales included, while the app's VIP card number belongs to one customer. The admin can still choose it.
+- In the EMI details import, a cash sale is skipped, and so is a row without EMI details yet. A down payment or agreement number alone isn't EMI details, because the sheet has the down payment from the day of the sale. It still updates a plan that exists. Nor is an advance EMI count of 0.
+- The EMI details import matches a sale type column automatically only by names that mean the sale's type ("Sale Type"). A lender's report may have "Payment Mode" for how an EMI was paid, and reading that as cash would skip its rows.
+- "IMEI / Serial" is matched to IMEI 1, but "Serial No" isn't in the customers import: a sheet's serial number is often the row number.
+- A brand of "Others" leaves the brand empty, or takes it from the model name.
+- A finance company of "Other Finance" fails the row and asks for the company's name. Adding "Other Finance" as a lender would put that name in reminders.
+- Not imported: the consent columns (SPEC §9 Q24), the advance EMI amount (the count is used), the second and next EMI dates and the status (the app works these out), cost, profit, disbursed and extra amounts (SPEC §4), delivery status, and the follow-up columns.
+
+*Why:* The client will keep EMI details in this sheet from now on, so it should upload without retyping or reshaping. An independent review of the first version found the paid-amount, reminder, sheet and column problems fixed above. Checked against the dummy template in a throwaway database:
+- As EMI details, the sales sheet was picked by itself and its 26 cash rows were skipped. Its finance rows matched no purchase, only because the dummy sheet's bills aren't in the dummy register.
+- As customers, the only failures were the 4 "Other Finance" rows, one row with 4 of 4 EMIs paid in advance, a US-style date and an IMEI typo.

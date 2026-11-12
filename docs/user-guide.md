@@ -25,6 +25,7 @@ Use the search box at the top of every page. You can type:
    - Dial `*#06#` on the phone, or read the box, for the IMEI. The app checks it; a typo is caught at once.
    - Untick **This is a phone** for accessories (no IMEI needed).
 4. For a finance sale choose **Finance (EMI)** and fill in the finance company, EMI amount, number of EMIs and first EMI date.
+   - If the customer paid some EMIs in advance at the counter, type how many in **EMIs paid in advance**. The number of EMIs is all of them, including those. The first EMI date is the first one due after them. No reminders go out for EMIs paid in advance.
 5. Tick **Customer agreed to receive offers on WhatsApp** only if they said yes, and choose how they agreed.
 
 ## EMIs
@@ -33,7 +34,7 @@ The **EMIs** page shows what is due this week, what is overdue, and all active p
 
 **Needs details** lists finance sales with no EMI details yet, such as sales brought in from Tally. Reminders can't go out for them. Tap one, fill in the EMI amount, number of EMIs and first EMI date from the finance company's papers, and save.
 
-- **Update paid amount**: on the customer page, open *Update paid amount* and type the total paid so far, or tap *Record one EMI paid*. The next due date and balance update. When everything is paid, the plan closes by itself.
+- **Update paid amount**: on the customer page, open *Update paid amount* and type the total paid so far, including any EMIs paid in advance, or tap *Record one EMI paid*. The next due date and balance update. When everything is paid, the plan closes by itself.
 - The finance company doesn't tell us about payments, so the paid amount is only as current as the last update. The app shows when it was last updated and by whom.
 - **Send reminder** sends a WhatsApp reminder now. Reminders also go out automatically a few days before each due date.
 
@@ -56,8 +57,10 @@ Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed
 
 - **Offers**: Messages → New offer. Choose customers (brand, model, finance company, when they bought, active EMI, language), pick an approved template, check the preview and the cost, then send. Only customers who agreed to offers receive them. The monthly spending cap blocks offers that would cost too much.
 - **Imports**: upload an Excel or CSV export from Tally or your sheets, match the columns, run the dry run, read the report, then import. Importing the same file again updates records instead of duplicating them. Nothing is written back to Tally.
+  - **Workbooks with several sheets**: the app reads the sheet that suits the import and names it at the top. To use another sheet, choose it under **Sheet to import** and tap **Read this sheet**, before the dry run.
   - **From Tally**: export the sales register (TAX INVOICE Register) with item details and IMEIs, the same way as the sample you sent, one month per file. Upload it as it is. The app reads the mobile number and date of birth from the buyer's address, the brand from the item name, and cash or finance from the ledger. The report lists each problem with its row and bill number; correct those bills in Tally and import the file again.
   - **EMI details**: choose *EMI details and paid amounts* for a sheet with the IMEI, bill number, loan number or mobile, plus the EMI amount, number of EMIs and first EMI date (a finance company's report, or a sheet typed at the shop). It adds the details to sales already in the app. A sheet with only the amount paid so far updates that.
+  - **The shop's sales sheet** (the ENTRY sheet of your template): upload the whole workbook as *EMI details and paid amounts* after the month's Tally register. Cash sales, and finance sales whose EMI details aren't filled in yet, are skipped; upload the sheet again once you've filled them in. Write the finance company's name for every finance sale: "Other Finance" can't be imported, because reminders name the company.
 - **Activity**: every change (who, what, when, before and after), every voucher and every message. It can't be edited or deleted.
 - **Settings**: reminder timing, message prices and the monthly cap, opt-out words, reward slabs and voucher validity, templates, finance companies and brands, and users.
   - **Other names** (Settings → Lenders and brands): if an import says a finance company or brand isn't recognised, add the name it shows as another name of the right entry, for example `TVS FINANCE` for TVS Credit, then run the dry run again.

@@ -1,7 +1,7 @@
 /** EMI plans (SPEC §3.3): paid amount, next due date, balance, closing, lists. */
 import { and, asc, count, desc, eq, gte, isNull, lte, lt, sql, type SQL } from "drizzle-orm";
 import { addDays, todayIST, type PlainDate } from "@/lib/dates";
-import { derivePlanState, emiTermsProblems, nextInstalmentNo, type EmiTerms } from "@/lib/emi";
+import { advancePaidPaise, carriedPaidPaise, derivePlanState, emiTermsProblems, nextInstalmentNo, type EmiTerms } from "@/lib/emi";
 import { assertCan, type Actor } from "../actor";
 import { audit, diff, snapshot } from "../audit";
 import type { Db, DbOrTx } from "../db";
@@ -19,6 +19,7 @@ export type PlanTermsInput = {
   downPaymentPaise: number | null;
   emiAmountPaise: number;
   tenureMonths: number;
+  advanceEmis: number;
   firstDueDate: PlainDate;
   paidAmountPaise: number;
 };
@@ -53,6 +54,7 @@ const PLAN_AUDIT_FIELDS = [
   "downPaymentPaise",
   "emiAmountPaise",
   "tenureMonths",
+  "advanceEmis",
   "firstDueDate",
   "paidAmountPaise",
   "nextDueDate",
@@ -115,7 +117,8 @@ export async function updatePlanTerms(
   const now = opts.now ?? new Date();
   const [plan] = await tx.select().from(emiPlans).where(eq(emiPlans.id, planId)).for("update");
   if (!plan) throw new NotFoundError();
-  if (opts.keepPaid) terms = { ...terms, paidAmountPaise: plan.paidAmountPaise };
+  // Keeping the paid amount: the advance EMIs are worked out for the new terms, and what was paid beyond them is kept.
+  if (opts.keepPaid) terms = { ...terms, paidAmountPaise: carriedPaidPaise(plan, terms) };
   const problems = emiTermsProblems(terms);
   if (problems.length) throw new UserError(problems[0]!);
   const next = { ...terms, ...statusAfterChange(plan, terms, actor, now) };
@@ -145,6 +148,9 @@ export async function updatePaidAmount(db: Db, actor: Actor, planId: number, pai
     const total = plan.emiAmountPaise * plan.tenureMonths;
     if (paidPaise < 0) throw new UserError("Amount paid can't be negative.", "paidAmount");
     if (paidPaise > total) throw new UserError("Amount paid can't be more than EMI amount × number of EMIs.", "paidAmount");
+    if (paidPaise < advancePaidPaise(plan)) {
+      throw new UserError(`Amount paid must include the ${plan.advanceEmis === 1 ? "EMI" : `${plan.advanceEmis} EMIs`} paid in advance at the purchase.`, "paidAmount");
+    }
     const now = new Date();
     const terms = { ...plan, paidAmountPaise: paidPaise };
     const next = { paidAmountPaise: paidPaise, ...statusAfterChange(plan, terms, actor, now) };
@@ -340,6 +346,7 @@ export async function listEmiPlans(db: DbOrTx, f: EmiListFilters, today = todayI
       nextDueDate: emiPlans.nextDueDate,
       emiAmountPaise: emiPlans.emiAmountPaise,
       tenureMonths: emiPlans.tenureMonths,
+      advanceEmis: emiPlans.advanceEmis,
       paidAmountPaise: emiPlans.paidAmountPaise,
       firstDueDate: emiPlans.firstDueDate,
       paidUpdatedAt: emiPlans.paidUpdatedAt,

@@ -203,6 +203,8 @@ export const importJobs = pgTable(
     fileSize: integer("file_size").notNull(),
     // The uploaded file, kept only until the import finishes or is cancelled.
     fileData: bytea("file_data"),
+    // The workbook sheet being imported; null for a CSV file, or a job from before sheets could be chosen.
+    sheetName: text("sheet_name"),
     headers: jsonb("headers").$type<string[]>().notNull().default([]),
     rowCount: integer("row_count").notNull().default(0),
     mapping: jsonb("mapping").$type<Record<string, string>>(),
@@ -342,8 +344,13 @@ export const emiPlans = pgTable(
     agreementNo: text("agreement_no"),
     downPaymentPaise: integer("down_payment_paise"),
     emiAmountPaise: integer("emi_amount_paise").notNull(),
+    // All the EMIs, including any paid in advance at the purchase.
     tenureMonths: smallint("tenure_months").notNull(),
+    // EMIs paid in advance at the purchase: instalments 1 to this number, counted as paid.
+    advanceEmis: smallint("advance_emis").notNull().default(0),
+    // The first EMI due after the purchase (after any advance EMIs).
     firstDueDate: plainDate("first_due_date").notNull(),
+    // Includes the EMIs paid in advance.
     paidAmountPaise: integer("paid_amount_paise").notNull().default(0),
     paidUpdatedAt: tstz("paid_updated_at"),
     paidUpdatedBy: text("paid_updated_by").references(() => users.id),
@@ -365,9 +372,10 @@ export const emiPlans = pgTable(
     check("emi_plans_emi_positive", sql`${t.emiAmountPaise} > 0`),
     check("emi_plans_tenure_range", sql`${t.tenureMonths} between 1 and 120`),
     check("emi_plans_down_payment_nonnegative", sql`${t.downPaymentPaise} is null or ${t.downPaymentPaise} >= 0`),
+    check("emi_plans_advance_range", sql`${t.advanceEmis} >= 0 and ${t.advanceEmis} < ${t.tenureMonths}`),
     check(
       "emi_plans_paid_range",
-      sql`${t.paidAmountPaise} >= 0 and ${t.paidAmountPaise}::bigint <= ${t.emiAmountPaise}::bigint * ${t.tenureMonths}`,
+      sql`${t.paidAmountPaise} >= 0 and ${t.paidAmountPaise}::bigint >= ${t.emiAmountPaise}::bigint * ${t.advanceEmis} and ${t.paidAmountPaise}::bigint <= ${t.emiAmountPaise}::bigint * ${t.tenureMonths}`,
     ),
   ],
 );

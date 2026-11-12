@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { shopWorkbook } from "../support/shop-sheet";
 import { registerWorkbook } from "../support/tally";
 import { ADMIN, newImei, newMobile, signIn, STAFF } from "./helpers";
 
@@ -69,6 +70,39 @@ test("a TallyPrime sales register is recognised, mapped and checked in a dry run
   await expect(page.getByText("Cancelled in Tally.")).toBeVisible();
   await views.getByRole("link", { name: /^New/ }).click();
   await expect(page.getByText(/No EMI details yet/)).toBeVisible();
+  await page.getByRole("button", { name: "Cancel and delete file" }).click();
+  await expect(page.getByText(/Nothing was imported\./)).toBeVisible();
+});
+
+test("a workbook's sheets can be switched, and each sheet's columns are matched afresh", async ({ page }) => {
+  await signIn(page, ADMIN);
+  const file = await shopWorkbook(
+    [
+      { "Bill Number": `E2E/S/${newMobile()}`, "Purchase Date": "2026-10-26", "Customer Name": "Sheet Buyer", "Mobile Number": Number(newMobile()), Brand: "Vivo", "Phone Model": "Y29", "Sale Type": "Cash", "Selling Price (₹)": 13999, "IMEI / Serial": Number(newImei()) },
+      { "Bill Number": `E2E/S/${newMobile()}`, "Purchase Date": "2026-10-27", "Customer Name": "Sheet Buyer Two", "Mobile Number": Number(newMobile()), Brand: "Samsung", "Phone Model": "Galaxy A17", "Sale Type": "Finance", "Finance Company": "Bajaj Finance", "Selling Price (₹)": 24999, "IMEI / Serial": Number(newImei()) },
+    ],
+    [{ date: "2026-10-26", billNo: `E2E/T/${newMobile()}`, ledger: "Cash", buyer: "Register Buyer", address: `SILCHAR, MOB-${newMobile()}`, gross: 13000, items: [{ name: "Vivo Y19 (4/64GB)", value: 11016.95, imeis: [newImei()] }] }],
+  );
+  await page.goto("/imports");
+  await page.getByLabel("The file contains").selectOption("emi_payments");
+  await page.getByLabel(/Excel \(\.xlsx\) or CSV file/).setInputFiles({ name: "shop.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: file });
+  await page.getByRole("button", { name: "Upload and map columns" }).click();
+  // The sales sheet fits the EMI details import best, so it's read first.
+  await expect(page.getByLabel("Sheet to import")).toHaveValue("ENTRY");
+  await expect(page.getByLabel("EMI amount (₹)")).toHaveValue("Monthly EMI (₹)");
+  await page.getByLabel("Sheet to import").selectOption("REWARDS");
+  await page.getByRole("button", { name: "Read this sheet" }).click();
+  await expect(page.getByText(/sheet “REWARDS”/)).toBeVisible();
+  await expect(page.getByLabel("EMI amount (₹)")).toHaveValue("");
+  await page.getByLabel("Sheet to import").selectOption("ENTRY");
+  await page.getByRole("button", { name: "Read this sheet" }).click();
+  await expect(page.getByText(/sheet “ENTRY”/)).toBeVisible();
+  await expect(page.getByLabel("EMI amount (₹)")).toHaveValue("Monthly EMI (₹)");
+  await page.getByRole("button", { name: "Run dry run" }).click();
+  await expect(page.getByText("Dry run finished. Check the report below, then import.")).toBeVisible();
+  await page.getByRole("navigation", { name: "Views" }).getByRole("link", { name: /^Skipped/ }).click();
+  await expect(page.getByText("Cash sale, so it has no EMI plan.")).toBeVisible();
+  await expect(page.getByText("No EMI details in this row yet.")).toBeVisible();
   await page.getByRole("button", { name: "Cancel and delete file" }).click();
   await expect(page.getByText(/Nothing was imported\./)).toBeVisible();
 });

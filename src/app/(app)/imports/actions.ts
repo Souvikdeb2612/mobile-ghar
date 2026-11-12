@@ -7,7 +7,7 @@ import { getDb } from "@/server/db";
 import { UserError } from "@/server/errors";
 import { IMPORT_KINDS, type ImportKind } from "@/server/imports/fields";
 import { MAX_IMPORT_BYTES } from "@/server/imports/parse";
-import { cancelImport, confirmImport, createImportJob, runDryRun } from "@/server/imports/run";
+import { cancelImport, changeImportSheet, confirmImport, createImportJob, runDryRun } from "@/server/imports/run";
 import { enqueue, QUEUES } from "@/server/jobs/boss";
 import { actionUser, toActor } from "@/server/session";
 
@@ -30,6 +30,18 @@ export async function uploadImportAction(_prev: FormState, formData: FormData): 
   });
   if (!result?.ok) return result;
   redirect(`/imports/${id}`);
+}
+
+export async function chooseSheetAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  return handleAction(async () => {
+    const actor = toActor(await actionUser("runImports"));
+    const id = jobId(formData);
+    const sheet = String(formData.get("sheet") ?? "");
+    if (!sheet) throw new UserError("Choose a sheet.", "sheet");
+    await changeImportSheet(getDb(), actor, id, sheet);
+    revalidatePath(`/imports/${id}`);
+    return { ok: true, message: `Reading sheet "${sheet}". Match its columns, then run the dry run.` };
+  }, formData);
 }
 
 export async function dryRunAction(_prev: FormState, formData: FormData): Promise<FormState> {

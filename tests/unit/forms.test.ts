@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { customerSchema, purchaseSchema } from "@/lib/schemas";
+import { customerSchema, emiTermsFromPurchase, purchaseSchema } from "@/lib/schemas";
 
 const base = {
   billNo: "mg/26-27/1",
@@ -35,6 +35,27 @@ describe("purchase form", () => {
   it("rejects a first EMI date before the purchase", () => {
     const r = purchaseSchema.safeParse({ ...base, paymentType: "finance", lenderId: "1", emiAmount: "2499", tenureMonths: "6", firstDueDate: "2026-10-01" });
     expect(r.error!.issues[0]!.path).toEqual(["firstDueDate"]);
+  });
+
+  describe("EMIs paid in advance", () => {
+    const finance = { ...base, paymentType: "finance", lenderId: "1", emiAmount: "2,375", tenureMonths: "10", firstDueDate: "2026-12-02" };
+
+    it("count as paid when the amount paid is left empty", () => {
+      const terms = emiTermsFromPurchase(purchaseSchema.parse({ ...finance, advanceEmis: "2" }));
+      expect(terms).toMatchObject({ tenureMonths: 10, advanceEmis: 2, paidAmountPaise: 2_375_00 * 2 });
+      expect(emiTermsFromPurchase(purchaseSchema.parse(finance))).toMatchObject({ advanceEmis: 0, paidAmountPaise: 0 });
+    });
+
+    it("must be fewer than the number of EMIs", () => {
+      const r = purchaseSchema.safeParse({ ...finance, advanceEmis: "10" });
+      expect(r.error!.issues.map((i) => i.path.join("."))).toEqual(["advanceEmis"]);
+    });
+
+    it("must be included in an amount paid that is entered", () => {
+      const r = purchaseSchema.safeParse({ ...finance, advanceEmis: "2", paidAmount: "0" });
+      expect(r.error!.issues.map((i) => i.path.join("."))).toEqual(["paidAmount"]);
+      expect(purchaseSchema.safeParse({ ...finance, advanceEmis: "2", paidAmount: "7125" }).success).toBe(true);
+    });
   });
 });
 

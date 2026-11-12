@@ -21,7 +21,7 @@ import { ClosePlanForm, UpdatePaidForm } from "../emi-forms";
 
 export const metadata = { title: "EMI plan" };
 
-const STATE_LABEL = { paid: "Paid", overdue: "Overdue", due_today: "Due today", upcoming: "Upcoming" } as const;
+const STATE_LABEL = { advance: "Paid in advance", paid: "Paid", overdue: "Overdue", due_today: "Due today", upcoming: "Upcoming" } as const;
 const KIND_LABEL = { first: "Automatic", second: "On due date", manual: "Sent by staff" } as const;
 
 export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
@@ -70,7 +70,7 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
           <CardContent className="space-y-4">
             <DefinitionList
               items={[
-                ["EMI", `${formatPaise(plan.emiAmountPaise)} × ${plan.tenureMonths}`],
+                ["EMI", `${formatPaise(plan.emiAmountPaise)} × ${plan.tenureMonths}${plan.advanceEmis ? `, of which ${plan.advanceEmis} paid in advance` : ""}`],
                 ["Total payable", formatPaise(totalPayablePaise(plan))],
                 ["Paid so far", `${formatPaise(plan.paidAmountPaise)} (${instalmentsPaid(plan)} of ${plan.tenureMonths} EMIs)`],
                 ["Balance", formatPaise(balancePaise(plan))],
@@ -85,7 +85,7 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
               Paid amount last updated {formatRelativeDay(plan.paidUpdatedAt)}
               {detail.paidUpdatedByName ? ` by ${detail.paidUpdatedByName}` : ""}. The shop can&apos;t see the lender&apos;s records, so this is only as current as the last update.
             </p>
-            {plan.status === "active" && !archived && <UpdatePaidForm planId={plan.id} paidPaise={plan.paidAmountPaise} emiPaise={plan.emiAmountPaise} />}
+            {plan.status === "active" && !archived && <UpdatePaidForm planId={plan.id} paidPaise={plan.paidAmountPaise} emiPaise={plan.emiAmountPaise} advanceEmis={plan.advanceEmis} />}
           </CardContent>
         </Card>
 
@@ -99,11 +99,11 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
                 <li key={row.n} className={cn("flex items-center justify-between gap-2 px-4 py-2 md:px-5", row.n === detail.nextInstalment && "bg-accent/50")}>
                   <span>
                     <span className="inline-block w-8 text-muted-foreground">{row.n}.</span>
-                    {formatPlainDate(row.dueDate)}
+                    {formatPlainDate(row.dueDate ?? purchase.purchaseDate)}
                   </span>
                   <span className="flex items-center gap-2">
                     {formatPaise(row.amountPaise)}
-                    <Badge tone={row.state === "paid" ? "success" : row.state === "overdue" ? "danger" : row.state === "due_today" ? "warning" : "neutral"}>
+                    <Badge tone={row.state === "paid" || row.state === "advance" ? "success" : row.state === "overdue" ? "danger" : row.state === "due_today" ? "warning" : "neutral"}>
                       {STATE_LABEL[row.state]}
                       {row.partPaidPaise ? ` · ${formatPaise(row.partPaidPaise)} paid` : ""}
                     </Badge>

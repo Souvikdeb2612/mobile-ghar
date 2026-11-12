@@ -87,14 +87,16 @@ Each finance purchase has one EMI plan:
 | Agreement or loan number | Optional |
 | Down payment | Optional |
 | EMI amount | Required |
-| Number of EMIs | Required (tenure in months) |
-| First EMI date | Required |
-| Amount paid so far | Updated by staff or by import |
+| Number of EMIs | Required: all of them, including any paid in advance (tenure in months) |
+| EMIs paid in advance | Optional, default 0; fewer than the number of EMIs |
+| First EMI date | Required: the first EMI due after the purchase, after any paid in advance |
+| Amount paid so far | Includes EMIs paid in advance. Updated by staff or by import |
 | Status | Active or closed |
 
 Rules:
 
-- Instalment *n* is due on the first EMI date plus *n − 1* months, on the same day of the month. If that day doesn't exist in a month, use the month's last day.
+- EMIs paid in advance at the counter are instalments 1 to *A*. They count as paid, so the amount paid is never less than EMI amount × *A*, and no reminders go out for them. When a plan is added, or its terms change, without an amount paid being given, the advance EMIs are worked out for the new terms and anything paid beyond them is kept, so recorded payments and the next due date don't move.
+- Instalment *n* after those is due on the first EMI date plus *n − A − 1* months, on the same day of the month. If that day doesn't exist in a month, use the month's last day. Without advance EMIs, instalment *n* is due on the first EMI date plus *n − 1* months.
 - Instalments paid = amount paid ÷ EMI amount, rounded down. The next due date is the due date of the next instalment. Store it on the plan (`next_due_date`) and update it whenever the paid amount changes.
 - Balance = EMI amount × number of EMIs − amount paid.
 - A plan closes automatically when the balance reaches zero. Admin can also close it manually.
@@ -110,7 +112,7 @@ Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing 
 - Sent automatically a set number of days before each due date: default 3 days, at 10:00 IST. Both are admin settings.
 - An optional second reminder on the due date, off by default.
 - A **Send reminder** button on the customer and EMI pages for manual reminders.
-- At most one automatic reminder of each kind per instalment. Manual sends are always logged.
+- At most one automatic reminder of each kind per instalment, and per due date. Manual sends are always logged.
 - Never sent to customers who have opted out, or for closed or archived plans.
 - Template variables: customer name, phone model, EMI amount, due date and lender. The customer's language is used, falling back to English.
 - Reminders are not blocked by the monthly cap, but they count toward the spend shown on the dashboard.
@@ -195,6 +197,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 ### 3.8 Data import
 
 - Takes Excel (`.xlsx`) or CSV files exported from TallyPrime or the shop's own sheets. Column layouts are agreed in Week 1.
+- **Workbooks with several sheets**: a new upload reads the sheet that fits the import best: a Tally register for the customers import, or else the sheet with the most recognised columns. A sheet that can't be read, or has no data rows, is passed over. The admin can read another sheet before the dry run, which clears the column choices.
 - **Steps**: upload the file, map its columns (mappings are saved for next time), run a dry run, confirm, then import.
 - **Dry run**: shows new, updated, skipped and failed rows, with row numbers and reasons.
 - **Matching**: customers by normalised mobile number; purchases by bill number and IMEI. An IMEI is never duplicated.
@@ -208,7 +211,8 @@ Both lists can be added to by admin. Each entry can also have **other names** th
   - the brand from the item name (names and other names), the RAM/storage variant from the item name, and the item name as the model.
 
   Cancelled bills, and sales to a business with a GSTIN and no mobile number, are skipped with the reason. The report shows each row's spreadsheet row and bill number. A register needs its Gross Total and Value columns and its item lines.
-- **EMI details and paid amounts** (second import type): adds EMI plans to finance purchases already in the app, or updates their terms and the amount paid. Each row is matched to a purchase by agreement number, IMEI or bill number; the customer's mobile is used only when the row has none of those and the customer has one finance purchase. For lender reports or a sheet typed by staff.
+- **EMI details and paid amounts** (second import type): adds EMI plans to finance purchases already in the app, or updates their terms and the amount paid. Each row is matched to a purchase by agreement number, IMEI or bill number; the customer's mobile is used only when the row has none of those and the customer has one finance purchase. For lender reports or a sheet typed by staff. Rows for cash sales (when the file has a sale type column), and rows without EMI details yet, are skipped with the reason. A down payment or agreement number alone isn't EMI details, but it updates a plan that exists.
+- **The shop's sales sheet** (the client's template, "ENTRY": one sale per row below a title block). Its column names are recognised by both import types, including EMIs paid in advance. It is meant for the EMI details import, after the month's Tally register has brought in the sales. A brand of "Others" leaves the brand empty, or takes it from the model name. A finance company of "Other Finance" fails the row, because reminders name the company. The VIP customer ID isn't matched automatically. The consent, cost, profit, delivery and follow-up columns aren't imported.
 
 ### 3.9 Backups and handover
 
@@ -251,7 +255,7 @@ purchases         customer_id, bill_no, purchase_date, brand_id, model, variant,
 purchase_imeis    imei (primary key), purchase_id, slot          (kept by a trigger: an IMEI is
                                                                  unique across both slots)
 emi_plans         purchase_id (unique), lender_id, agreement_no, down_payment_paise,
-                  emi_amount_paise, tenure_months, first_due_date, paid_amount_paise,
+                  emi_amount_paise, tenure_months, advance_emis, first_due_date, paid_amount_paise,
                   paid_updated_at, paid_updated_by, next_due_date, status (active|closed),
                   closed_at, closed_by, close_reason
 emi_reminders     emi_plan_id, instalment_no, due_date, kind (first|second|manual), message_id, created_by
@@ -280,7 +284,7 @@ settings          key (unique), value (jsonb), updated_by
 audit_log         actor_id (null = system), action, entity, entity_id, customer_id,
                   before (jsonb), after (jsonb)                   (UPDATE and DELETE are refused)
 import_jobs       kind (customers|emi_payments = EMI details and paid amounts), file_name, file_size, file_data (deleted when
-                  done), headers, row_count, mapping (jsonb), status, counts (jsonb),
+                  done), sheet_name, headers, row_count, mapping (jsonb), status, counts (jsonb),
                   report (jsonb), error_message, created_by, checked_at, started_at, finished_at
 ```
 
@@ -334,7 +338,7 @@ Build with the defaults below and keep each one a setting.
 | 2 | What happens below ₹10,000 or above ₹2,00,000? | No voucher below ₹10,000; ₹3,000 above ₹2,00,000 |
 | 3 | Do finance purchases earn vouchers? Is the amount before or after discount? | Yes; after discount |
 | 4 | Can a voucher be redeemed on any purchase, or only on a phone? The client's brief says "next eligible phone purchase"; the latest discussion said anything in the shop. | Any purchase |
-| 5 | Are voucher card numbers pre-printed, or generated by the app? Is the VIP card the same card? | Pre-printed and entered by staff; VIP card is a separate customer field |
+| 5 | Are voucher card numbers pre-printed, or generated by the app? Is the VIP card the same card? | Partly answered by the client's template (11 November 2026): cards are pre-printed with numbers like `MG-0001` and a QR code of the number. Staff enter the number; the VIP card is still a separate customer field until it's confirmed whether it's the same card |
 | 6 | How will "amount paid so far" be kept up to date: per payment, or by periodic import? | Staff update it manually; import also supported |
 | 7 | Which of the 13 Tally company data sets matter? Which fields do the exports actually contain (IMEI, mobile)? | Partly answered by the first sample (8 November 2026): the Silchar sales register has the IMEI (one per phone) and the mobile, typed into the buyer's address, but no EMI details. Import every company's register in that format, one month per file; which companies is still open |
 | 8 | Is Meta business verification done? Who owns the Meta Business portfolio? | Assume not verified; daily limit 250 |
@@ -346,10 +350,14 @@ Build with the defaults below and keep each one a setting.
 | 14 | Meta's template languages don't include Assamese. Will Meta approve Assamese text under Bengali (`bn`)? | Register Assamese versions as separate templates under `bn`; customers without a version in their language get English |
 | 15 | How much should the monthly spending cap for offers be? | ₹1,000 (Settings) |
 | 16 | Meta's coexistence guide (checked 6 November 2026) only lets Solution Partners and Tech Providers connect an existing WhatsApp Business app number to the Cloud API. Do we become a Tech Provider, go through a partner (BSP), or send from a new number? | Nothing in the app changes: it sends from whichever Cloud API number is configured. Test with Meta's test number until this is decided |
-| 17 | Where do EMI details for existing finance customers come from, since Tally has none? Can the shop export them from the Bajaj, TVS and Chola dealer portals? | The EMI details import accepts any sheet with an IMEI, bill, agreement number or mobile plus EMI amount, number of EMIs and first EMI date; until one arrives, staff add details from EMIs → Needs details |
+| 17 | Where do EMI details for existing finance customers come from, since Tally has none? Can the shop export them from the Bajaj, TVS and Chola dealer portals? | Answered (11 November 2026): the shop has them written down for some customers and will keep them for every finance sale from now on, in its sales sheet (3.8). It's imported as EMI details; staff add the rest from EMIs → Needs details |
 | 18 | Should sales to other shops (a GSTIN and no mobile) be imported? | Skipped, with the reason in the report |
 | 19 | Should accessories sold on a phone's bill be imported? | Yes, as purchases without an IMEI, with their share of the bill |
 | 20 | Which message language should imported customers get? Silchar customers mostly speak Bengali. | English (the 3.2 default); staff change it per customer |
+| 21 | The client's VIP card register works the reward out from the "next phone price". Is a voucher's value based on the phone that earned it, or the next one? | Answered (11 November 2026): the phone that earned it, as 3.5 says |
+| 22 | When EMIs are paid in advance, is the number of EMIs the total or only what's left? | Answered (11 November 2026): the total, including those paid in advance (3.3) |
+| 23 | When EMIs are paid in advance, is the "First EMI Due Date" in the shop's sheet the first EMI after those, or the first one they covered? | The first EMI after those, which is the first one the customer pays after the sale (3.3). The template's dummy rows disagree, so confirm with the client |
+| 24 | The shop's sheet records consent to EMI reminders and to offers. Should the app import them, and should reminders need consent? | Not imported. Reminders go to every finance customer who hasn't opted out (3.4); offer consent is recorded in the app (question 10). Needs a decision: Meta's rules (checked 11 November 2026) need opt-in naming the shop before any template message, reminders included; a signed form at the counter counts |
 
 ## 10. Milestones and acceptance
 

@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import { isPlainDate, todayIST } from "./dates";
-import { emiTermsProblems, totalPayablePaise } from "./emi";
+import { advancePaidPaise, emiTermsProblems, totalPayablePaise } from "./emi";
 import { imeiProblem, normaliseImei } from "./imei";
 import { parseRupeesToPaise } from "./money";
 import { normaliseMobile } from "./phone";
@@ -250,6 +250,7 @@ export const purchaseSchema = z
     downPayment: optionalRupeesField,
     emiAmount: optionalRupeesField,
     tenureMonths: optionalIntField(1, 120, "Enter the number of EMIs (1 to 120)."),
+    advanceEmis: optionalIntField(0, 119, "Enter how many EMIs were paid in advance, or leave it empty."),
     firstDueDate: optionalDateField(),
     paidAmount: optionalRupeesField,
   })
@@ -277,11 +278,25 @@ export const purchaseSchema = z
           path: ["firstDueDate"],
           message: "The first EMI date can't be before the purchase date.",
         });
+      if (v.tenureMonths !== null && (v.advanceEmis ?? 0) >= v.tenureMonths) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["advanceEmis"],
+          message: "EMIs paid in advance must be fewer than the number of EMIs, which includes them.",
+        });
+      }
       if (v.emiAmount && v.tenureMonths && (v.paidAmount ?? 0) > totalPayablePaise({ emiAmountPaise: v.emiAmount, tenureMonths: v.tenureMonths })) {
         ctx.addIssue({
           code: "custom",
           path: ["paidAmount"],
           message: "Amount paid can't be more than EMI amount × number of EMIs.",
+        });
+      }
+      if (v.emiAmount && v.paidAmount !== null && v.paidAmount < advancePaidPaise({ emiAmountPaise: v.emiAmount, advanceEmis: v.advanceEmis ?? 0 })) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["paidAmount"],
+          message: "Amount paid must include the EMIs paid in advance. Leave it empty to count just those.",
         });
       }
     }
@@ -297,8 +312,10 @@ export function emiTermsFromPurchase(v: PurchaseInput) {
     downPaymentPaise: v.downPayment,
     emiAmountPaise: v.emiAmount,
     tenureMonths: v.tenureMonths,
+    advanceEmis: v.advanceEmis ?? 0,
     firstDueDate: v.firstDueDate,
-    paidAmountPaise: v.paidAmount ?? 0,
+    // Left empty, the amount paid is the advance EMIs (none for most sales).
+    paidAmountPaise: v.paidAmount ?? advancePaidPaise({ emiAmountPaise: v.emiAmount, advanceEmis: v.advanceEmis ?? 0 }),
   };
   return emiTermsProblems(terms).length === 0 ? terms : null;
 }
