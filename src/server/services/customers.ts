@@ -71,10 +71,12 @@ function consentChanges(existing: Customer | null, input: CustomerInput, actor: 
       out.remindersOptIn = true;
       out.remindersOptInAt = now;
       out.remindersOptInSource = input.remindersOptInSource;
+      out.remindersWithdrawnAt = null;
     } else if (!input.remindersOptIn && existing?.remindersOptIn) {
       out.remindersOptIn = false;
       out.remindersOptInAt = null;
       out.remindersOptInSource = null;
+      out.remindersWithdrawnAt = now;
     }
   }
   if (
@@ -91,10 +93,12 @@ function consentChanges(existing: Customer | null, input: CustomerInput, actor: 
       out.offersOptIn = true;
       out.offersOptInAt = now;
       out.offersOptInSource = input.offersOptInSource;
+      out.offersWithdrawnAt = null;
     } else if (!input.offersOptIn && existing?.offersOptIn) {
       out.offersOptIn = false;
       out.offersOptInAt = null;
       out.offersOptInSource = null;
+      out.offersWithdrawnAt = now;
     }
   }
   if (input.offersOptIn && existing?.offersOptIn && input.offersOptInSource && input.offersOptInSource !== existing.offersOptInSource) {
@@ -136,7 +140,7 @@ export async function withInboundConsent<T extends Partial<Customer>>(tx: DbOrTx
   if (optOut && !out.optedOutAt) {
     out.optedOutAt = optOut.receivedAt;
     out.optOutReason = `Replied "${optOut.keyword}" on WhatsApp before being added`;
-  } else if (optIn && !out.optedOutAt && !out.offersOptIn) {
+  } else if (optIn && !out.optedOutAt && !out.offersOptIn && !out.offersWithdrawnAt) {
     out.offersOptIn = true;
     out.offersOptInAt = optIn.receivedAt;
     out.offersOptInSource = `Replied "${optIn.keyword}" on WhatsApp`;

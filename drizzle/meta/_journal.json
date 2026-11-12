@@ -50,6 +50,13 @@
       "when": 1794468665494,
       "tag": "0006_reminder_consent",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794470459932,
+      "tag": "0007_consent_withdrawals",
+      "breakpoints": true
     }
   ]
 }

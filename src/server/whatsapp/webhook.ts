@@ -110,7 +110,7 @@ export async function applyStatus(db: Db, s: StatusEvent): Promise<"updated" | "
         if (c?.offersOptIn) {
           await tx
             .update(customers)
-            .set({ offersOptIn: false, offersOptInAt: null, offersOptInSource: null })
+            .set({ offersOptIn: false, offersOptInAt: null, offersOptInSource: null, offersWithdrawnAt: new Date() })
             .where(eq(customers.id, c.id));
           await audit(tx, SYSTEM_ACTOR, {
             action: "customer.offers_stopped",
@@ -192,7 +192,7 @@ export async function handleInbound(
       const source = `Replied "${optIn}" on WhatsApp`;
       await tx
         .update(customers)
-        .set({ offersOptIn: true, offersOptInAt: receivedAt, offersOptInSource: source })
+        .set({ offersOptIn: true, offersOptInAt: receivedAt, offersOptInSource: source, offersWithdrawnAt: null })
         .where(eq(customers.id, customer.id));
       await audit(tx, SYSTEM_ACTOR, {
         action: "customer.opted_in",

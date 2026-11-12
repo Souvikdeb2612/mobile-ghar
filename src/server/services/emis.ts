@@ -263,6 +263,7 @@ export async function getPlanDetail(db: DbOrTx, planId: number) {
         language: customers.language,
         optedOutAt: customers.optedOutAt,
         remindersOptIn: customers.remindersOptIn,
+        remindersWithdrawnAt: customers.remindersWithdrawnAt,
         archivedAt: customers.archivedAt,
       },
     })
@@ -298,7 +299,7 @@ export async function getPlanDetail(db: DbOrTx, planId: number) {
   return { ...row, reminders, nextInstalment: nextInstalmentNo(row.plan) };
 }
 
-/** "consent": active plans whose customer hasn't agreed to EMI reminders, so none are sent. */
+/** "consent": active plans whose customer hasn't agreed to EMI reminders (and didn't withdraw), so none are sent. */
 export type EmiView = "week" | "overdue" | "active" | "closed" | "consent";
 
 export type EmiListFilters = {
@@ -324,7 +325,13 @@ function viewConditions(view: EmiView, today: PlainDate): SQL[] {
     case "closed":
       return [...live, eq(emiPlans.status, "closed")];
     case "consent":
-      return [...live, eq(emiPlans.status, "active"), isNull(customers.optedOutAt), eq(customers.remindersOptIn, false)];
+      return [
+        ...live,
+        eq(emiPlans.status, "active"),
+        isNull(customers.optedOutAt),
+        eq(customers.remindersOptIn, false),
+        isNull(customers.remindersWithdrawnAt),
+      ];
   }
 }
 

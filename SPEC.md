@@ -50,7 +50,7 @@ Every figure links to the list it was counted from.
 | Address | Optional |
 | Date of birth | Optional |
 | Message language | English, Hindi, Bengali or Assamese; default English |
-| EMI reminders | Opt-in yes/no, with date and source (e.g. "signed at counter"). Reminders only go to customers who agreed (3.4) |
+| EMI reminders | Opt-in yes/no, with date and source (e.g. "signed at counter"), and the date it was withdrawn. Reminders only go to customers who agreed (3.4) |
 | Offer messages | Opt-in yes/no, with date and source (e.g. "signed at counter", "replied YES") |
 | Opted out | Date and keyword or reason; blocks all WhatsApp messages |
 | Notes | Free text |
@@ -114,7 +114,7 @@ Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing 
 - A **Send reminder** button on the customer and EMI pages for manual reminders.
 - At most one automatic reminder of each kind per instalment, and per due date. Manual sends are always logged.
 - Only sent to customers who agreed to EMI reminders, because Meta needs opt-in before any template message, reminders included. Staff record it on the customer form (ask at every finance sale), or it comes from a consent column in an import (3.8). The app checks it when a reminder is queued, for a manual send too, and again just before sending.
-- EMIs → **Needs consent** lists active plans whose customer hasn't agreed, so staff can ask them.
+- EMIs → **Needs consent** lists active plans whose customer hasn't agreed, so staff can ask them. Customers who withdrew consent aren't listed.
 - Never sent to customers who have opted out, or for closed or archived plans.
 - Template variables: customer name, phone model, EMI amount, due date and lender. The customer's language is used, falling back to English.
 - Reminders are not blocked by the monthly cap, but they count toward the spend shown on the dashboard.
@@ -204,7 +204,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 - **Dry run**: shows new, updated, skipped and failed rows, with row numbers and reasons.
 - **Matching**: customers by normalised mobile number; purchases by bill number and IMEI. An IMEI is never duplicated.
 - Running an import again updates existing records rather than duplicating them.
-- **Consent columns** (EMI reminder consent, offers consent), in either import type: a Yes records the consent, with the time of the import and the source "Imported from a sheet". A No or a blank changes nothing, so an old sheet can't undo consent given since; staff withdraw it on the customer's page, and STOP stops everything. The EMI details import records it for the customer with the row's mobile number (or else the purchase's customer), even on a row it skips. A value that is neither Yes nor No is noted in the report.
+- **Consent columns** (EMI reminder consent, offers consent), in either import type: a Yes records the consent, with the time of the import and the source "Imported from a sheet". A No or a blank changes nothing, so an old sheet can't undo consent given since. Nor does an import add back consent the customer withdrew in the app (unticked on their page, or offers stopped in WhatsApp); the report says so, and staff tick it again if the customer agrees again. STOP stops everything. The EMI details import records consent for the customer with the row's mobile number, or else the purchase the row names, even on a row it skips. The report notes a value that is neither Yes nor No, a row whose customer can't be found, and an archived customer.
 - Each import is recorded with file name, user, time and counts. Uploaded files are deleted once the import finishes.
 - **TallyPrime sales register.** The "TAX INVOICE Register", exported with item details and IMEIs as the client's sample is, is recognised and read as it comes. Each bill spans a bill row, item rows and IMEI rows. The import takes:
   - the bill number, date and buyer's name;
@@ -249,7 +249,7 @@ users             name, username (unique), email (placeholder), role (admin|staf
 login_attempts    username, ip, success                         (sign-in rate limits)
 customers         name, mobile (unique), alt_mobile, address, dob,
                   language (en|hi|bn|as), reminders_opt_in, reminders_opt_in_at, reminders_opt_in_source,
-                  offers_opt_in, offers_opt_in_at, offers_opt_in_source,
+                  reminders_withdrawn_at, offers_opt_in, offers_opt_in_at, offers_opt_in_source, offers_withdrawn_at,
                   opted_out_at, opt_out_reason, notes, source (manual|import), import_id, created_by
 lenders           name (unique), aliases (other names, text[]), active
 brands            name (unique), aliases (other names, text[]), active

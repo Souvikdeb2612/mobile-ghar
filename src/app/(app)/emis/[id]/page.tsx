@@ -6,7 +6,7 @@ import { DueBadge, MessageStatus } from "@/components/status";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDateTime, formatPlainDate, formatRelativeDay, todayIST } from "@/lib/dates";
+import { formatDateTime, formatPlainDate, formatRelativeDay, istDateOf, todayIST } from "@/lib/dates";
 import { balancePaise, emiSchedule, instalmentsPaid, totalPayablePaise } from "@/lib/emi";
 import { formatPaise } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -58,7 +58,9 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
       {customer.optedOutAt && <Alert tone="warning">This customer opted out of WhatsApp messages, so no reminders are sent.</Alert>}
       {!customer.optedOutAt && !customer.remindersOptIn && plan.status === "active" && !archived && (
         <Alert tone="warning">
-          This customer hasn&apos;t agreed to EMI reminders on WhatsApp, so none are sent.{" "}
+          {customer.remindersWithdrawnAt
+            ? `This customer withdrew consent to EMI reminders on ${formatPlainDate(istDateOf(customer.remindersWithdrawnAt))}, so none are sent.`
+            : "This customer hasn't agreed to EMI reminders on WhatsApp, so none are sent."}{" "}
           <Link href={`/customers/${customer.id}/edit`} className="font-medium underline underline-offset-4">
             Record their agreement
           </Link>{" "}
@@ -130,7 +132,13 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
         </CardHeader>
         <CardContent>
           {detail.reminders.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No reminders yet. They go out automatically before each due date.</p>
+            <p className="text-sm text-muted-foreground">
+              {customer.optedOutAt
+                ? "No reminders: the customer opted out."
+                : !customer.remindersOptIn
+                  ? "No reminders yet. None go out until the customer agrees to them."
+                  : "No reminders yet. They go out automatically before each due date."}
+            </p>
           ) : (
             <ul className="divide-y">
               {detail.reminders.map((r) => (

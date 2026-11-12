@@ -59,9 +59,15 @@ describe("customers and purchases", () => {
     await updateCustomer(t.db, t.staff, id, { ...input, remindersOptIn: false, baselineRemindersOptIn: "0", notes: "Saved from an old form" });
     expect(await read()).toMatchObject({ remindersOptIn: true, notes: "Saved from an old form" });
 
-    // Unticking the box withdraws it.
+    // Unticking the box withdraws it, and records when, so an import can't add it back.
     await updateCustomer(t.db, t.staff, id, { ...input, remindersOptIn: false, baselineRemindersOptIn: "1" });
-    expect(await read()).toMatchObject({ remindersOptIn: false, remindersOptInAt: null, remindersOptInSource: null });
+    const withdrawn = await read();
+    expect(withdrawn).toMatchObject({ remindersOptIn: false, remindersOptInAt: null, remindersOptInSource: null });
+    expect(withdrawn.remindersWithdrawnAt).toBeInstanceOf(Date);
+
+    // Ticking it again on the form records it again.
+    await updateCustomer(t.db, t.staff, id, { ...input, baselineRemindersOptIn: "0" });
+    expect(await read()).toMatchObject({ remindersOptIn: true, remindersWithdrawnAt: null });
   });
 
   it("only lets the admin archive or clear an opt-out", async () => {

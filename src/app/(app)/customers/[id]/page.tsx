@@ -113,9 +113,18 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                 "EMI reminders on WhatsApp",
                 c.remindersOptIn
                   ? `Agreed ${c.remindersOptInAt ? formatPlainDate(istDateOf(c.remindersOptInAt)) : ""} (${c.remindersOptInSource ?? "no source"})`
-                  : "Not agreed, so no EMI reminders are sent",
+                  : c.remindersWithdrawnAt
+                    ? `Withdrawn ${formatPlainDate(istDateOf(c.remindersWithdrawnAt))}, so no EMI reminders are sent`
+                    : "Not agreed, so no EMI reminders are sent",
               ],
-              ["Offers on WhatsApp", c.offersOptIn ? `Agreed ${c.offersOptInAt ? formatPlainDate(istDateOf(c.offersOptInAt)) : ""} (${c.offersOptInSource ?? "no source"})` : "Not agreed"],
+              [
+                "Offers on WhatsApp",
+                c.offersOptIn
+                  ? `Agreed ${c.offersOptInAt ? formatPlainDate(istDateOf(c.offersOptInAt)) : ""} (${c.offersOptInSource ?? "no source"})`
+                  : c.offersWithdrawnAt
+                    ? `Withdrawn ${formatPlainDate(istDateOf(c.offersWithdrawnAt))}`
+                    : "Not agreed",
+              ],
               ["Address", c.address ? <span className="whitespace-pre-line">{c.address}</span> : null],
               ["Notes", c.notes ? <span className="whitespace-pre-line">{c.notes}</span> : null],
             ]}
@@ -225,7 +234,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                       Paid amount last updated {formatRelativeDay(plan.paidUpdatedAt)}
                       {p.plan!.paidUpdatedByName ? ` by ${p.plan!.paidUpdatedByName}` : ""}. The lender doesn&apos;t share payments, so this is only as current as the last update.
                     </p>
-                    {plan.status === "active" && !plan.archivedAt && !c.optedOutAt && !archived && !c.remindersOptIn && (
+                    {plan.status === "active" && !plan.archivedAt && !p.archivedAt && !c.optedOutAt && !archived && !c.remindersOptIn && (
                       <p className="text-sm text-muted-foreground">
                         No reminders: the customer hasn&apos;t agreed to EMI reminders on WhatsApp.{" "}
                         <Link href={`/customers/${c.id}/edit`} className="font-medium underline underline-offset-4">
@@ -234,7 +243,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                       </p>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      {plan.status === "active" && !plan.archivedAt && !c.optedOutAt && c.remindersOptIn && !archived && (
+                      {plan.status === "active" && !plan.archivedAt && !p.archivedAt && !c.optedOutAt && c.remindersOptIn && !archived && (
                         <ActionButton action={sendReminderAction} hidden={{ planId: plan.id }} variant="default" size="sm" pendingText="Sending…">
                           Send reminder
                         </ActionButton>

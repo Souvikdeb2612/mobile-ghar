@@ -204,6 +204,22 @@ describe("webhook", () => {
   });
 });
 
+describe("offers withdrawn in WhatsApp", () => {
+  it("turns offers off when Meta reports the customer stopped marketing messages, and records when", async () => {
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 24), { offersOptIn: true, offersOptInSource: "Signed at counter" });
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+    await t.db.update(messages).set({ status: "sent", wamid: "wamid.stopped", sentAt: NOW }).where(eq(messages.id, id));
+    const failed = { id: "wamid.stopped", status: "failed", timestamp: "1793000200", errors: [{ code: 131050, title: "User stopped marketing messages" }] };
+    await processWebhook(
+      t.db,
+      webhookPayloadSchema.parse({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { statuses: [failed], messages: [] } }] }] }),
+    );
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    expect(c).toMatchObject({ offersOptIn: false, offersOptInSource: null, remindersOptIn: true });
+    expect(c!.offersWithdrawnAt).toBeInstanceOf(Date);
+  });
+});
+
 describe("offers (SPEC §3.4)", () => {
   it("sends only to customers who opted in, and blocks offers over the monthly cap", async () => {
     const yes = await createCustomer(t.db, t.staff, customerInput({ offersOptIn: true, offersOptInSource: "Signed at counter" }));
