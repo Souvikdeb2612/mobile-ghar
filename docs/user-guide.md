@@ -25,6 +25,7 @@ Use the search box at the top of every page. You can type:
    - Dial `*#06#` on the phone, or read the box, for the IMEI. The app checks it; a typo is caught at once.
    - Untick **This is a phone** for accessories (no IMEI needed).
 4. For a finance sale choose **Finance (EMI)** and fill in the finance company, EMI amount, number of EMIs and first EMI date.
+   - For a customer who bought earlier and is already paying EMIs, also fill in **Amount paid so far**, so the app knows which EMI is next. Otherwise the plan shows as *Overdue*.
    - If the customer paid some EMIs in advance at the counter, type how many in **EMIs paid in advance**. The number of EMIs is all of them, including those. The first EMI date is the first one due after them. No reminders go out for EMIs paid in advance.
 5. For every finance sale, ask whether they want EMI reminders on WhatsApp. If they say yes, tick **Customer agreed to get EMI reminders on WhatsApp** and choose how they agreed. Reminders only go to customers who agreed.
 6. Tick **Customer agreed to receive offers on WhatsApp** only if they said yes, and choose how they agreed.
