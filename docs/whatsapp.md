@@ -12,7 +12,12 @@ Researched in November 2026. Meta changes prices and rules often, so check Meta'
    Why a partner: Meta's [coexistence guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users), checked 6 November 2026, says: "You must already be a Solution Partner or Tech Provider."
 
    For testing before that, Meta's own test number also works: the app can send through Meta's Cloud API directly.
-5. **Webhooks**: subscribe to message statuses and inbound messages. Verify every webhook request's signature with the app secret, and answer Meta's subscription check with the verify token. The callback URL is `https://<app domain>/api/whatsapp/webhook`.
+5. **App settings**: `WHATSAPP_PROVIDER=gupshup`, with `GUPSHUP_API_KEY` (Gupshup console, account API key), `GUPSHUP_APP_NAME` (the app's name in Gupshup) and `GUPSHUP_SOURCE_NUMBER` (the shop's number).
+6. **Templates** are created in the Gupshup console, which submits them to Meta. Once approved, register each one in Settings → Templates with its **Gupshup template ID** (one per language).
+7. **Callbacks**: in the Gupshup console, under the app's webhooks, add the callback URL `https://<app domain>/api/whatsapp/gupshup/<GUPSHUP_WEBHOOK_TOKEN>` for message events (sent, delivered, read, failed) and incoming messages. Gupshup doesn't sign callbacks, so the secret token in the URL is what proves a callback is Gupshup's; any other token gets 404. To change it, set a new token on the server and update the URL in Gupshup.
+8. **Opt-in at Gupshup**: Gupshup refuses templates to numbers it hasn't marked as opted in (errors 1006 and 1008). The app sends only to customers who agreed, so it marks each recipient as opted in with Gupshup just before sending. That call isn't in the docs we could read; see `docs/deploy.md` section 6 for checking it on the first send.
+
+With `WHATSAPP_PROVIDER=meta` the app instead sends through Meta's Cloud API directly (for Meta's test number): its webhook is `https://<app domain>/api/whatsapp/webhook`, each request is verified with the app secret, and Meta's subscription check is answered with the verify token.
 
 ## Message categories and prices (India)
 

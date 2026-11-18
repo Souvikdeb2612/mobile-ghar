@@ -65,8 +65,8 @@ export const webhookPayloadSchema = z.object({
 });
 
 export type WebhookPayload = z.infer<typeof webhookPayloadSchema>;
-type StatusEvent = z.infer<typeof statusSchema>;
-type InboundEvent = z.infer<typeof inboundSchema>;
+export type StatusEvent = z.infer<typeof statusSchema>;
+export type InboundEvent = z.infer<typeof inboundSchema>;
 
 const RANK: Record<string, number> = { queued: 0, sent: 1, delivered: 2, read: 3 };
 
@@ -208,21 +208,31 @@ export async function handleInbound(
   });
 }
 
-export async function processWebhook(db: Db, payload: WebhookPayload) {
-  const keywords = await getSetting(db, "keywords");
+/** Applies delivery statuses and inbound messages, from Meta or (translated) from Gupshup. */
+export async function processEvents(db: Db, statuses: StatusEvent[], inbound: InboundEvent[]) {
   const counts = { statuses: 0, inbound: 0, optOuts: 0 };
+  for (const s of statuses) {
+    if ((await applyStatus(db, s)) === "updated") counts.statuses += 1;
+  }
+  if (inbound.length === 0) return counts;
+  const keywords = await getSetting(db, "keywords");
+  for (const m of inbound) {
+    const result = await handleInbound(db, m, keywords);
+    if (result !== "duplicate" && result !== "ignored") counts.inbound += 1;
+    if (result === "opted_out") counts.optOuts += 1;
+  }
+  return counts;
+}
+
+export async function processWebhook(db: Db, payload: WebhookPayload) {
+  const statuses: StatusEvent[] = [];
+  const inbound: InboundEvent[] = [];
   for (const entry of payload.entry) {
     for (const change of entry.changes) {
       if (change.field !== "messages") continue;
-      for (const s of change.value.statuses ?? []) {
-        if ((await applyStatus(db, s)) === "updated") counts.statuses += 1;
-      }
-      for (const m of change.value.messages ?? []) {
-        const result = await handleInbound(db, m, keywords);
-        if (result !== "duplicate" && result !== "ignored") counts.inbound += 1;
-        if (result === "opted_out") counts.optOuts += 1;
-      }
+      statuses.push(...(change.value.statuses ?? []));
+      inbound.push(...(change.value.messages ?? []));
     }
   }
-  return counts;
+  return processEvents(db, statuses, inbound);
 }

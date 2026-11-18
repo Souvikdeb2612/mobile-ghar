@@ -289,6 +289,7 @@ type TemplateDefaults = {
   metaName: string;
   language: string;
   metaLanguageCode: string;
+  gupshupTemplateId: string | null;
   category: "utility" | "marketing";
   body: string;
   variables: TemplateVariable[];
@@ -322,6 +323,7 @@ export function TemplateForm({ template }: { template?: TemplateDefaults }) {
         <TextField name="name" label="Template name (shared by all its languages)" defaultValue={template?.name} placeholder="emi_reminder" hint="Offers pick a template by this name." />
         <TextField name="metaName" label="Name in WhatsApp Manager" defaultValue={template?.metaName} placeholder="Same as above unless it differs" hint="E.g. emi_reminder_as for an Assamese version (Meta has no Assamese)." />
         <TextField name="metaLanguageCode" label="Language code in WhatsApp Manager" defaultValue={template?.metaLanguageCode ?? "en"} placeholder="en, en_US, hi, bn" />
+        <TextField name="gupshupTemplateId" label="Gupshup template ID" defaultValue={template?.gupshupTemplateId} hint="From the Gupshup console → Templates, for this language. Needed to send through Gupshup." />
         {category === "marketing" && (
           <SelectField
             name="headerType"

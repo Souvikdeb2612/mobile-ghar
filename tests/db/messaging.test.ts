@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDays, addMonthsClamped } from "@/lib/dates";
-import { customers, emiPlans, emiReminders, messages, settings } from "@/server/db/schema";
+import { customers, emiPlans, emiReminders, messages, messageTemplates, settings } from "@/server/db/schema";
 import { resetEnvCache } from "@/server/env";
 import { createCustomer, updateCustomer } from "@/server/services/customers";
 import { updatePlanTerms } from "@/server/services/emis";
@@ -13,7 +13,8 @@ import { dispatchMessages } from "@/server/whatsapp/dispatcher";
 import { cancelCampaign, createCampaign } from "@/server/whatsapp/offers";
 import { requestManualReminder } from "@/server/whatsapp/queue";
 import { scheduleReminders } from "@/server/whatsapp/reminders";
-import { processWebhook, verifyWebhookSignature, webhookPayloadSchema } from "@/server/whatsapp/webhook";
+import { GUPSHUP_TEMPLATE_URL, gupshupEvents, gupshupSender } from "@/server/whatsapp/gupshup";
+import { processEvents, processWebhook, verifyWebhookSignature, webhookPayloadSchema } from "@/server/whatsapp/webhook";
 import { addTemplates, customerInput, freshDatabase, purchaseInput, type TestContext } from "../support/db";
 
 // 10:30 IST on 6 Nov 2026.
@@ -208,6 +209,50 @@ describe("sending", () => {
     await dispatchMessages(t.db, { sender: async () => ({ ok: true, wamid: "never" }), now: () => NOW });
     const [m] = await t.db.select().from(messages).where(eq(messages.id, id));
     expect(m).toMatchObject({ status: "skipped", errorCode: "already_paid" });
+  });
+});
+
+describe("through Gupshup", () => {
+  it("sends with the template's Gupshup ID, then records Gupshup's delivery report and a STOP reply", async () => {
+    await t.db.update(messageTemplates).set({ gupshupTemplateId: "6b9c1f0e-aaaa-4bbb-8ccc-001122334455" }).where(eq(messageTemplates.metaName, "emi_reminder"));
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 24));
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    process.env.WHATSAPP_SEND_MODE = "allowlist";
+    process.env.WHATSAPP_TEST_ALLOWLIST = c!.mobile;
+    resetEnvCache();
+    const id = await t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging));
+
+    const sent: URLSearchParams[] = [];
+    const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) !== GUPSHUP_TEMPLATE_URL) return new Response("", { status: 202 });
+      sent.push(new URLSearchParams(String(init?.body)));
+      return new Response(JSON.stringify({ status: "submitted", messageId: "gs-0001" }), { status: 202 });
+    }) as typeof fetch;
+    const cfg = { apiKey: "k", appName: "MobileGhar", source: "+919000011111" };
+    await dispatchMessages(t.db, { sender: gupshupSender(cfg, fetchImpl), now: () => NOW });
+    expect(sent).toHaveLength(1);
+    expect(JSON.parse(sent[0]!.get("template")!)).toMatchObject({ id: "6b9c1f0e-aaaa-4bbb-8ccc-001122334455" });
+    expect((await t.db.select().from(messages).where(eq(messages.id, id)))[0]).toMatchObject({ status: "sent", wamid: "gs-0001" });
+
+    const delivered = gupshupEvents({
+      app: "MobileGhar",
+      timestamp: NOW.getTime() + 60_000,
+      version: 2,
+      type: "message-event",
+      payload: { id: "gBEGkY-whatsapp-id", gsId: "gs-0001", type: "delivered", destination: c!.mobile.slice(1), payload: { ts: NOW.getTime() / 1000 + 60 } },
+    });
+    expect(await processEvents(t.db, delivered.statuses, delivered.inbound)).toMatchObject({ statuses: 1 });
+    expect((await t.db.select().from(messages).where(eq(messages.id, id)))[0]).toMatchObject({ status: "delivered" });
+
+    const stop = gupshupEvents({
+      app: "MobileGhar",
+      timestamp: NOW.getTime() + 120_000,
+      version: 2,
+      type: "message",
+      payload: { id: "wamid.gupshup-in-1", source: c!.mobile.slice(1), type: "text", payload: { text: "STOP" }, sender: { phone: c!.mobile.slice(1) } },
+    });
+    expect(await processEvents(t.db, stop.statuses, stop.inbound)).toMatchObject({ inbound: 1, optOuts: 1 });
+    expect((await t.db.select().from(customers).where(eq(customers.id, customerId)))[0]!.optedOutAt).not.toBeNull();
   });
 });
 

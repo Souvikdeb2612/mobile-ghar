@@ -1,0 +1,1 @@
+ALTER TABLE "message_templates" ADD COLUMN "gupshup_template_id" text;
