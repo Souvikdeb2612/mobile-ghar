@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs on the droplet. Switches the app to an image and restarts it.
+# Runs on the server. Switches the app to an image and restarts it.
 #   ./deploy.sh mobile-ghar:sha-abc1234                  (copied here by npm run release)
 #   ./deploy.sh ghcr.io/owner/mobile-ghar:sha-abc1234    (pulled from the registry)
 # Run it with an older tag to roll back. Migrations run when the app starts.
@@ -15,7 +15,7 @@ case "$IMAGE" in
   */*) ;;
   *)
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
-      echo "${IMAGE} isn't on this server. From the Mac, run: npm run release -- --to <user>@<droplet>" >&2
+      echo "${IMAGE} isn't on this server. From the Mac, run: npm run release -- --to <user>@<server>" >&2
       echo "Images here: $(docker image ls mobile-ghar --format '{{.Repository}}:{{.Tag}}' | tr '\n' ' ')" >&2
       exit 1
     fi

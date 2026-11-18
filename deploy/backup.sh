@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Nightly off-site backup (SPEC §3.9): a compressed pg_dump uploaded to
 # S3-compatible storage, keeping BACKUP_RETENTION_DAYS (30) days.
-# Runs from cron on the droplet (see setup-droplet.sh).
+# Runs from cron on the server (see setup-server.sh).
 set -euo pipefail
 cd "$(dirname "$0")"
 

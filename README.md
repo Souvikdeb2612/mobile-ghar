@@ -59,7 +59,7 @@ npx tsx scripts/search-benchmark.ts             # search timings on the current 
 
 ## Deployment
 
-GitHub Actions runs the checks and builds the Docker image on every push to `main`; if Actions is down, `npm run release` does the same on the developer's Mac. A DigitalOcean droplet runs the image with Postgres and Caddy. See [`docs/deploy.md`](docs/deploy.md). The shop's guide is [`docs/user-guide.md`](docs/user-guide.md).
+GitHub Actions runs the checks and builds the Docker image on every push to `main`; if Actions is down, `npm run release` does the same on the developer's Mac. A Vultr server in India runs the image with Postgres and Caddy. See [`docs/deploy.md`](docs/deploy.md). The shop's guide is [`docs/user-guide.md`](docs/user-guide.md).
 
 ## Repository layout
 
@@ -84,14 +84,14 @@ mobile-ghar/
 ├── drizzle/           migrations
 ├── scripts/           migrate, seed, create-admin, worker, search benchmark
 ├── tests/             unit, database and end-to-end tests
-├── deploy/            production compose file, Caddyfile, droplet, deploy and backup scripts
+├── deploy/            production compose file, Caddyfile, server setup, deploy and backup scripts
 ├── Dockerfile
 └── data/              local import files; git-ignored, never committed
 ```
 
 ## Running costs, paid by Mobile Ghar
 
-- **Hosting**: a DigitalOcean droplet with daily backups, about ₹900 a month.
+- **Hosting**: a Vultr server in India with daily backups, about ₹670 a month.
 - **WhatsApp**: Meta's per-message charges, e.g. about ₹0.14 per EMI reminder and about ₹1.02 per offer message.
 
 Details are in `SPEC.md` §8 and `docs/whatsapp.md`.

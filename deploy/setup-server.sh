@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-time setup of a fresh Ubuntu droplet. Run as root:
-#   bash setup-droplet.sh
+# One-time setup of a fresh Ubuntu server. Run as root:
+#   bash setup-server.sh
 # Installs Docker and rclone, adds swap, opens only SSH and HTTPS, sets the
 # time zone and schedules the nightly off-site backup.
 set -euo pipefail
@@ -24,7 +24,7 @@ fi
 # rclone uploads the nightly database dump.
 command -v rclone >/dev/null || apt-get install -y rclone
 
-# 2 GB of swap gives the 1 GB droplet room for spikes (e.g. a large import).
+# 2 GB of swap gives the 1 GB server room for spikes (e.g. a large import).
 if ! swapon --show | grep -q /swapfile; then
   fallocate -l 2G /swapfile
   chmod 600 /swapfile

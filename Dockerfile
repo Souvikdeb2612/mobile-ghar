@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Built in GitHub Actions, never on the droplet (1 GB of RAM). See docs/deploy.md.
+# Built in GitHub Actions, never on the server (1 GB of RAM). See docs/deploy.md.
 
 FROM node:22.23.4-alpine3.24 AS deps
 WORKDIR /app

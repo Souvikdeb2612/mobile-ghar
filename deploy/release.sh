@@ -9,20 +9,20 @@ usage() {
   cat <<'EOF'
 Usage:
   npm run release                          check, build and start the commit at HEAD
-  npm run release -- --to root@<droplet>   ...then copy it to the droplet and deploy it
+  npm run release -- --to root@<server>   ...then copy it to the server and deploy it
 
 For the commit at HEAD this:
   1. runs the same checks as CI (lint, typecheck, unit, database and end-to-end
      tests) in a clean checkout of that commit;
   2. builds the linux/amd64 image mobile-ghar:sha-<commit> from that commit only;
-  3. starts the image once on an empty database, as the droplet would;
-  4. with --to, copies the image over SSH and runs deploy.sh on the droplet.
+  3. starts the image once on an empty database, as the server would;
+  4. with --to, copies the image over SSH and runs deploy.sh on the server.
 
 Only commits on origin/main are deployed; --allow-unmerged lifts that for rehearsals.
 Needs Docker (colima start) and the dev database (docker compose up -d). The tests
 wipe the database in TEST_DATABASE_URL from .env, as npm run test:db does.
 RELEASE_SSH sets the ssh command (default: ssh). DEPLOY_DIR is the folder on the
-droplet (default: /opt/mobile-ghar).
+server (default: /opt/mobile-ghar).
 EOF
 }
 
@@ -97,7 +97,7 @@ if [ -n "$TARGET" ]; then
       fail "commit $SHORT isn't on origin/main. Merge it first: only merged commits are deployed."
   fi
   $SSH "$TARGET" "test -x '$DEPLOY_DIR/deploy.sh'" ||
-    fail "can't run $DEPLOY_DIR/deploy.sh on $TARGET over SSH. Set up the droplet first (docs/deploy.md, section 2)."
+    fail "can't run $DEPLOY_DIR/deploy.sh on $TARGET over SSH. Set up the server first (docs/deploy.md, section 2)."
 fi
 if ! git diff --quiet HEAD --; then
   echo "Note: uncommitted changes aren't part of this release. It builds commit $SHORT."
@@ -168,7 +168,7 @@ docker network rm "$NET" >/dev/null
 
 if [ -z "$TARGET" ]; then
   step "Done in $((SECONDS / 60)) min: $IMAGE passed every check. Nothing was deployed."
-  echo "To deploy it once it's on main: npm run release -- --to <user>@<droplet>"
+  echo "To deploy it once it's on main: npm run release -- --to <user>@<server>"
   exit 0
 fi
 
