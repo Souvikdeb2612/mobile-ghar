@@ -35,19 +35,18 @@ After approval, retrieve the Gupshup template ID for each language using the app
 | Owner account | Username `owner`. The initial password is in `/root/mobile-ghar-owner-initial-password` on the server, readable by root. Bootstrap password removed from the app environment. |
 | Checks passed | Database health, owner sign-in, dashboard, customers, EMIs, offer creation screen, template settings, staff settings, and inbound callback token validation. |
 | Backups | Nightly 02:30 Asia/Kolkata, 30-day retention on existing server disk under `/var/backups/mobile-ghar`. A database dump and scratch restore passed. Vultr automatic backups showed enabled in the client's dashboard. |
-| Public hostname | `mobileghar.aestheria.xyz` configured in the app and Caddy. Public DNS and trusted HTTPS pending at the time of this handoff update. |
+| Public hostname | [mobileghar.aestheria.xyz](https://mobileghar.aestheria.xyz/sign-in). Public DNS points to `139.84.162.24`. Let's Encrypt HTTPS is active. The health endpoint and owner login through Caddy passed. |
 | Client's own domain | `mobilegharsil.in` is optional. GoDaddy showed pending owner KYC on the client's account. |
 | Messaging | English reminder and Bengali offer registered locally as inactive drafts. The promotion's new model and end date are entered for each campaign. No outbound recipients configured. |
 
 ## Finish the handoff
 
-1. In GoDaddy DNS for **aestheria.xyz**, save an A record with name `mobileghar`, value `139.84.162.24`, and default TTL. Once it resolves, verify `https://mobileghar.aestheria.xyz/api/health` returns `{"ok":true}` with a trusted certificate.
-2. To copy the owner's initial password to the Mac clipboard, run `ssh root@139.84.162.24 'cat /root/mobile-ghar-owner-initial-password' | pbcopy`. Share it privately. The owner can change it in **Settings → Users**.
-3. Retrieve the Gupshup API key from Souvik's password manager. To stage it privately from a terminal, run `ssh -t root@139.84.162.24 'umask 077; systemd-ask-password "Mobile Ghar Gupshup API key" > /root/mobile-ghar-gupshup-api-key'`. The key stays out of shell history and Git. The operator can use it to look up approved template IDs and configure `GUPSHUP_API_KEY` on the server.
-4. After DNS and HTTPS work, configure **mobileGhar → Webhooks** for incoming messages and delivery updates. To copy the callback URL privately on the Mac, run the command below. The URL contains a secret.
+1. To copy the owner's initial password to the Mac clipboard, run `ssh root@139.84.162.24 'cat /root/mobile-ghar-owner-initial-password' | pbcopy`. Share it privately. The owner can change it in **Settings → Users**.
+2. Retrieve the Gupshup API key from Souvik's password manager. To stage it privately from a terminal, run `ssh -t root@139.84.162.24 'umask 077; systemd-ask-password "Mobile Ghar Gupshup API key" > /root/mobile-ghar-gupshup-api-key'`. The key stays out of shell history and Git. The operator can use it to look up approved template IDs and configure `GUPSHUP_API_KEY` on the server.
+3. Configure **mobileGhar → Webhooks** for incoming messages and delivery updates. To copy the callback URL privately on the Mac, run the command below. The URL contains a secret.
 
    ```sh
    ssh root@139.84.162.24 'docker exec mobile-ghar-app-1 printenv APP_URL GUPSHUP_WEBHOOK_TOKEN' | awk 'NR == 1 {url=$0} NR == 2 {printf "%s/api/whatsapp/gupshup/%s", url, $0}' | pbcopy
    ```
 
-5. Souvik requested approval before anything that adds to the client's bill. Obtain approval for a specific paid WhatsApp test before adding a recipient. Confirm a delivery receipt and incoming reply before enabling customer sends. Paid storage and infrastructure upgrades also require approval.
+4. Souvik requested approval before anything that adds to the client's bill. Obtain approval for a specific paid WhatsApp test before adding a recipient. Confirm a delivery receipt and incoming reply before enabling customer sends. Paid storage and infrastructure upgrades also require approval.
