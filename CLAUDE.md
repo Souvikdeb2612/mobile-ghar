@@ -33,7 +33,7 @@ Before any task, read `SPEC.md`; it decides scope and rules. Read `docs/whatsapp
 - **Background jobs**: pg-boss, a queue that runs on Postgres, for scheduling reminders and sending messages. No Redis.
 - **Imports**: SheetJS or exceljs for `.xlsx`, papaparse for CSV.
 - **Tests**: Vitest for logic, Playwright for a few end-to-end flows.
-- **Deploy**: GitHub Actions builds the Docker image on every push to `main` and pushes it to GitHub Container Registry. It runs on a DigitalOcean droplet behind Caddy for HTTPS. If Actions is down, build and ship from the developer's Mac with `npm run release` (`docs/decisions.md`, 2026-11-12). Never build on the droplet; it has 1 GB of RAM.
+- **Deploy**: GitHub Actions builds the Docker image on every push to `main` and pushes it to GitHub Container Registry. It runs on a Vultr server in India behind Caddy for HTTPS. If Actions is down, build and ship from the developer's Mac with `npm run release` (`docs/decisions.md`, 2026-11-12). Never build on the server; it has 1 GB of RAM.
 
 At scaffold time, use the latest stable versions and pin them.
 
@@ -56,7 +56,7 @@ At scaffold time, use the latest stable versions and pin them.
 - `npm run db:seed`: wipe the local database and load synthetic seed data (`-- --customers=30000` for search testing)
 - `npm run create-admin -- --username=owner --name="Shop owner"`: add an admin from the command line
 - `npm run worker`: run the background jobs in their own process (normally they run inside the app)
-- `npm run release`: the fallback when Actions is down. It checks, builds and starts the linux/amd64 image for the commit at HEAD, without deploying it (`-- --to root@<droplet>` also copies it to the droplet and deploys it; merged commits only)
+- `npm run release`: the fallback when Actions is down. It checks, builds and starts the linux/amd64 image for the commit at HEAD, without deploying it (`-- --to root@<server>` also copies it to the server and deploys it; merged commits only)
 
 ## Conventions
 
@@ -74,7 +74,7 @@ At scaffold time, use the latest stable versions and pin them.
 
 - Real customer data never goes into the repo, seeds, tests, fixtures or screenshots. Local import files live in `data/`, which is git-ignored.
 - Never commit `.env` or any secret.
-- WhatsApp goes through the official Cloud API only. Never automate WhatsApp Web or the WhatsApp Business app.
+- WhatsApp goes through the official Cloud API only, via Gupshup, a Meta Business Solution Provider (`docs/decisions.md`, 2026-11-18). Never automate WhatsApp Web or the WhatsApp Business app.
 - Outside production, `WHATSAPP_SEND_MODE` must be `dry-run` or `allowlist`. In `allowlist` mode, only numbers in `WHATSAPP_TEST_ALLOWLIST` receive messages.
 - EMI reminder templates (utility) contain no promotional content. Meta bills mixed templates as marketing.
 - Offers only go to customers who have opted in and haven't opted out. Opt-outs take effect immediately and stop all messages.
@@ -92,8 +92,8 @@ At scaffold time, use the latest stable versions and pin them.
 
 ## Environment
 
-- The developer works on an Apple Silicon (arm64) MacBook. Docker runs through colima with Homebrew's `docker-compose` plugin, not Docker Desktop. Images for the droplet (linux/amd64) are built in CI, or with `npm run release` on the Mac if Actions is down, and never on the droplet.
-- Production is an Ubuntu droplet on DigitalOcean in Singapore (SGP1), starting at 1 GB of RAM. Postgres runs on the same droplet. A nightly `pg_dump` goes to off-site object storage, on top of DigitalOcean's daily backups.
+- The developer works on an Apple Silicon (arm64) MacBook. Docker runs through colima with Homebrew's `docker-compose` plugin, not Docker Desktop. Images for the server (linux/amd64) are built in CI, or with `npm run release` on the Mac if Actions is down, and never on the server.
+- Production is an Ubuntu server on Vultr in India (Delhi NCR), starting at 1 GB of RAM. Postgres runs on the same server. A nightly `pg_dump` goes to off-site object storage, on top of Vultr's automatic daily backups.
 
 ## Glossary
 

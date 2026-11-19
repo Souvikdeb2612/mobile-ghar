@@ -259,3 +259,12 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 - Souvik mentioned copying the data to a spreadsheet as a backup, if needed. That would be an export, which is out of scope (§4) and would be quoted separately. Backups don't depend on it: the server's daily backups and the nightly off-site database dump cover them (§3.9).
 
 *Why:* With one place to record sales and payments, the app and a sheet can't disagree, and staff don't type everything twice. Reading the paid-through date would only have mattered for a sheet uploaded every month.
+
+**2026-11-18: Hosting moves to Vultr in India; the 2026-11-04 DigitalOcean plan is replaced (SPEC §3.9, §8).** The client confirmed it. One Vultr Cloud Compute server (Regular Performance, 1 vCPU, 1 GB, 25 GB) in Delhi NCR, with Vultr's automatic backups set to daily, plus the nightly off-site database dump as before. About ₹670 a month with GST, against about ₹875 for DigitalOcean Singapore. Nothing else in the setup changes: Ubuntu, Docker Compose, Postgres and Caddy on the same server, images built in CI. Scripts, docs and GitHub secrets now say "server" instead of DigitalOcean's "droplet" (`setup-server.sh`; `SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`), renamed before anything was deployed.
+*Why:* Cheaper, and the server is in India, near the shop. Vultr offers automatic backups in its Indian locations, which DigitalOcean doesn't in Bangalore.
+
+**2026-11-18: WhatsApp goes through Gupshup, on the shop's existing number (SPEC §3.4, §8, §9 Q16).** The client confirmed it. Gupshup is a Meta Business Solution Provider whose self-serve WhatsApp API supports coexistence, so the shop keeps its number and its WhatsApp Business app. This replaces "directly with Meta, no BSP" (2026-11-03). The accounts are in Mobile Ghar's name, with Souvik added as a team member.
+- The app sends approved templates through Gupshup's API and reads Gupshup's delivery reports and incoming messages. Sending through Meta directly stays, for testing with Meta's test number.
+- Templates are created in Gupshup, which submits them to Meta. Each one is registered in the app with its Gupshup template ID.
+- Costs: Meta's charges at cost, plus Gupshup's $0.001 per message and 6% on marketing messages (checked 8 November 2026).
+*Why:* Meta lets only partners connect an existing WhatsApp Business app number (2026-11-06). Becoming a Tech Provider would take weeks of verification and App Review; other BSPs charge ₹1,200 a month or more; a new number would split the shop's chats.

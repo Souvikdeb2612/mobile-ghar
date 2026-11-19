@@ -1,19 +1,19 @@
 # Deploying and running Mobile Ghar
 
-For the developer setting up and handing over production. The app runs on one DigitalOcean droplet (Singapore, SGP1, 1 GB RAM) with Postgres and Caddy beside it. The Docker image is built elsewhere and the droplet only runs it. Never build on the droplet.
+For the developer setting up and handing over production. The app runs on one Vultr server (India, Delhi NCR, 1 GB RAM) with Postgres and Caddy beside it. The Docker image is built elsewhere and the server only runs it. Never build on the server.
 
 GitHub Actions builds each release: every push to `main` runs all the tests and pushes the image to GitHub Container Registry (`docs/decisions.md`, 2026-11-12). If Actions is down, `npm run release` builds one on the developer's Mac instead (section 5).
 
 ```
 GitHub (every push to main) ──► CI: lint, typecheck, unit, database and end-to-end tests
                               └─► image: ghcr.io/<owner>/<repo>:sha-xxxxxxx and :latest
-                                   └─► deploy (once turned on): ssh droplet  /opt/mobile-ghar/deploy.sh <image>
+                                   └─► deploy (once turned on): ssh server  /opt/mobile-ghar/deploy.sh <image>
 
 Mac (fallback): npm run release ──► CI's checks on a clean checkout of the commit
                                   └─► image mobile-ghar:sha-xxxxxxx (linux/amd64), started once on an empty database
                                        └─► with --to: copied over SSH, then /opt/mobile-ghar/deploy.sh <image>
 
-Droplet /opt/mobile-ghar
+Server /opt/mobile-ghar
   docker-compose.prod.yml   app (Next.js + background jobs) · db (Postgres 18) · caddy (HTTPS)
   .env                      secrets (from deploy/env.production.example)
   Caddyfile, deploy.sh, backup.sh, restore.sh
@@ -21,19 +21,19 @@ Droplet /opt/mobile-ghar
 
 ## 1. Accounts (owned by Mobile Ghar)
 
-- **DigitalOcean**: the client's account, with Aestheria Studio invited to the team.
-- **Domain DNS**: an `A` record for the subdomain (for example `app.<client-domain>`) pointing to the droplet's IP. Set it before the first start so Caddy can get a certificate.
+- **Vultr**: the client's account, with Aestheria Studio added as a user (Account → Users) who can manage servers.
+- **Domain DNS**: an `A` record for the subdomain (for example `app.<client-domain>`) pointing to the server's IP. Set it before the first start so Caddy can get a certificate.
 - **Meta Business portfolio and WhatsApp Business Account**: see `docs/whatsapp.md` → Setup.
 - **Object storage** for off-site backups: a Backblaze B2 or Cloudflare R2 bucket, with a key that can only read and write that bucket.
 
-## 2. Create the droplet
+## 2. Create the server
 
-1. Ubuntu LTS, Basic, 1 GB / 1 vCPU, region **SGP1**, with **daily backups** switched on (only offered in some regions; SGP1 has them).
-2. Add your SSH key. Then, as root:
+1. In Vultr, Deploy → Cloud Compute → Regular Performance, location **Delhi NCR** (Mumbai or Bangalore also work), Ubuntu LTS x64, the 1 GB / 1 vCPU / 25 GB plan, with **Automatic Backups** on and set to daily. Leave IPv6 and other extras off.
+2. Add your SSH key under SSH Keys when deploying. Then, as root:
 
    ```bash
-   scp deploy/setup-droplet.sh root@<ip>:/root/
-   ssh root@<ip> bash /root/setup-droplet.sh
+   scp deploy/setup-server.sh root@<ip>:/root/
+   ssh root@<ip> bash /root/setup-server.sh
    ```
 
    This installs Docker and rclone, adds 2 GB of swap, sets the time zone to Asia/Kolkata, opens only SSH, HTTP and HTTPS, and schedules the nightly backup at 02:30 IST.
@@ -46,13 +46,13 @@ Droplet /opt/mobile-ghar
    ssh root@<ip> chmod 600 /opt/mobile-ghar/.env
    ```
 
-4. Fill in `/opt/mobile-ghar/.env` on the droplet: `APP_DOMAIN`, `APP_URL`, a fresh `AUTH_SECRET` and `POSTGRES_PASSWORD` (`openssl rand -base64 32`), the `BOOTSTRAP_ADMIN_*` lines for the proprietor's first login, the backup bucket, and the WhatsApp values when they exist. Keep `WHATSAPP_SEND_MODE=allowlist` until go-live.
+4. Fill in `/opt/mobile-ghar/.env` on the server: `APP_DOMAIN`, `APP_URL`, a fresh `AUTH_SECRET` and `POSTGRES_PASSWORD` (`openssl rand -base64 32`), the `BOOTSTRAP_ADMIN_*` lines for the proprietor's first login, the backup bucket, and the WhatsApp values when they exist. Keep `WHATSAPP_SEND_MODE=allowlist` until go-live.
 
-## 3. Let the droplet pull images
+## 3. Let the server pull images
 
 The fallback, `npm run release`, copies its image over SSH and doesn't need this.
 
-The image is private in GitHub Container Registry. For this repository it is `ghcr.io/souvikdeb2612/mobile-ghar` (registry names are lowercase). GitHub Packages only accepts a **personal access token (classic)**, not a fine-grained one. Create a classic token with only the `read:packages` scope, then on the droplet:
+The image is private in GitHub Container Registry. For this repository it is `ghcr.io/souvikdeb2612/mobile-ghar` (registry names are lowercase). GitHub Packages only accepts a **personal access token (classic)**, not a fine-grained one. Create a classic token with only the `read:packages` scope, then on the server:
 
 ```bash
 echo <token> | docker login ghcr.io -u <github-user> --password-stdin
@@ -60,14 +60,14 @@ echo <token> | docker login ghcr.io -u <github-user> --password-stdin
 
 ## 4. First start
 
-Check that the latest run on `main` passed (Actions → CI and deploy), then on the droplet:
+Check that the latest run on `main` passed (Actions → CI and deploy), then on the server:
 
 ```bash
 cd /opt/mobile-ghar
 ./deploy.sh ghcr.io/<owner>/<repo>:latest
 ```
 
-If Actions is down, run `npm run release -- --to root@<ip>` from the Mac instead (section 5). Then check the start on the droplet:
+If Actions is down, run `npm run release -- --to root@<ip>` from the Mac instead (section 5). Then check the start on the server:
 
 ```bash
 cd /opt/mobile-ghar
@@ -82,7 +82,7 @@ On the first start the app also loads the default lenders, brands and reward sla
 
 ### With GitHub Actions (the usual way)
 
-Every push to `main` runs all the tests and, if they pass, builds the image and pushes it as `ghcr.io/<owner>/<repo>:sha-xxxxxxx` and `:latest`. Until automatic deploys are turned on, deploy a version by hand on the droplet:
+Every push to `main` runs all the tests and, if they pass, builds the image and pushes it as `ghcr.io/<owner>/<repo>:sha-xxxxxxx` and `:latest`. Until automatic deploys are turned on, deploy a version by hand on the server:
 
 ```bash
 cd /opt/mobile-ghar
@@ -92,10 +92,10 @@ cd /opt/mobile-ghar
 To deploy automatically, set these in the GitHub repository:
 
 - Variable `DEPLOY_ENABLED` = `true`
-- Repository secrets (Settings → Secrets and variables → Actions) `DROPLET_HOST`, `DROPLET_USER` (a user in the `docker` group, or root) and `DROPLET_SSH_KEY` (a key used only for deploys). On GitHub Free, private repositories can't use environment secrets, so add these to the repository.
+- Repository secrets (Settings → Secrets and variables → Actions) `SERVER_HOST`, `SERVER_USER` (a user in the `docker` group, or root) and `SERVER_SSH_KEY` (a key used only for deploys). On GitHub Free, private repositories can't use environment secrets, so add these to the repository.
 - The deploy job runs in an environment named `production`. Protection rules such as required reviewers need a paid plan for a private repository.
 
-Every push to `main` then also runs `deploy.sh` with the new `sha-` tag. To run the whole pipeline again without a new commit, use Actions → CI and deploy → Run workflow on `main`. To roll back, run `./deploy.sh ghcr.io/<owner>/<repo>:sha-<older>` on the droplet.
+Every push to `main` then also runs `deploy.sh` with the new `sha-` tag. To run the whole pipeline again without a new commit, use Actions → CI and deploy → Run workflow on `main`. To roll back, run `./deploy.sh ghcr.io/<owner>/<repo>:sha-<older>` on the server.
 
 ### From the Mac (if Actions is down)
 
@@ -111,11 +111,11 @@ It takes 10 to 15 minutes. For the commit at HEAD it:
 1. runs CI's checks (lint, typecheck, unit, database and end-to-end tests) in a clean checkout of that commit; the tests wipe `TEST_DATABASE_URL`, as `npm run test:db` does;
 2. builds the linux/amd64 image `mobile-ghar:sha-xxxxxxx` from that commit only;
 3. starts the image once on an empty database and checks that the migrations ran, the first admin was created and the background jobs started;
-4. copies the image to the droplet over SSH (about 100 MB) and runs `deploy.sh`.
+4. copies the image to the server over SSH (about 100 MB) and runs `deploy.sh`.
 
 It deploys only commits on `origin/main`. Without `--to` it stops after step 3, which is a useful check before merging. `npm run release -- --help` lists the options.
 
-To roll back, on the droplet: `docker image ls mobile-ghar` lists the versions there, then run `./deploy.sh mobile-ghar:sha-<older>`. Old versions stay on the droplet for this; remove ones you no longer need with `docker image rm` if the disk fills.
+To roll back, on the server: `docker image ls mobile-ghar` lists the versions there, then run `./deploy.sh mobile-ghar:sha-<older>`. Old versions stay on the server for this; remove ones you no longer need with `docker image rm` if the disk fills.
 
 Either way, migrations only move forward, so roll back only to a version with the same schema, or restore a backup.
 
@@ -133,7 +133,7 @@ Sending modes (`WHATSAPP_SEND_MODE`): `dry-run` records messages as not sent; `a
 
 ## 7. Backups and restore test (SPEC §3.9)
 
-- DigitalOcean takes daily droplet backups.
+- Vultr takes daily automatic backups of the whole server.
 - `backup.sh` runs nightly from cron: `pg_dump` (custom format), uploaded with rclone, kept for `BACKUP_RETENTION_DAYS` (30). The log is `/var/log/mobile-ghar-backup.log`.
 
 Run one by hand and test a restore **before handover**:
@@ -161,13 +161,13 @@ Phone numbers are masked in logs. The app keeps 50 MB of logs at most; Postgres 
 
 ## 9. Memory on 1 GB
 
-Postgres is tuned small (`shared_buffers=128MB`), Node's heap is capped at 384 MB, and there is 2 GB of swap. Background jobs run inside the app process to save memory. If the droplet runs short (watch `free -m` during a big import), resize to the 2 GB droplet; no other change is needed.
+Postgres is tuned small (`shared_buffers=128MB`), Node's heap is capped at 384 MB, and there is 2 GB of swap. Background jobs run inside the app process to save memory. If the server runs short (watch `free -m` during a big import), resize to the 2 GB plan (Vultr → the server → Settings → Change Plan); no other change is needed.
 
 ## 10. Handover checklist
 
 - [ ] App on the client's subdomain over HTTPS; `/api/health` returns `{"ok":true}`.
 - [ ] Bootstrap password removed from `.env`; proprietor and staff accounts created.
-- [ ] Nightly backup ran and `restore.sh --test` passed; DigitalOcean backups on.
+- [ ] Nightly backup ran and `restore.sh --test` passed; Vultr automatic backups on.
 - [ ] Templates approved in all four languages and registered; daily limit set to Meta's tier.
 - [ ] Real data imported; dry-run reports with failed rows shared with the client.
 - [ ] `WHATSAPP_SEND_MODE=live` only after allowlist testing.

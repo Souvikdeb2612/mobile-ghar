@@ -105,7 +105,7 @@ Rules:
 
 ### 3.4 WhatsApp messaging
 
-Uses the official WhatsApp Cloud API directly with Meta, on the shop's existing WhatsApp Business number through Meta's coexistence feature (to be confirmed: §9 question 16). The shop keeps using the WhatsApp Business app for replies. Rules, limits and prices are in `docs/whatsapp.md`.
+Uses the official WhatsApp Cloud API through Gupshup, a Meta Business Solution Provider, on the shop's existing WhatsApp Business number through Meta's coexistence feature (§9 question 16). The shop keeps using the WhatsApp Business app for replies. Rules, limits and prices are in `docs/whatsapp.md`.
 
 **EMI reminders** (utility template)
 
@@ -219,7 +219,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 
 ### 3.9 Backups and handover
 
-- DigitalOcean daily droplet backups, plus a nightly `pg_dump` to off-site object storage kept for 30 days. A restore must be tested before handover.
+- Vultr's automatic backups, set to daily, plus a nightly `pg_dump` to off-site object storage kept for 30 days. A restore must be tested before handover.
 - Handover includes:
   - the app deployed on a subdomain of the client's domain;
   - a training session;
@@ -326,11 +326,11 @@ This is a counter tool. The two jobs it must do fastest are "find this customer"
 
 Prices were checked in November 2026. Re-check them before buying anything.
 
-- **Server**: DigitalOcean Basic droplet, 1 GB RAM / 1 vCPU, $6 a month, in the Singapore region (SGP1). Daily backups cost 30% of the droplet price and are only offered in NYC1, NYC3, SFO3, AMS3 and SGP1, not Bangalore. That comes to about ₹875 a month including 18% GST, at roughly ₹95 to the dollar. If the 1 GB droplet is too small, the 2 GB one ($12) is about ₹1,750 a month.
-- **Database**: Postgres on the same droplet. Caddy provides HTTPS on the client's subdomain.
+- **Server**: Vultr Cloud Compute (Regular Performance), 1 vCPU / 1 GB RAM / 25 GB SSD, $5 a month, in India (Delhi NCR; Mumbai and Bangalore also work). Automatic backups add 20% ($1). That comes to about ₹670 a month including 18% GST, at roughly ₹95 to the dollar. If 1 GB is too small, the 2 GB plan costs about twice as much.
+- **Database**: Postgres on the same server. Caddy provides HTTPS on the client's subdomain.
 - **Off-site backups**: a nightly `pg_dump` to object storage such as Backblaze B2 or Cloudflare R2. At this data size it costs a few rupees a month.
-- **WhatsApp**: Meta's per-message charges. For example, 300 EMI reminders a month cost about ₹40, and 30,000 cost about ₹4,070. Details are in `docs/whatsapp.md`.
-- **Account ownership**: the DigitalOcean account, Meta Business portfolio and domain DNS belong to Mobile Ghar. Aestheria Studio is added as a collaborator.
+- **WhatsApp**: Meta's per-message charges, passed on at cost by Gupshup, which adds $0.001 for each message sent or received and 6% on marketing messages (checked 8 November 2026). For Meta's charges, for example, 300 EMI reminders a month cost about ₹40, and 30,000 cost about ₹4,070. Details are in `docs/whatsapp.md`.
+- **Account ownership**: the Vultr account, Gupshup account, Meta Business portfolio and domain DNS belong to Mobile Ghar. Aestheria Studio is added as a user or team member.
 
 ## 9. Open questions (settle in Week 1)
 
@@ -353,7 +353,7 @@ Build with the defaults below and keep each one a setting.
 | 13 | Was the cost preview and monthly cap promised to the client? | Build it; it's small |
 | 14 | Meta's template languages don't include Assamese. Will Meta approve Assamese text under Bengali (`bn`)? | Register Assamese versions as separate templates under `bn`; customers without a version in their language get English |
 | 15 | How much should the monthly spending cap for offers be? | ₹1,000 (Settings) |
-| 16 | Meta's coexistence guide (checked 6 November 2026) only lets Solution Partners and Tech Providers connect an existing WhatsApp Business app number to the Cloud API. Do we become a Tech Provider, go through a partner (BSP), or send from a new number? | Nothing in the app changes: it sends from whichever Cloud API number is configured. Test with Meta's test number until this is decided |
+| 16 | Meta's coexistence guide (checked 6 November 2026) only lets Solution Partners and Tech Providers connect an existing WhatsApp Business app number to the Cloud API. Do we become a Tech Provider, go through a partner (BSP), or send from a new number? | Answered (18 November 2026): through Gupshup's self-serve WhatsApp API, a BSP that supports coexistence, on the shop's existing number. The app sends through Gupshup and reads its delivery reports and replies; sending through Meta directly stays available for testing with Meta's test number |
 | 17 | Where do EMI details for existing finance customers come from, since Tally has none? Can the shop export them from the Bajaj, TVS and Chola dealer portals? | Answered (11 November 2026): the shop has them written down for some customers, in its sales sheet, which is imported once as EMI details when the shop starts using the app (3.8). From then on staff enter EMI details in the app at the sale (12 November 2026), and add any that are missing from EMIs → Needs details |
 | 18 | Should sales to other shops (a GSTIN and no mobile) be imported? | Skipped, with the reason in the report |
 | 19 | Should accessories sold on a phone's bill be imported? | Yes, as purchases without an IMEI, with their share of the bill |
