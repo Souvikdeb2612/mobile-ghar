@@ -25,17 +25,27 @@ BACKUP_RETENTION_DAYS=$(setting BACKUP_RETENTION_DAYS)
 POSTGRES_USER=$(setting POSTGRES_USER)
 POSTGRES_DB=$(setting POSTGRES_DB)
 
-: "${BACKUP_S3_ENDPOINT:?}" "${BACKUP_S3_BUCKET:?}" "${BACKUP_S3_ACCESS_KEY_ID:?}" "${BACKUP_S3_SECRET_ACCESS_KEY:?}" "${POSTGRES_USER:?}" "${POSTGRES_DB:?}"
-
-# rclone reads the remote's settings from these variables; nothing is written to disk.
-export RCLONE_CONFIG_OFFSITE_TYPE=s3
-export RCLONE_CONFIG_OFFSITE_PROVIDER=Other
-export RCLONE_CONFIG_OFFSITE_ENDPOINT="$BACKUP_S3_ENDPOINT"
-export RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID"
-export RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY"
+: "${POSTGRES_USER:?}" "${POSTGRES_DB:?}"
+case "$(setting BACKUP_STORAGE)" in
+  local)
+    umask 077
+    REMOTE=/var/backups/mobile-ghar
+    install -d -m 700 "$REMOTE"
+    ;;
+  ""|s3)
+    : "${BACKUP_S3_ENDPOINT:?}" "${BACKUP_S3_BUCKET:?}" "${BACKUP_S3_ACCESS_KEY_ID:?}" "${BACKUP_S3_SECRET_ACCESS_KEY:?}"
+    export RCLONE_CONFIG_OFFSITE_TYPE=s3
+    export RCLONE_CONFIG_OFFSITE_PROVIDER=Other
+    export RCLONE_CONFIG_OFFSITE_ENDPOINT="$BACKUP_S3_ENDPOINT"
+    export RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID="$BACKUP_S3_ACCESS_KEY_ID"
+    export RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY="$BACKUP_S3_SECRET_ACCESS_KEY"
+    REMOTE="offsite:${BACKUP_S3_BUCKET}/mobile-ghar"
+    ;;
+  *) echo "Unknown BACKUP_STORAGE. Set local or s3." >&2; exit 1 ;;
+esac
 
 STAMP=$(date +%Y-%m-%d_%H%M)
-TARGET="offsite:${BACKUP_S3_BUCKET}/mobile-ghar/mobileghar_${STAMP}.dump"
+TARGET="${REMOTE}/mobileghar_${STAMP}.dump"
 
 # Upload under a temporary name and rename only if pg_dump finished cleanly.
 docker compose -f docker-compose.prod.yml exec -T db \
@@ -50,5 +60,5 @@ if [ -z "$SIZE" ] || [ "$SIZE" -lt 1024 ]; then
   exit 1
 fi
 
-rclone delete --min-age "${BACKUP_RETENTION_DAYS:-30}d" "offsite:${BACKUP_S3_BUCKET}/mobile-ghar/"
+rclone delete --min-age "${BACKUP_RETENTION_DAYS:-30}d" "$REMOTE/"
 echo "$(date '+%Y-%m-%dT%H:%M:%S%z') Backup OK: $TARGET (${SIZE} bytes)"

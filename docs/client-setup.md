@@ -25,19 +25,29 @@ Both templates were **Pending** in the last dashboard screenshot. The example ph
 
 After approval, retrieve the Gupshup template ID for each language using the app ID and saved API key. Enter those IDs in **Mobile Ghar → Settings → Templates**. [Gupshup template list API](https://docs.gupshup.io/reference/get-all-templates-for-an-app)
 
-## Server and domain
+## Deployment on 19 November 2026
 
-| Item | Recorded value |
+| Item | Verified state |
 | --- | --- |
-| Vultr instance | Delhi NCR, Ubuntu 24.04 LTS x64, 1 vCPU, 1 GB RAM, 25 GB SSD. Automatic backups showed enabled. |
-| Server access | `ssh root@139.84.162.24` from Souvik's Mac. Key-based login was tested successfully. |
-| Client domain | `mobilegharsil.in`, registered with GoDaddy. The dashboard showed pending .in KYC. |
-| Proposed app hostname | `app.mobilegharsil.in`. The A record was not visible in public DNS at last check. |
-| Fallback | Use a subdomain Souvik controls. Exact hostname still to be chosen. |
+| Vultr | Delhi NCR, Ubuntu 24.04 LTS x64, 1 vCPU, 1 GB RAM, 25 GB SSD. The existing plan showed $5/month plus $1/month for automatic backups. |
+| Server access | `ssh root@139.84.162.24` from Souvik's Mac using its SSH key. |
+| Application | Running on the existing VPS using `mobile-ghar:sha-d0625d8`, built from the application commit that passed CI. Postgres and the background worker started successfully. |
+| Owner account | Username `owner`. The initial password is in `/root/mobile-ghar-owner-initial-password` on the server, readable by root. Bootstrap password removed from the app environment. |
+| Checks passed | Database health, owner sign-in, dashboard, customers, EMIs, offer creation screen, template settings, staff settings, and inbound callback token validation. |
+| Backups | Nightly 02:30 Asia/Kolkata, 30-day retention on existing server disk under `/var/backups/mobile-ghar`. A database dump and scratch restore passed. Vultr automatic backups showed enabled in the client's dashboard. |
+| Public hostname | `mobileghar.aestheria.xyz` configured in the app and Caddy. Public DNS and trusted HTTPS pending at the time of this handoff update. |
+| Client's own domain | `mobilegharsil.in` is optional. GoDaddy showed pending owner KYC on the client's account. |
+| Messaging | English reminder and Bengali offer registered locally as inactive drafts. The promotion's new model and end date are entered for each campaign. No outbound recipients configured. |
 
-## Finish remotely
+## Finish the handoff
 
-1. Choose the hostname and create an A record pointing to `139.84.162.24`. If using the client's domain, the registrant must complete GoDaddy KYC. [GoDaddy .in verification](https://www.godaddy.com/en-in/help/about-in-domains-5835)
-2. Set `APP_DOMAIN` to that hostname and `APP_URL` to its HTTPS URL. Configure the Gupshup values above, generate a private `GUPSHUP_WEBHOOK_TOKEN`, and deploy using the [deployment guide](deploy.md). Verify `/api/health` over HTTPS.
-3. Have the client or an authorized Gupshup admin save `https://<hostname>/api/whatsapp/gupshup/<GUPSHUP_WEBHOOK_TOKEN>` under **mobileGhar → Webhooks** for incoming messages and delivery events. Share the completed URL privately. Update it if the hostname changes.
-4. Keep sends in allowlist mode for the first test. Verify a delivery receipt and an incoming reply before enabling live sends.
+1. In GoDaddy DNS for **aestheria.xyz**, save an A record with name `mobileghar`, value `139.84.162.24`, and default TTL. Once it resolves, verify `https://mobileghar.aestheria.xyz/api/health` returns `{"ok":true}` with a trusted certificate.
+2. To copy the owner's initial password to the Mac clipboard, run `ssh root@139.84.162.24 'cat /root/mobile-ghar-owner-initial-password' | pbcopy`. Share it privately. The owner can change it in **Settings → Users**.
+3. Retrieve the Gupshup API key from Souvik's password manager. To stage it privately from a terminal, run `ssh -t root@139.84.162.24 'umask 077; systemd-ask-password "Mobile Ghar Gupshup API key" > /root/mobile-ghar-gupshup-api-key'`. The key stays out of shell history and Git. The operator can use it to look up approved template IDs and configure `GUPSHUP_API_KEY` on the server.
+4. After DNS and HTTPS work, configure **mobileGhar → Webhooks** for incoming messages and delivery updates. To copy the callback URL privately on the Mac, run the command below. The URL contains a secret.
+
+   ```sh
+   ssh root@139.84.162.24 'docker exec mobile-ghar-app-1 printenv APP_URL GUPSHUP_WEBHOOK_TOKEN' | awk 'NR == 1 {url=$0} NR == 2 {printf "%s/api/whatsapp/gupshup/%s", url, $0}' | pbcopy
+   ```
+
+5. Souvik requested approval before anything that adds to the client's bill. Obtain approval for a specific paid WhatsApp test before adding a recipient. Confirm a delivery receipt and incoming reply before enabling customer sends. Paid storage and infrastructure upgrades also require approval.

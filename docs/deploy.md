@@ -148,6 +148,8 @@ Sending modes (`WHATSAPP_SEND_MODE`): `dry-run` records messages as not sent; `a
 - Vultr takes daily automatic backups of the whole server.
 - `backup.sh` runs nightly from cron: `pg_dump` (custom format), uploaded with rclone, kept for `BACKUP_RETENTION_DAYS` (30). The log is `/var/log/mobile-ghar-backup.log`.
 
+For a deployment using only the existing server disk, set `BACKUP_STORAGE=local`. The same commands below use `/var/backups/mobile-ghar` with root-only access and the configured retention. These dumps share the server’s failure domain. Independent recovery depends on the provider backups or a separately configured off-site destination. Set `BACKUP_STORAGE=s3` to use the bucket credentials.
+
 Run one by hand and test a restore **before handover**:
 
 ```bash
