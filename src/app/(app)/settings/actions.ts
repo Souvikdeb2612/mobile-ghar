@@ -205,6 +205,7 @@ function templateInput(f: FormData) {
     metaName: text(f, "metaName") || text(f, "name"),
     language: text(f, "language"),
     metaLanguageCode: text(f, "metaLanguageCode"),
+    gupshupTemplateId: text(f, "gupshupTemplateId"),
     category: text(f, "category"),
     body: String(f.get("body") ?? ""),
     variables,

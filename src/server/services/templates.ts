@@ -25,6 +25,12 @@ export const templateInputSchema = z.object({
     .trim()
     .regex(/^[a-z]{2,3}(_[A-Z]{2})?$/, "Use the language code from WhatsApp Manager, e.g. en, en_US, hi or bn."),
   category: z.enum(["utility", "marketing"]),
+  gupshupTemplateId: z
+    .string()
+    .trim()
+    .regex(/^$|^[A-Za-z0-9-]{6,64}$/, "Copy the template ID from the Gupshup console, e.g. 6b9c1f0e-….")
+    .transform((v) => (v === "" ? null : v))
+    .nullable(),
   body: z.string().trim().min(1, "Paste the template body from WhatsApp Manager.").max(1024),
   variables: z.array(
     z.object({

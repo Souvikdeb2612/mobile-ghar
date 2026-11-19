@@ -413,6 +413,9 @@ export const messageTemplates = pgTable(
     metaName: text("meta_name").notNull(),
     // Language code the template was approved under in WhatsApp Manager, e.g. en, en_US, hi, bn.
     metaLanguageCode: text("meta_language_code").notNull(),
+    // Gupshup's ID for this template and language, from the Gupshup console.
+    // Needed only when sending through Gupshup (WHATSAPP_PROVIDER=gupshup).
+    gupshupTemplateId: text("gupshup_template_id"),
     category: templateCategoryEnum("category").notNull(),
     purpose: templatePurposeEnum("purpose").notNull(),
     // Body text with {{1}}, {{2}}… placeholders, copied from WhatsApp Manager. Used for previews.
@@ -494,6 +497,9 @@ export const messages = pgTable(
     toMobile: text("to_mobile").notNull(),
     language: languageEnum("language").notNull(),
     params: jsonb("params").$type<MessageParams>().notNull(),
+    // The id the provider returned when it accepted the message: WhatsApp's
+    // message id through Meta, or Gupshup's message id through Gupshup.
+    // Delivery reports are matched on it.
     wamid: text("wamid").unique(),
     status: messageStatusEnum("status").notNull().default("queued"),
     // Meta's error code, or our reason for skipping (e.g. dry_run, opted_out).

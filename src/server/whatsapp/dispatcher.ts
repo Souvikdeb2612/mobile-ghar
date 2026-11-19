@@ -17,6 +17,7 @@ import { campaigns, customers, emiPlans, emiReminders, messages, messageTemplate
 import { errorMessage, log } from "../log";
 import { getSetting } from "../settings";
 import { graphSender, type Sender } from "./client";
+import { gupshupSender } from "./gupshup";
 import { whatsappConfig, type SendMode } from "./config";
 
 type Message = typeof messages.$inferSelect;
@@ -195,12 +196,18 @@ async function claimNext(db: Db, now: Date, mode: SendMode, allowlist: string[],
   });
 }
 
+/** The sender for the configured provider, or null while its settings are missing. */
+export function configuredSender(cfg: ReturnType<typeof whatsappConfig>): Sender | null {
+  if (cfg.provider === "gupshup") return cfg.gupshup ? gupshupSender(cfg.gupshup) : null;
+  return cfg.api ? graphSender(cfg.api) : null;
+}
+
 export async function dispatchMessages(
   db: Db,
   opts: { sender?: Sender | null; now?: () => Date; maxMessages?: number } = {},
 ): Promise<DispatchSummary> {
   const cfg = whatsappConfig();
-  const sender = opts.sender !== undefined ? opts.sender : cfg.api ? graphSender(cfg.api) : null;
+  const sender = opts.sender !== undefined ? opts.sender : configuredSender(cfg);
   const clock = opts.now ?? (() => new Date());
   const summary: DispatchSummary = { sent: 0, skipped: 0, failed: 0, retrying: 0, heldByLimit: false };
 
@@ -231,6 +238,7 @@ export async function dispatchMessages(
           to: m.toMobile,
           templateName: template.metaName,
           languageCode: template.metaLanguageCode,
+          gupshupTemplateId: template.gupshupTemplateId,
           bodyParams: m.params.body,
           header,
         }).catch((err: unknown) => ({ ok: false as const, retryable: true, code: "exception", title: errorMessage(err) }));

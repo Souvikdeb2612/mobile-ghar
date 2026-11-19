@@ -29,6 +29,13 @@ const schema = z
     BOOTSTRAP_ADMIN_USERNAME: optional,
     BOOTSTRAP_ADMIN_PASSWORD: optional,
     BOOTSTRAP_ADMIN_NAME: optional,
+    // Who sends WhatsApp messages: Gupshup in production (docs/whatsapp.md), or
+    // Meta's Cloud API directly, e.g. with Meta's test number.
+    WHATSAPP_PROVIDER: z.enum(["meta", "gupshup"]).default("meta"),
+    GUPSHUP_API_KEY: optional,
+    GUPSHUP_APP_NAME: optional,
+    GUPSHUP_SOURCE_NUMBER: optional,
+    GUPSHUP_WEBHOOK_TOKEN: optional,
     WHATSAPP_GRAPH_API_VERSION: optional,
     WHATSAPP_WABA_ID: optional,
     WHATSAPP_PHONE_NUMBER_ID: optional,
@@ -56,7 +63,19 @@ const schema = z
         message: "WHATSAPP_SEND_MODE=live is only allowed when APP_ENV=production. Use dry-run or allowlist.",
       });
     }
-    return { ...env, whatsappAllowlist: allowlist };
+    let gupshupSource: string | undefined;
+    if (env.GUPSHUP_SOURCE_NUMBER) {
+      gupshupSource = normaliseMobile(env.GUPSHUP_SOURCE_NUMBER) ?? undefined;
+      if (!gupshupSource) ctx.addIssue({ code: "custom", message: "GUPSHUP_SOURCE_NUMBER isn't a valid mobile number" });
+    }
+    // The token is the only proof a callback came from Gupshup, which doesn't sign them.
+    if (env.GUPSHUP_WEBHOOK_TOKEN && !/^[A-Za-z0-9_-]{24,128}$/.test(env.GUPSHUP_WEBHOOK_TOKEN)) {
+      ctx.addIssue({
+        code: "custom",
+        message: "GUPSHUP_WEBHOOK_TOKEN must be 24 to 128 letters, digits, - or _ (e.g. openssl rand -hex 24)",
+      });
+    }
+    return { ...env, whatsappAllowlist: allowlist, gupshupSource };
   });
 
 export type Env = z.output<typeof schema>;

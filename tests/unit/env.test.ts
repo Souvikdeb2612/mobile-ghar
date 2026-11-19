@@ -33,3 +33,28 @@ describe("WhatsApp sending guardrail (CLAUDE.md)", () => {
     expect(() => getEnv()).toThrow(/invalid number/);
   });
 });
+
+describe("Gupshup settings", () => {
+  it("normalises the shop's number and builds the Gupshup config", async () => {
+    setEnv({ WHATSAPP_PROVIDER: "gupshup", GUPSHUP_API_KEY: "key", GUPSHUP_APP_NAME: "MobileGhar", GUPSHUP_SOURCE_NUMBER: "90000 11111" });
+    const { whatsappConfig } = await import("@/server/whatsapp/config");
+    expect(whatsappConfig()).toMatchObject({
+      provider: "gupshup",
+      gupshup: { apiKey: "key", appName: "MobileGhar", source: "+919000011111" },
+      gupshupWebhookToken: null,
+    });
+  });
+
+  it("sends through Meta unless told otherwise", async () => {
+    setEnv({});
+    const { whatsappConfig } = await import("@/server/whatsapp/config");
+    expect(whatsappConfig()).toMatchObject({ provider: "meta", gupshup: null });
+  });
+
+  it("rejects a bad number or a short callback token", () => {
+    setEnv({ GUPSHUP_SOURCE_NUMBER: "12345" });
+    expect(() => getEnv()).toThrow(/GUPSHUP_SOURCE_NUMBER/);
+    setEnv({ GUPSHUP_WEBHOOK_TOKEN: "short" });
+    expect(() => getEnv()).toThrow(/GUPSHUP_WEBHOOK_TOKEN/);
+  });
+});

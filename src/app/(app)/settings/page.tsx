@@ -5,7 +5,7 @@ import { getEnv } from "@/server/env";
 import { listSlabs } from "@/server/services/rewards";
 import { getSettings } from "@/server/settings";
 import { requirePermission } from "@/server/session";
-import { SEND_MODE_LABELS, whatsappConfig } from "@/server/whatsapp/config";
+import { PROVIDER_LABELS, SEND_MODE_LABELS, whatsappConfig } from "@/server/whatsapp/config";
 import { KeywordsForm, MessagingSettingsForm, ReminderSettingsForm, RewardSettingsForm, SlabsForm } from "./forms";
 
 export const metadata = { title: "Settings" };
@@ -34,14 +34,32 @@ export default async function SettingsPage() {
             <span className="font-medium">Sending:</span> {SEND_MODE_LABELS[wa.mode]}
             {wa.mode === "allowlist" && ` (${wa.allowlist.length} number${wa.allowlist.length === 1 ? "" : "s"})`}
           </p>
-          <p className="flex flex-wrap gap-x-4 gap-y-1">
-            <span>Cloud API details <Yes ok={Boolean(wa.api)} /></span>
-            <span>App secret <Yes ok={Boolean(wa.appSecret)} /></span>
-            <span>Verify token <Yes ok={Boolean(wa.verifyToken)} /></span>
-          </p>
           <p>
-            <span className="font-medium">Webhook URL for Meta:</span> <code className="break-all rounded bg-muted px-1">{env.APP_URL}/api/whatsapp/webhook</code>
+            <span className="font-medium">Sent through:</span> {PROVIDER_LABELS[wa.provider]}
           </p>
+          {wa.provider === "gupshup" ? (
+            <>
+              <p className="flex flex-wrap gap-x-4 gap-y-1">
+                <span>API key, app name and number <Yes ok={Boolean(wa.gupshup)} /></span>
+                <span>Callback token <Yes ok={Boolean(wa.gupshupWebhookToken)} /></span>
+              </p>
+              <p>
+                <span className="font-medium">Callback URL for Gupshup:</span>{" "}
+                <code className="break-all rounded bg-muted px-1">{env.APP_URL}/api/whatsapp/gupshup/&lt;GUPSHUP_WEBHOOK_TOKEN&gt;</code>
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="flex flex-wrap gap-x-4 gap-y-1">
+                <span>Cloud API details <Yes ok={Boolean(wa.api)} /></span>
+                <span>App secret <Yes ok={Boolean(wa.appSecret)} /></span>
+                <span>Verify token <Yes ok={Boolean(wa.verifyToken)} /></span>
+              </p>
+              <p>
+                <span className="font-medium">Webhook URL for Meta:</span> <code className="break-all rounded bg-muted px-1">{env.APP_URL}/api/whatsapp/webhook</code>
+              </p>
+            </>
+          )}
         </CardContent>
       </Card>
 

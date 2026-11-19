@@ -9,6 +9,8 @@ export type TemplateSend = {
   to: string;
   templateName: string;
   languageCode: string;
+  /** Gupshup's ID for the template and language; only Gupshup needs it. */
+  gupshupTemplateId?: string | null;
   bodyParams: string[];
   header?: { type: "image" | "video"; link: string };
 };

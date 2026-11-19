@@ -46,7 +46,7 @@ Server /opt/mobile-ghar
    ssh root@<ip> chmod 600 /opt/mobile-ghar/.env
    ```
 
-4. Fill in `/opt/mobile-ghar/.env` on the server: `APP_DOMAIN`, `APP_URL`, a fresh `AUTH_SECRET` and `POSTGRES_PASSWORD` (`openssl rand -base64 32`), the `BOOTSTRAP_ADMIN_*` lines for the proprietor's first login, the backup bucket, and the WhatsApp values when they exist. Keep `WHATSAPP_SEND_MODE=allowlist` until go-live.
+4. Fill in `/opt/mobile-ghar/.env` on the server: `APP_DOMAIN`, `APP_URL`, a fresh `AUTH_SECRET` and `POSTGRES_PASSWORD` (`openssl rand -base64 32`), the `BOOTSTRAP_ADMIN_*` lines for the proprietor's first login, the backup bucket, and the Gupshup values when they exist (`GUPSHUP_WEBHOOK_TOKEN`: `openssl rand -hex 24`). Keep `WHATSAPP_SEND_MODE=allowlist` until go-live.
 
 ## 3. Let the server pull images
 
@@ -76,7 +76,7 @@ docker compose -f docker-compose.prod.yml logs --tail=50 app
 
 On start the app applies database migrations, creates the first admin from `BOOTSTRAP_ADMIN_*` (only while there are no users), and starts the background jobs. **Then delete `BOOTSTRAP_ADMIN_PASSWORD` from `.env`.** The proprietor signs in, changes nothing else yet, and adds staff accounts in Settings → Users.
 
-On the first start the app also loads the default lenders, brands and reward slabs (SPEC §3.5 and §3.7) into any of those lists that are empty. Check them in Settings before importing data. Register WhatsApp templates in Settings → Templates once Meta approves them.
+On the first start the app also loads the default lenders, brands and reward slabs (SPEC §3.5 and §3.7) into any of those lists that are empty. Check them in Settings before importing data. Register WhatsApp templates in Settings → Templates once Meta approves them, each with its Gupshup template ID.
 
 ## 5. Releases
 
@@ -119,15 +119,27 @@ To roll back, on the server: `docker image ls mobile-ghar` lists the versions th
 
 Either way, migrations only move forward, so roll back only to a version with the same schema, or restore a backup.
 
-## 6. WhatsApp webhook
+## 6. WhatsApp through Gupshup
 
-In Meta's App Dashboard → WhatsApp → Configuration:
+In the Gupshup console, under the app's webhooks, set the callback URL for message events and incoming messages to:
 
-- Callback URL: `https://<APP_DOMAIN>/api/whatsapp/webhook`
-- Verify token: the value of `WHATSAPP_WEBHOOK_VERIFY_TOKEN`
-- Subscribe to the `messages` field.
+```
+https://<APP_DOMAIN>/api/whatsapp/gupshup/<GUPSHUP_WEBHOOK_TOKEN>
+```
 
-Every request is checked against `WHATSAPP_APP_SECRET`; unsigned requests get 401. Settings → General shows which WhatsApp values are set.
+Gupshup doesn't sign callbacks; the token in the URL is the check, and any other token gets 404. Caddy keeps no access log, so the URL isn't written to disk on the server. Settings → General shows which Gupshup values are set.
+
+**Check the first real send** (the Gupshup code was built from Gupshup's docs, before the shop's account existed):
+
+1. With `WHATSAPP_SEND_MODE=allowlist` and your own number in `WHATSAPP_TEST_ALLOWLIST`, add yourself as a customer who agreed to reminders, with an EMI plan, and tap *Send reminder*.
+2. Within a minute, Messages should show it as *Sent*, then *Delivered* once it reaches the phone.
+3. If it fails, the message log shows the reason:
+   - `http_404`: the send address in `src/server/whatsapp/gupshup.ts` (`GUPSHUP_TEMPLATE_URL`) has changed; check Gupshup's docs.
+   - `1006` or `1008` (not opted in): the opt-in call before each send isn't working. The app log says "Gupshup opt-in call was refused" or "failed"; check the opt-in address (`gupshupOptInUrl`) with Gupshup, or turn the opt-in check off for the app in Gupshup if it offers that.
+   - `no_gupshup_template_id`: add the template's Gupshup ID in Settings → Templates; the message is retried.
+4. If it stays *Sent* and never reaches *Delivered*, the callbacks aren't arriving or aren't understood: the app log says "Gupshup callback not recognised" or "wrong token".
+
+**Meta directly** (`WHATSAPP_PROVIDER=meta`, e.g. Meta's test number): in Meta's App Dashboard → WhatsApp → Configuration, set the callback URL `https://<APP_DOMAIN>/api/whatsapp/webhook` and the verify token `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, and subscribe to the `messages` field. Every request is checked against `WHATSAPP_APP_SECRET`; unsigned requests get 401.
 
 Sending modes (`WHATSAPP_SEND_MODE`): `dry-run` records messages as not sent; `allowlist` sends only to numbers in `WHATSAPP_TEST_ALLOWLIST`; `live` sends to customers and is refused unless `APP_ENV=production`.
 

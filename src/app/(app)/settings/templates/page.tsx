@@ -8,6 +8,7 @@ import { LANGUAGE_CODES, LANGUAGES } from "@/lib/schemas";
 import { getDb } from "@/server/db";
 import { listTemplates } from "@/server/services/templates";
 import { requirePermission } from "@/server/session";
+import { whatsappConfig } from "@/server/whatsapp/config";
 
 export const metadata = { title: "Templates" };
 
@@ -15,6 +16,7 @@ export default async function TemplatesPage({ searchParams }: PageProps<"/settin
   await requirePermission("manageSettings");
   const sp = await searchParams;
   const templates = await listTemplates(getDb());
+  const viaGupshup = whatsappConfig().provider === "gupshup";
   const names = [...new Set(templates.map((t) => `${t.category}:${t.name}`))];
   return (
     <div className="space-y-5">
@@ -24,7 +26,7 @@ export default async function TemplatesPage({ searchParams }: PageProps<"/settin
           <div>
             <CardTitle>Template registry</CardTitle>
             <CardDescription>
-              Create and get templates approved in Meta&apos;s WhatsApp Manager first, then register each language version here. Every template is needed in English, Hindi, Bengali and Assamese; customers without one in their language get English.
+              Create templates and get them approved first ({viaGupshup ? "in the Gupshup console" : "in Meta's WhatsApp Manager"}), then register each language version here{viaGupshup ? " with its Gupshup template ID" : ""}. Every template is needed in English, Hindi, Bengali and Assamese; customers without one in their language get English.
             </CardDescription>
           </div>
           <Link href="/settings/templates/new" className={buttonVariants()}>
@@ -50,7 +52,7 @@ export default async function TemplatesPage({ searchParams }: PageProps<"/settin
                         return v ? (
                           <li key={lang}>
                             <Link href={`/settings/templates/${v.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
-                              {LANGUAGES[lang]} {!v.active && "(inactive)"}
+                              {LANGUAGES[lang]} {!v.active && "(inactive)"} {viaGupshup && !v.gupshupTemplateId && "(no Gupshup ID)"}
                             </Link>
                           </li>
                         ) : (

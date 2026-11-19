@@ -57,6 +57,13 @@
       "when": 1794470459932,
       "tag": "0007_consent_withdrawals",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795022512101,
+      "tag": "0008_gupshup_template_id",
+      "breakpoints": true
     }
   ]
 }
