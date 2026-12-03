@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useActionState, useContext, useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
+import { createContext, useActionState, useContext, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
+import { Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -46,11 +47,11 @@ export function ActionForm({
   );
 }
 
-export function SubmitButton({ children, pendingText, ...props }: ComponentProps<typeof Button> & { pendingText?: string }) {
+export function SubmitButton({ children, pendingText, disabled, ...props }: ComponentProps<typeof Button> & { pendingText?: string }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={pending || props.disabled} aria-busy={pending} {...props}>
-      {pending ? (pendingText ?? "Saving…") : children}
+    <Button {...props} type="submit" disabled={pending || disabled} aria-busy={pending}>
+      {pending ? <><LoaderCircle className="motion-safe:animate-spin" aria-hidden />{pendingText ?? "Saving…"}</> : children}
     </Button>
   );
 }
@@ -102,13 +103,34 @@ type TextFieldProps = Omit<ComponentProps<"input">, "name" | "defaultValue"> & {
   wrapperClassName?: string;
 };
 
+function PasswordInput({ className, ...props }: ComponentProps<"input">) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <Input {...props} type={visible ? "text" : "password"} className={cn("pr-12", className)} />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={visible ? "Hide password" : "Show password"}
+        aria-controls={props.id}
+        onClick={() => setVisible((shown) => !shown)}
+        className="absolute top-0.5 right-0.5 text-muted-foreground"
+      >
+        {visible ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+      </Button>
+    </div>
+  );
+}
+
 export function TextField({ name, label, hint, defaultValue, wrapperClassName, ...props }: TextFieldProps) {
   const id = useId();
   const { error, submitted, hasSubmission } = useField(name);
   const value = hasSubmission && props.type !== "password" ? (submitted ?? "") : (defaultValue ?? "");
+  const Field = props.type === "password" ? PasswordInput : Input;
   return (
     <FieldShell id={id} label={label} hint={hint} error={error} className={wrapperClassName}>
-      <Input
+      <Field
         key={String(value)}
         id={id}
         name={name}
@@ -140,7 +162,7 @@ export function TextareaField({
   const value = hasSubmission ? (submitted ?? "") : (defaultValue ?? "");
   return (
     <FieldShell id={id} label={label} hint={hint} error={error} className={wrapperClassName}>
-      <Textarea key={value} id={id} name={name} defaultValue={value} aria-invalid={error ? true : undefined} {...props} />
+      <Textarea key={value} id={id} name={name} defaultValue={value} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined} {...props} />
     </FieldShell>
   );
 }
@@ -168,7 +190,7 @@ export function SelectField({
   const value = hasSubmission ? (submitted ?? "") : String(defaultValue ?? "");
   return (
     <FieldShell id={id} label={label} hint={hint} error={error} className={wrapperClassName}>
-      <NativeSelect key={value} id={id} name={name} defaultValue={value} aria-invalid={error ? true : undefined} {...props}>
+      <NativeSelect key={value} id={id} name={name} defaultValue={value} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined} {...props}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (
           <option key={o.value} value={o.value}>
@@ -204,6 +226,8 @@ export function CheckboxField({
           type="checkbox"
           name={name}
           defaultChecked={checked}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
           className="mt-0.5 size-5 shrink-0 accent-[var(--primary)]"
           {...props}
         />
@@ -211,10 +235,10 @@ export function CheckboxField({
           <label htmlFor={id} className="text-sm font-medium">
             {label}
           </label>
-          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+          {hint && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
         </div>
       </div>
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && <p id={`${id}-error`} className="text-sm text-destructive">{error}</p>}
     </div>
   );
 }

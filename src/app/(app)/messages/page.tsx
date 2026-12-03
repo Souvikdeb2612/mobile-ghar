@@ -1,4 +1,5 @@
-import { MessageCircle } from "lucide-react";
+import { BellRing, Clock3, MessageCircle } from "lucide-react";
+import Form from "next/form";
 import Link from "next/link";
 import { EmptyState, LinkTabs, ListRow, ListTable, PageHeader, Pagination, withParams } from "@/components/page";
 import { MessageStatus } from "@/components/status";
@@ -50,20 +51,20 @@ export default async function MessagesPage({ searchParams }: PageProps<"/message
           )
         }
       />
-      <div className="mb-4 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Reminders this month</p>
-          <p className="text-2xl font-semibold text-primary">{stats.reminders.sent.toLocaleString("en-IN")}</p>
+      <div className="panel mb-5 grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div className="space-y-1 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold"><BellRing className="size-4 shrink-0 text-primary" aria-hidden /> Reminders this month</p>
+          <p className="text-2xl font-semibold tracking-tight">{stats.reminders.sent.toLocaleString("en-IN")}</p>
           <p className="text-xs text-muted-foreground">{stats.reminders.failed} failed · {formatPaise(stats.reminders.spendPaise)} estimated</p>
         </div>
-        <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Offers this month</p>
-          <p className="text-2xl font-semibold text-primary">{stats.offers.sent.toLocaleString("en-IN")}</p>
+        <div className="space-y-1 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold"><MessageCircle className="size-4 shrink-0 text-primary" aria-hidden /> Offers this month</p>
+          <p className="text-2xl font-semibold tracking-tight">{stats.offers.sent.toLocaleString("en-IN")}</p>
           <p className="text-xs text-muted-foreground">{stats.offers.failed} failed · {formatPaise(stats.offers.spendPaise)} estimated</p>
         </div>
-        <div className="rounded-xl border bg-card p-4">
-          <p className="text-sm text-muted-foreground">Waiting to send</p>
-          <p className="text-2xl font-semibold text-primary">{waiting.toLocaleString("en-IN")}</p>
+        <div className="space-y-1 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold"><Clock3 className="size-4 shrink-0 text-primary" aria-hidden /> Waiting to send</p>
+          <p className="text-2xl font-semibold tracking-tight">{waiting.toLocaleString("en-IN")}</p>
           <p className="text-xs text-muted-foreground">Sent in order, reminders first, within the daily limit.</p>
         </div>
       </div>
@@ -76,26 +77,29 @@ export default async function MessagesPage({ searchParams }: PageProps<"/message
           { key: "marketing", label: "Offers", href: withParams("/messages", params, { category: "marketing" }) },
         ]}
       />
-      <form className="mb-4 flex flex-wrap items-center gap-2 text-sm" aria-label="Filter messages">
+      <Form action="/messages" key={JSON.stringify(params)} className="panel mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 p-3 text-sm sm:p-4" aria-label="Filter messages">
         {category && <input type="hidden" name="category" value={category} />}
         {campaignId && <input type="hidden" name="campaign" value={campaignId} />}
         <label htmlFor="m-status" className="sr-only">
           Status
         </label>
-        <NativeSelect id="m-status" name="status" defaultValue={status ?? ""} className="h-9 w-auto">
+        <NativeSelect id="m-status" name="status" defaultValue={status ?? ""} className="w-auto">
           <option value="">Any status</option>
           <option value="sent">Sent, delivered or read</option>
           <option value="failed">Failed</option>
           <option value="skipped">Not sent</option>
           <option value="queued">Waiting to send</option>
         </NativeSelect>
-        <label className="flex items-center gap-2">
+        <label className="flex min-h-10 items-center gap-2">
           <input type="checkbox" name="month" value="this" defaultChecked={thisMonth} className="size-4 accent-[var(--primary)]" /> This month
         </label>
-        <button type="submit" className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Apply
+        <button type="submit" className={buttonVariants({ variant: "outline" })}>
+          Apply filters
         </button>
-      </form>
+        {(status || thisMonth || campaignId) && (
+          <Link href={withParams("/messages", { category }, {})} className={buttonVariants({ variant: "ghost" })}>Clear filters</Link>
+        )}
+      </Form>
 
       {list.rows.length === 0 ? (
         <EmptyState title="No messages here">Reminders appear here as they are queued and sent.</EmptyState>

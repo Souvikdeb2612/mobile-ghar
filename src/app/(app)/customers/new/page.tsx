@@ -26,8 +26,11 @@ export default async function NewCustomerPage({ searchParams }: PageProps<"/cust
     <div className="mx-auto max-w-3xl">
       <PageHeader title="New customer or sale" back={{ href: "/customers", label: "Customers" }} />
       {!mobile ? (
-        <form className="space-y-4 rounded-xl border bg-card p-4 md:p-5">
-          <p className="text-sm text-muted-foreground">Start with the customer&apos;s mobile number. If they have bought from us before, the purchase is added to their record.</p>
+        <form className="panel space-y-4 p-4 md:p-5">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">Check for an existing customer</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Enter their mobile number to find an existing record or create a new one.</p>
+          </div>
           {raw && <Alert tone="danger">Enter a 10-digit Indian mobile number, e.g. 90000 12345.</Alert>}
           <div className="space-y-1.5">
             <Label htmlFor="mobile">Mobile number</Label>
@@ -38,7 +41,7 @@ export default async function NewCustomerPage({ searchParams }: PageProps<"/cust
           </Button>
         </form>
       ) : existing ? (
-        <div className="space-y-4 rounded-xl border bg-card p-4 md:p-5">
+        <div className="panel space-y-4 p-4 md:p-5">
           <Alert tone="info" title={`${formatMobile(mobile)} belongs to ${existing.name}`}>
             {existing.archivedAt ? "Their record is archived. Ask the admin to restore it before adding a purchase." : "Add the new purchase to their record so their history stays in one place."}
           </Alert>

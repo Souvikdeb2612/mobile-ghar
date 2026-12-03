@@ -1,4 +1,4 @@
-import { EmptyState, ListRow, ListTable, PageHeader } from "@/components/page";
+import { EmptyState, ListRow, ListTable, PageHeader, ProgressSteps } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/dates";
@@ -7,7 +7,7 @@ import { IMPORT_KINDS } from "@/server/imports/fields";
 import { listImportJobs } from "@/server/imports/run";
 import { requirePermission } from "@/server/session";
 import { UploadForm } from "./forms";
-import { IMPORT_STATUS } from "./status";
+import { IMPORT_STATUS, IMPORT_STEPS } from "./status";
 
 export const metadata = { title: "Imports" };
 
@@ -18,14 +18,14 @@ export default async function ImportsPage() {
   const jobs = await listImportJobs(getDb());
   return (
     <div className="space-y-5">
-      <PageHeader title="Imports" description="Bring in customers, purchases and EMI details from TallyPrime exports or Excel sheets. Nothing is ever written back to Tally." />
+      <PageHeader title="Imports" description="Import customers, purchases and EMI details from TallyPrime exports or your shop’s spreadsheets." />
+      <ProgressSteps label="Import steps" steps={IMPORT_STEPS} current={0} />
       <Card>
         <CardHeader>
           <div>
             <CardTitle>Upload a file</CardTitle>
             <CardDescription>
-              Next you match its columns, run a dry run, then confirm. Importing the same file again updates records instead of duplicating them. From
-              TallyPrime, upload the sales register (TAX INVOICE Register) as exported, one month per file.
+              For TallyPrime, use the exported TAX INVOICE Register, one month per file. Uploading the same records again updates them.
             </CardDescription>
           </div>
         </CardHeader>
@@ -50,7 +50,7 @@ export default async function ImportsPage() {
                     </p>
                   </div>
                   <div className="text-sm">{IMPORT_KINDS[j.kind].label}</div>
-                  <div className="text-sm">{j.rowCount.toLocaleString("en-IN")}</div>
+                  <div className="text-sm">{j.rowCount.toLocaleString("en-IN")}<span className="md:hidden"> rows</span></div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <Badge tone={tone}>{label}</Badge>
                     {j.counts && (

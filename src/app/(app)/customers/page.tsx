@@ -1,6 +1,8 @@
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
+import Form from "next/form";
 import Link from "next/link";
-import { EmptyState, ListRow, ListTable, PageHeader, Pagination, withParams } from "@/components/page";
+import { PersonAvatar } from "@/components/brand";
+import { EmptyState, FilterDisclosure, ListRow, ListTable, PageHeader, Pagination, withParams } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
@@ -51,13 +53,14 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
     }),
   ]);
   const today = todayIST();
-  const filtered = Object.entries(params).some(([k, v]) => k !== "q" && v);
+  const filterCount = Object.entries(params).filter(([k, v]) => k !== "q" && v).length;
+  const filtered = filterCount > 0;
 
   return (
     <div>
       <PageHeader
         title="Customers"
-        description={`${list.total.toLocaleString("en-IN")} ${params.archived ? "archived " : ""}customer${list.total === 1 ? "" : "s"}${filtered || params.q ? " match" : ""}`}
+        description={`${list.total.toLocaleString("en-IN")} ${params.archived ? "archived " : ""}customer${list.total === 1 ? "" : "s"}${filtered || params.q ? " found" : ""}`}
         actions={
           <Link href="/customers/new" className={buttonVariants()}>
             <Plus aria-hidden /> New customer or sale
@@ -65,74 +68,78 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
         }
       />
 
-      <form className="mb-4 space-y-3 rounded-xl border bg-card p-4" role="search" aria-label="Filter customers">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="f-q">Name or mobile</Label>
-            <Input id="f-q" name="q" defaultValue={params.q} placeholder="Part of a name or number" />
+      <Form action="/customers" key={JSON.stringify(params)} className="panel mb-5" role="search" aria-label="Filter customers">
+        <div className="flex flex-wrap items-center gap-2 p-3 sm:p-4">
+          <div className="relative min-w-44 flex-1 sm:max-w-md">
+            <Label htmlFor="f-q" className="sr-only">Name or mobile</Label>
+            <Search className="pointer-events-none absolute top-3.5 left-3 size-4 text-muted-foreground" aria-hidden />
+            <Input id="f-q" name="q" type="search" defaultValue={params.q} placeholder="Find by name or mobile" className="pl-9" />
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="f-brand">Brand</Label>
-            <NativeSelect id="f-brand" name="brand" defaultValue={params.brand ?? ""}>
-              <option value="">Any brand</option>
-              {brands.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="f-lender">Lender</Label>
-            <NativeSelect id="f-lender" name="lender" defaultValue={params.lender ?? ""}>
-              <option value="">Any lender</option>
-              {lenders.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="f-payment">Cash or finance</Label>
-            <NativeSelect id="f-payment" name="payment" defaultValue={params.payment ?? ""}>
-              <option value="">Either</option>
-              <option value="cash">Cash</option>
-              <option value="finance">Finance</option>
-            </NativeSelect>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="f-from">Bought from</Label>
-            <Input id="f-from" type="date" name="from" defaultValue={params.from} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="f-to">Bought to</Label>
-            <Input id="f-to" type="date" name="to" defaultValue={params.to} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="f-due-from">EMI due from</Label>
-            <Input id="f-due-from" type="date" name="dueFrom" defaultValue={params.dueFrom} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="f-due-to">EMI due to</Label>
-            <Input id="f-due-to" type="date" name="dueTo" defaultValue={params.dueTo} />
-          </div>
-          {can(user.role, "archive") && (
-            <label className="flex items-center gap-2 self-end pb-2 text-sm">
-              <input type="checkbox" name="archived" value="1" defaultChecked={params.archived === "1"} className="size-4 accent-[var(--primary)]" />
-              Show archived only
-            </label>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Button type="submit">Apply filters</Button>
+          <Button type="submit" variant="outline">Search</Button>
           {(filtered || params.q) && (
-            <Link href="/customers" className={buttonVariants({ variant: "ghost" })}>
-              Clear
-            </Link>
+            <Link href="/customers" className={buttonVariants({ variant: "ghost" })}>Clear all</Link>
           )}
         </div>
-      </form>
+        <FilterDisclosure count={filterCount}>
+          <div className="grid gap-3 border-t p-3 sm:grid-cols-2 sm:p-4 xl:grid-cols-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="f-brand">Brand</Label>
+              <NativeSelect id="f-brand" name="brand" defaultValue={params.brand ?? ""}>
+                <option value="">Any brand</option>
+                {brands.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="f-lender">Lender</Label>
+              <NativeSelect id="f-lender" name="lender" defaultValue={params.lender ?? ""}>
+                <option value="">Any lender</option>
+                {lenders.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="f-payment">Cash or finance</Label>
+              <NativeSelect id="f-payment" name="payment" defaultValue={params.payment ?? ""}>
+                <option value="">Either</option>
+                <option value="cash">Cash</option>
+                <option value="finance">Finance</option>
+              </NativeSelect>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="f-from">Bought from</Label>
+              <Input id="f-from" type="date" name="from" defaultValue={params.from} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="f-to">Bought to</Label>
+              <Input id="f-to" type="date" name="to" defaultValue={params.to} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="f-due-from">EMI due from</Label>
+              <Input id="f-due-from" type="date" name="dueFrom" defaultValue={params.dueFrom} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="f-due-to">EMI due to</Label>
+              <Input id="f-due-to" type="date" name="dueTo" defaultValue={params.dueTo} />
+            </div>
+            {can(user.role, "archive") && (
+              <label className="flex items-center gap-2 self-end pb-2 text-sm">
+                <input type="checkbox" name="archived" value="1" defaultChecked={params.archived === "1"} className="size-4 accent-[var(--primary)]" />
+                Show archived only
+              </label>
+            )}
+            <div className="flex items-end">
+              <Button type="submit">Apply filters</Button>
+            </div>
+          </div>
+        </FilterDisclosure>
+      </Form>
 
       {list.rows.length === 0 ? (
         <EmptyState
@@ -151,11 +158,14 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
         <ListTable head={["Customer", "Latest phone", "EMI", "Purchases"]} columns={COLS}>
           {list.rows.map((c) => (
             <ListRow key={c.id} href={`/customers/${c.id}`} columns={COLS}>
-              <div className="min-w-0">
-                <p className="truncate font-medium">
-                  {c.name} {c.optedOutAt && <Badge tone="warning">Opted out</Badge>}
-                </p>
-                <p className="text-sm text-muted-foreground">{formatMobile(c.mobile)}</p>
+              <div className="flex min-w-0 items-center gap-3">
+                <PersonAvatar name={c.name} />
+                <div className="min-w-0">
+                  <p className="font-semibold">
+                    {c.name} {c.optedOutAt && <Badge tone="warning">Opted out</Badge>}
+                  </p>
+                  <p className="text-sm text-muted-foreground">{formatMobile(c.mobile)}</p>
+                </div>
               </div>
               <div className="text-sm">
                 {c.latestPhone || <span className="text-muted-foreground">—</span>}
@@ -171,7 +181,9 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
                   <span className="text-muted-foreground">No active EMI</span>
                 )}
               </div>
-              <div className="text-sm text-muted-foreground">{c.purchaseCount}</div>
+              <div className="text-sm text-muted-foreground">
+                {c.purchaseCount}<span className="md:hidden"> {c.purchaseCount === 1 ? "purchase" : "purchases"}</span>
+              </div>
             </ListRow>
           ))}
         </ListTable>

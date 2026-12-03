@@ -63,10 +63,10 @@ const sourceOptions = (current: string | null | undefined) =>
 
 function Section({ title, children, description }: { title: string; description?: string; children: React.ReactNode }) {
   return (
-    <fieldset className="space-y-4 rounded-xl border bg-card p-4 md:p-5">
+    <fieldset className="panel min-w-0 space-y-4 p-4 md:p-5">
       <legend className="sr-only">{title}</legend>
       <div>
-        <h2 className="font-semibold">{title}</h2>
+        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>
       {children}
@@ -265,7 +265,7 @@ function NewCustomerBody({ mobile, brands, lenders, isAdmin, today }: { mobile: 
   return (
     <>
       <CustomerFields mobile={mobile} isAdmin={isAdmin} />
-      <div className="rounded-xl border bg-card p-4">
+      <div className="panel p-4 md:p-5">
         <CheckboxField name="addPurchase" label="Add their purchase now" defaultChecked onChange={(e) => setAddPurchase(e.currentTarget.checked)} />
       </div>
       {addPurchase && <PurchaseFields brands={brands} lenders={lenders} today={today} />}

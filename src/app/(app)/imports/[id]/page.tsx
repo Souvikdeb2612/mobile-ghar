@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionButton } from "@/components/form";
-import { LinkTabs, PageHeader } from "@/components/page";
+import { LinkTabs, PageHeader, ProgressSteps } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,13 +16,14 @@ import { getImportMapping } from "@/server/settings";
 import { requirePermission } from "@/server/session";
 import { cancelImportAction, confirmImportAction } from "../actions";
 import { AutoRefresh, MappingForm, SheetForm } from "../forms";
-import { IMPORT_STATUS } from "../status";
+import { IMPORT_STATUS, IMPORT_STEPS } from "../status";
 import { importFileBytes } from "./file";
 
 export const metadata = { title: "Import" };
 
 const OUTCOMES = ["failed", "updated", "skipped", "new"] as const;
 const OUTCOME_LABEL = { new: "New", updated: "Updated", skipped: "Skipped", failed: "Failed" } as const;
+const IMPORT_STEP = { uploaded: 1, checked: 2, importing: 3, done: 4, failed: null, cancelled: null } as const;
 
 export default async function ImportPage({ params, searchParams }: PageProps<"/imports/[id]">) {
   await requirePermission("runImports");
@@ -32,6 +33,7 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
   const job = /^\d+$/.test(id) ? await getImportJob(db, Number(id)) : null;
   if (!job) notFound();
   const [label, tone] = IMPORT_STATUS[job.status];
+  const step = IMPORT_STEP[job.status];
   const editable = (job.status === "uploaded" || job.status === "checked") && job.hasFile;
 
   let samples: Record<string, string[]> = {};
@@ -65,6 +67,7 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
           </span>
         }
       />
+      {step !== null && <ProgressSteps label="Import steps" steps={IMPORT_STEPS} current={step} />}
       {job.status === "failed" && <Alert tone="danger" title="The import stopped">{job.errorMessage}</Alert>}
       {job.status === "importing" && (
         <Alert tone="info" title="Importing…">
@@ -86,8 +89,11 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>{job.status === "checked" ? "Columns (change and run the dry run again if needed)" : "Match the columns"}</CardTitle>
-              <CardDescription>{IMPORT_KINDS[job.kind].description} Your choices are saved for next time.</CardDescription>
+              <CardTitle>Match the columns</CardTitle>
+              <CardDescription>
+                {IMPORT_KINDS[job.kind].description} Your choices are saved for next time.
+                {job.status === "checked" && " Run another dry run if you change a column."}
+              </CardDescription>
             </div>
           </CardHeader>
           <CardContent className="space-y-5">

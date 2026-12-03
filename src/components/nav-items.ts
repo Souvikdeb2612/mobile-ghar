@@ -2,12 +2,12 @@
 export type NavItem = {
   href: string;
   label: string;
-  icon: "House" | "Users" | "CalendarClock" | "Gift" | "MessageCircle" | "History" | "Upload" | "Settings" | "Search";
+  icon: "LayoutDashboard" | "Users" | "CalendarClock" | "Gift" | "MessageCircle" | "History" | "Upload" | "Settings";
   adminOnly?: boolean;
 };
 
 export const NAV_ITEMS: NavItem[] = [
-  { href: "/", label: "Dashboard", icon: "House" },
+  { href: "/", label: "Dashboard", icon: "LayoutDashboard" },
   { href: "/customers", label: "Customers", icon: "Users" },
   { href: "/emis", label: "EMIs", icon: "CalendarClock" },
   { href: "/rewards", label: "Rewards", icon: "Gift" },

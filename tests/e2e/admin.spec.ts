@@ -15,7 +15,7 @@ test("staff can't open admin pages, even by typing the address", async ({ page }
 test("wrong password is refused", async ({ page }) => {
   await page.goto("/sign-in");
   await page.getByLabel("Username").fill("admin");
-  await page.getByLabel("Password").fill("not-the-password");
+  await page.getByLabel("Password", { exact: true }).fill("not-the-password");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("Username or password is incorrect.")).toBeVisible();
 });
@@ -30,12 +30,14 @@ test("an offer shows recipients, exclusions and cost, and the cap blocks overspe
 
   await page.goto("/messages/offers/new");
   await page.getByRole("button", { name: "Count customers" }).click();
+  await expect(page).toHaveURL(/#offer-audience$/);
   await expect(page.getByText(/can receive this offer/)).toBeVisible();
   await expect(page.getByText(/haven't agreed to offers/)).toBeVisible();
   await page.getByLabel("Approved template").selectOption("new_model_offer");
   await page.getByRole("button", { name: /Preview and review cost/ }).click();
+  await expect(page).toHaveURL(/#offer-review$/);
   await page.getByLabel(/New model/).fill("Galaxy S26");
-  await page.getByLabel(/^Offer/).fill("₹1,000 off");
+  await page.getByRole("textbox", { name: /^Offer/ }).fill("₹1,000 off");
   await page.getByLabel(/Header image link/).fill("https://example.com/offer.jpg");
   await page.getByRole("button", { name: /Update preview and cost/ }).click();
   await expect(page.getByText("Hi ", { exact: false }).first()).toBeVisible();

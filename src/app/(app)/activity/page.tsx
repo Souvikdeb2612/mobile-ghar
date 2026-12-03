@@ -76,7 +76,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
   return (
     <div>
       <PageHeader title="Activity" description="Everything changed in the app, newest first. Entries can't be edited or deleted." />
-      <form className="mb-4 grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.2fr_1.2fr_1.2fr_auto]" aria-label="Filter activity">
+      <form className="panel mb-4 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.2fr_1.2fr_1.2fr_auto]" aria-label="Filter activity">
         <div className="space-y-1.5">
           <Label htmlFor="a-from">From</Label>
           <Input id="a-from" type="date" name="from" defaultValue={params.from} />

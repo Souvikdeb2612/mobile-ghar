@@ -1,6 +1,7 @@
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Phone, Plus, Smartphone } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { PersonAvatar } from "@/components/brand";
 import { ActionButton } from "@/components/form";
 import { DefinitionList, EmptyState, PageHeader } from "@/components/page";
 import { DueBadge, MessageStatus, VoucherStatus } from "@/components/status";
@@ -38,8 +39,9 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   const { id } = await params;
   const sp = await searchParams;
   const isAdmin = can(user.role, "archive");
+  const canViewActivity = can(user.role, "viewActivity");
   const db = getDb();
-  const detail = /^\d+$/.test(id) ? await getCustomerDetail(db, Number(id), { withActivity: can(user.role, "viewActivity"), withArchived: isAdmin }) : null;
+  const detail = /^\d+$/.test(id) ? await getCustomerDetail(db, Number(id), { withActivity: canViewActivity, withArchived: isAdmin }) : null;
   if (!detail) notFound();
   const { customer: c } = detail;
   const today = todayIST();
@@ -53,12 +55,12 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   return (
     <div className="space-y-5">
       <PageHeader
-        title={c.name}
+        title={<span className="flex items-center gap-3"><PersonAvatar name={c.name} className="size-11 text-sm" /><span className="min-w-0">{c.name}</span></span>}
         back={{ href: "/customers", label: "Customers" }}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            <a href={`tel:${c.mobile}`} className="font-medium text-foreground underline-offset-4 hover:underline">
-              {formatMobile(c.mobile)}
+            <a href={`tel:${c.mobile}`} className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline">
+              <Phone className="size-3.5" aria-hidden /> {formatMobile(c.mobile)}
             </a>
             <Badge>{LANGUAGES[c.language]}</Badge>
             {c.remindersOptIn && !c.optedOutAt && <Badge tone="teal">Reminders: yes</Badge>}
@@ -77,7 +79,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                 <Pencil aria-hidden /> Edit
               </Link>
               {isAdmin && (
-                <ActionButton action={archiveCustomerAction} hidden={{ id: c.id, archive: 1 }} confirm={`Archive ${c.name}? Their record is hidden from lists and search but kept.`} variant="ghost">
+                <ActionButton action={archiveCustomerAction} hidden={{ id: c.id, archive: 1 }} confirm={`Archive ${c.name}? Their record is hidden from lists and search but kept.`} variant="ghost" size="sm">
                   Archive
                 </ActionButton>
               )}
@@ -99,40 +101,15 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         </Alert>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Profile</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <DefinitionList
-            items={[
-              ["Alternate mobile", c.altMobile ? formatMobile(c.altMobile) : null],
-              ["Date of birth", c.dob ? formatPlainDate(c.dob) : null],
-              ["Message language", LANGUAGES[c.language]],
-              [
-                "EMI reminders on WhatsApp",
-                c.remindersOptIn
-                  ? `Agreed ${c.remindersOptInAt ? formatPlainDate(istDateOf(c.remindersOptInAt)) : ""} (${c.remindersOptInSource ?? "no source"})`
-                  : c.remindersWithdrawnAt
-                    ? `Withdrawn ${formatPlainDate(istDateOf(c.remindersWithdrawnAt))}, so no EMI reminders are sent`
-                    : "Not agreed, so no EMI reminders are sent",
-              ],
-              [
-                "Offers on WhatsApp",
-                c.offersOptIn
-                  ? `Agreed ${c.offersOptInAt ? formatPlainDate(istDateOf(c.offersOptInAt)) : ""} (${c.offersOptInSource ?? "no source"})`
-                  : c.offersWithdrawnAt
-                    ? `Withdrawn ${formatPlainDate(istDateOf(c.offersWithdrawnAt))}`
-                    : "Not agreed",
-              ],
-              ["Address", c.address ? <span className="whitespace-pre-line">{c.address}</span> : null],
-              ["Notes", c.notes ? <span className="whitespace-pre-line">{c.notes}</span> : null],
-            ]}
-          />
-        </CardContent>
-      </Card>
+      <nav className="view-tabs" aria-label="Customer sections">
+        <a href="#purchases" className="view-tab">Purchases ({detail.purchases.length})</a>
+        <a href="#profile" className="view-tab">Profile</a>
+        <a href="#vouchers" className="view-tab">Vouchers ({detail.vouchers.length})</a>
+        <a href="#messages" className="view-tab">WhatsApp</a>
+        {canViewActivity && <a href="#activity" className="view-tab">Activity</a>}
+      </nav>
 
-      <section className="space-y-3" aria-labelledby="purchases-heading">
+      <section id="purchases" className="space-y-3" aria-labelledby="purchases-heading">
         <h2 id="purchases-heading" className="text-lg font-semibold">
           Purchases
         </h2>
@@ -145,16 +122,21 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           const canIssue = !p.voucher && slab && !p.archivedAt && !archived && (p.paymentType === "cash" || rewards.financePurchasesEarn);
           const last = plan ? lastReminders.get(plan.id) : undefined;
           return (
-            <Card key={p.id} id={`purchase-${p.id}`} className="scroll-mt-20">
+            <Card key={p.id} id={`purchase-${p.id}`}>
               <CardHeader>
-                <div className="min-w-0">
-                  <CardTitle>
-                    {describePurchase(p)}
-                    {p.colour ? <span className="font-normal text-muted-foreground"> · {p.colour}</span> : null}
-                  </CardTitle>
-                  <p className="text-sm text-muted-foreground">
-                    Bill {p.billNo} · {formatPlainDate(p.purchaseDate)} · {formatPaise(p.amountPaise)} · {p.paymentType === "finance" ? `Finance (${p.lenderName})` : "Cash"}
-                  </p>
+                <div className="flex min-w-0 items-start gap-3">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent text-primary">
+                    <Smartphone className="size-4" aria-hidden />
+                  </span>
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <CardTitle>
+                      {describePurchase(p)}
+                      {p.colour ? <span className="font-normal text-muted-foreground"> · {p.colour}</span> : null}
+                    </CardTitle>
+                    <p className="mt-0.5 text-sm text-muted-foreground">
+                      Bill {p.billNo} · {formatPlainDate(p.purchaseDate)} · {formatPaise(p.amountPaise)} · {p.paymentType === "finance" ? `Finance (${p.lenderName})` : "Cash"}
+                    </p>
+                  </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {p.archivedAt && <Badge tone="danger">Archived</Badge>}
@@ -273,7 +255,40 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         })}
       </section>
 
-      <Card>
+      <Card id="profile">
+        <CardHeader>
+          <CardTitle>Profile</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DefinitionList
+            items={[
+              ["Alternate mobile", c.altMobile ? formatMobile(c.altMobile) : null],
+              ["Date of birth", c.dob ? formatPlainDate(c.dob) : null],
+              ["Message language", LANGUAGES[c.language]],
+              [
+                "EMI reminders on WhatsApp",
+                c.remindersOptIn
+                  ? `Agreed ${c.remindersOptInAt ? formatPlainDate(istDateOf(c.remindersOptInAt)) : ""} (${c.remindersOptInSource ?? "no source"})`
+                  : c.remindersWithdrawnAt
+                    ? `Withdrawn ${formatPlainDate(istDateOf(c.remindersWithdrawnAt))}, so no EMI reminders are sent`
+                    : "Not agreed, so no EMI reminders are sent",
+              ],
+              [
+                "Offers on WhatsApp",
+                c.offersOptIn
+                  ? `Agreed ${c.offersOptInAt ? formatPlainDate(istDateOf(c.offersOptInAt)) : ""} (${c.offersOptInSource ?? "no source"})`
+                  : c.offersWithdrawnAt
+                    ? `Withdrawn ${formatPlainDate(istDateOf(c.offersWithdrawnAt))}`
+                    : "Not agreed",
+              ],
+              ["Address", c.address ? <span className="whitespace-pre-line">{c.address}</span> : null],
+              ["Notes", c.notes ? <span className="whitespace-pre-line">{c.notes}</span> : null],
+            ]}
+          />
+        </CardContent>
+      </Card>
+
+      <Card id="vouchers">
         <CardHeader>
           <CardTitle>Vouchers</CardTitle>
         </CardHeader>
@@ -300,7 +315,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         </CardContent>
       </Card>
 
-      <Card>
+      <Card id="messages">
         <CardHeader>
           <CardTitle>WhatsApp messages</CardTitle>
         </CardHeader>
@@ -324,8 +339,8 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         </CardContent>
       </Card>
 
-      {can(user.role, "viewActivity") && (
-        <Card>
+      {canViewActivity && (
+        <Card id="activity">
           <CardHeader>
             <CardTitle>Recent activity</CardTitle>
             <Link href={`/activity?customer=${c.id}`} className="text-sm text-primary hover:underline">

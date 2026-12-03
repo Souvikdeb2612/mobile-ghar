@@ -6,7 +6,7 @@ export const STAFF = { username: "staff", password: "mobileghar-staff" };
 export async function signIn(page: Page, who: { username: string; password: string }) {
   await page.goto("/sign-in");
   await page.getByLabel("Username").fill(who.username);
-  await page.getByLabel("Password").fill(who.password);
+  await page.getByLabel("Password", { exact: true }).fill(who.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Find a customer" })).toBeVisible();
 }

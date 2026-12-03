@@ -1,15 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { ActionButton, ActionForm, CheckboxField, SelectField, SubmitButton, TextField, TextareaField } from "@/components/form";
+import { LinkTabs } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { millipaiseToRupeeString, paiseToInput } from "@/lib/money";
 import { LANGUAGES } from "@/lib/schemas";
 import { VARIABLE_SOURCES } from "@/lib/templates";
-import { cn } from "@/lib/utils";
 import type { TemplateVariable } from "@/server/db/schema";
 import {
   addListEntryAction,
@@ -36,25 +35,8 @@ const TABS = [
 
 export function SettingsTabs() {
   const pathname = usePathname();
-  return (
-    <div className="-mx-4 mb-5 overflow-x-auto px-4 md:mx-0 md:px-0">
-      <nav className="inline-flex gap-1 rounded-lg bg-muted p-1" aria-label="Settings sections">
-        {TABS.map((t) => {
-          const active = t.href === "/settings" ? pathname === "/settings" : pathname.startsWith(t.href);
-          return (
-            <Link
-              key={t.href}
-              href={t.href}
-              aria-current={active ? "page" : undefined}
-              className={cn("whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium", active ? "bg-card shadow-xs" : "text-muted-foreground hover:text-foreground")}
-            >
-              {t.label}
-            </Link>
-          );
-        })}
-      </nav>
-    </div>
-  );
+  const active = TABS.find((tab) => pathname === tab.href) ?? TABS.find((tab) => tab.href !== "/settings" && pathname.startsWith(`${tab.href}/`));
+  return <LinkTabs label="Settings sections" tabs={TABS.map((tab) => ({ ...tab, key: tab.href }))} current={active?.href ?? "/settings"} />;
 }
 
 export function RewardSettingsForm({ value }: { value: { validityMonths: number; financePurchasesEarn: boolean; redeemOn: string } }) {

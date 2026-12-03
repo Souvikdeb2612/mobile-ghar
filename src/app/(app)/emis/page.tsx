@@ -1,5 +1,7 @@
+import { Search } from "lucide-react";
+import Form from "next/form";
 import Link from "next/link";
-import { EmptyState, LinkTabs, ListRow, ListTable, PageHeader, Pagination, withParams } from "@/components/page";
+import { EmptyState, FilterDisclosure, LinkTabs, ListRow, ListTable, PageHeader, Pagination, withParams } from "@/components/page";
 import { DueBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -51,7 +53,8 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
     missing ? null : listEmiPlans(db, { view: view as EmiView, q: params.q, lenderId, dueFrom: params.dueFrom, dueTo: params.dueTo, page }),
     missing ? listFinanceWithoutPlan(db, { q: params.q, lenderId, page }) : null,
   ]);
-  const filtered = params.q || params.lender || params.dueFrom || params.dueTo;
+  const filterCount = [params.lender, params.dueFrom, params.dueTo].filter(Boolean).length;
+  const filtered = Boolean(params.q) || filterCount > 0;
 
   return (
     <div>
@@ -69,47 +72,46 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
       />
       <LinkTabs current={view} tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: withParams("/emis", { ...params, view: undefined }, { view: v.key }) }))} />
 
-      <form
-        className={`mb-4 grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 ${missing ? "lg:grid-cols-[2fr_1.2fr_auto]" : "lg:grid-cols-[2fr_1.2fr_1fr_1fr_auto]"}`}
-        aria-label="Filter EMIs"
-      >
+      <Form action="/emis" key={JSON.stringify(params)} className="panel mb-5" role="search" aria-label="Filter EMIs">
         <input type="hidden" name="view" value={view} />
-        <div className="space-y-1.5">
-          <Label htmlFor="e-q">{missing ? "Name, mobile or bill" : "Name, mobile or agreement"}</Label>
-          <Input id="e-q" name="q" defaultValue={params.q} />
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="e-lender">Lender</Label>
-          <NativeSelect id="e-lender" name="lender" defaultValue={params.lender ?? ""}>
-            <option value="">Any lender</option>
-            {lenders.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </div>
-        {!missing && (
-          <>
-            <div className="space-y-1.5">
-              <Label htmlFor="e-from">Due from</Label>
-              <Input id="e-from" type="date" name="dueFrom" defaultValue={params.dueFrom} />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="e-to">Due to</Label>
-              <Input id="e-to" type="date" name="dueTo" defaultValue={params.dueTo} />
-            </div>
-          </>
-        )}
-        <div className="flex items-end gap-2">
-          <Button type="submit">Filter</Button>
+        <div className="flex flex-wrap items-center gap-2 p-3 sm:p-4">
+          <div className="relative min-w-44 flex-1 sm:max-w-md">
+            <Label htmlFor="e-q" className="sr-only">{missing ? "Name, mobile or bill" : "Name, mobile or agreement"}</Label>
+            <Search className="pointer-events-none absolute top-3.5 left-3 size-4 text-muted-foreground" aria-hidden />
+            <Input id="e-q" name="q" type="search" defaultValue={params.q} placeholder={missing ? "Name, mobile or bill" : "Name, mobile or agreement"} className="pl-9" />
+          </div>
+          <Button type="submit" variant="outline">Search</Button>
           {filtered && (
             <Link href={`/emis?view=${view}`} className={buttonVariants({ variant: "ghost" })}>
-              Clear
+              Clear all
             </Link>
           )}
         </div>
-      </form>
+        <FilterDisclosure count={filterCount}>
+          <div className="grid gap-3 border-t p-3 sm:grid-cols-2 sm:p-4 xl:grid-cols-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="e-lender">Lender</Label>
+              <NativeSelect id="e-lender" name="lender" defaultValue={params.lender ?? ""}>
+                <option value="">Any lender</option>
+                {lenders.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </NativeSelect>
+            </div>
+            {!missing && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="e-from">Due from</Label>
+                  <Input id="e-from" type="date" name="dueFrom" defaultValue={params.dueFrom} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="e-to">Due to</Label>
+                  <Input id="e-to" type="date" name="dueTo" defaultValue={params.dueTo} />
+                </div>
+              </>
+            )}
+            <div className="flex items-end"><Button type="submit">Apply filters</Button></div>
+          </div>
+        </FilterDisclosure>
+      </Form>
 
       {needsDetails && (
         <>
@@ -193,13 +195,13 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
                     </span>
                   </div>
                   <div className="text-sm">
-                    {formatPaise(r.emiAmountPaise)} × {r.tenureMonths}
+                    <span className="md:hidden">EMI </span>{formatPaise(r.emiAmountPaise)} × {r.tenureMonths}
                     <span className="block text-xs text-muted-foreground">
                       {r.lastReminderAt ? `Reminded ${formatRelativeDay(r.lastReminderAt)}` : "Not reminded yet"}
                     </span>
                   </div>
                   <div className="text-sm">
-                    {formatPaise(balancePaise(r))}
+                    <span className="md:hidden">Balance </span>{formatPaise(balancePaise(r))}
                     <span className="block text-xs text-muted-foreground">paid updated {formatRelativeDay(r.paidUpdatedAt)}</span>
                   </div>
                 </ListRow>

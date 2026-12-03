@@ -1,8 +1,8 @@
 import { LogOut } from "lucide-react";
 import Link from "next/link";
-import { BottomNav, SidebarNav } from "@/components/nav";
+import { Brand, PersonAvatar } from "@/components/brand";
+import { BottomNav, SidebarNav, WorkspaceHeader } from "@/components/nav";
 import { NAV_ITEMS } from "@/components/nav-items";
-import { SearchBox } from "@/components/search-box";
 import { Button } from "@/components/ui/button";
 import { can } from "@/lib/permissions";
 import { requireUser } from "@/server/session";
@@ -15,45 +15,39 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const items = NAV_ITEMS.filter((i) => !i.adminOnly || can(user.role, "manageSettings"));
-  const mode = whatsappConfig().mode;
   const account = (
-    <div className="flex items-center justify-between gap-2">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium">{user.name}</p>
+    <div className="flex items-center gap-2.5">
+      <PersonAvatar name={user.name} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold" title={user.name}>{user.name}</p>
         <p className="text-xs text-muted-foreground">{user.role === "admin" ? "Admin" : "Staff"}</p>
       </div>
-      <form action={signOut}>
-        <Button variant="ghost" size="sm" type="submit">
-          <LogOut aria-hidden /> Sign out
+      <form action={signOut} className="shrink-0">
+        <Button variant="ghost" size="icon" type="submit" aria-label="Sign out" title="Sign out" className="text-muted-foreground">
+          <LogOut aria-hidden />
         </Button>
       </form>
     </div>
   );
+  const brand = <Link href="/" aria-label="Mobile Ghar dashboard" className="inline-flex rounded-lg"><Brand /></Link>;
+
   return (
-    <div className="min-h-dvh md:grid md:grid-cols-[15rem_1fr]">
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r bg-card px-3 py-4 md:flex">
-        <Link href="/" className="mb-6 px-3">
-          <span className="block text-xs font-semibold uppercase tracking-[0.2em] text-primary">Mobile Ghar</span>
-          <span className="text-sm text-muted-foreground">Ambikapatty, Silchar</span>
-        </Link>
+    <div className="min-h-dvh lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)]">
+      <a href="#main-content" className="sr-only z-50 rounded-lg bg-card px-4 py-2 font-semibold focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
+        Skip to main content
+      </a>
+      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r bg-card px-3.5 lg:flex">
+        <div className="mx-1 mb-6 border-b px-2 py-5">{brand}</div>
         <SidebarNav items={items} />
-        <div className="mt-auto border-t px-1 pt-3">{account}</div>
+        <div className="mt-auto pt-6">
+          <div className="border-t px-1 py-4">{account}</div>
+        </div>
       </aside>
       <div className="min-w-0">
-        <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
-          <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
-            <Link href="/" className="shrink-0 text-xs font-semibold uppercase tracking-[0.2em] text-primary md:hidden">
-              Mobile Ghar
-            </Link>
-            <SearchBox className="ml-auto max-w-md" />
-          </div>
-          {mode !== "live" && (
-            <p className="bg-warning-soft px-4 py-1 text-center text-xs text-warning">
-              {mode === "dry_run" ? "WhatsApp dry run: no messages are sent." : "WhatsApp test mode: only allow-listed numbers receive messages."}
-            </p>
-          )}
-        </header>
-        <main className="mx-auto max-w-6xl px-4 pb-28 pt-5 md:pb-12">{children}</main>
+        <WorkspaceHeader brand={brand} mode={whatsappConfig().mode} />
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-[90rem] px-4 pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] outline-none sm:px-6 lg:px-8 lg:pt-8 lg:pb-12">
+          {children}
+        </main>
       </div>
       <BottomNav items={items} footer={account} />
     </div>

@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { PageHeader } from "@/components/page";
+import { PageHeader, ProgressSteps } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
 import { formatPlainDate } from "@/lib/dates";
@@ -18,6 +18,7 @@ import { filtersFromParams, toSearchParams } from "../../offer-params";
 import { SendOfferForm } from "./send-form";
 
 export const metadata = { title: "New offer" };
+const OFFER_STEPS = ["Choose customers", "Choose template", "Review and send"];
 
 function Checkboxes({ name, options, selected }: { name: string; options: Array<{ value: string; label: string }>; selected: string[] }) {
   return (
@@ -71,18 +72,19 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
         back={{ href: "/messages/offers", label: "Offers" }}
         description="Offers go only to customers who agreed to receive them and haven't opted out. Each one is a paid marketing message."
       />
+      <ProgressSteps label="Offer steps" steps={OFFER_STEPS} current={review ? 2 : summary ? 1 : 0} />
       {groups.length === 0 && (
         <Alert tone="warning" title="No offer templates registered">
           Offers must use a template approved in WhatsApp Manager. Register it in <Link href="/settings/templates" className="underline">Settings → Templates</Link> first.
         </Alert>
       )}
 
-      <form className="space-y-5">
+      <form action="#offer-audience" className="space-y-5">
         <input type="hidden" name="count" value="1" />
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>1. Choose customers</CardTitle>
+              <CardTitle>Choose customers</CardTitle>
               <CardDescription>Leave a filter empty to include everyone.</CardDescription>
             </div>
           </CardHeader>
@@ -144,17 +146,17 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
               <p className="text-sm font-medium">Message language</p>
               <Checkboxes name="lang" options={LANGUAGE_CODES.map((l) => ({ value: l, label: LANGUAGES[l] }))} selected={selectedLangs} />
             </div>
-            <Button type="submit" variant={summary ? "outline" : "default"}>
+            <Button type="submit" formNoValidate variant={summary ? "outline" : "default"}>
               {summary ? "Count again" : "Count customers"}
             </Button>
           </CardContent>
         </Card>
 
         {summary && (
-          <Card>
+          <Card id="offer-audience" tabIndex={-1}>
             <CardHeader>
               <div>
-                <CardTitle>2. Who gets it</CardTitle>
+                <CardTitle>Audience and template</CardTitle>
                 <CardDescription>{summary.matched.toLocaleString("en-IN")} customers match the filters.</CardDescription>
               </div>
             </CardHeader>
@@ -173,7 +175,7 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
 
               <div className="space-y-1.5">
                 <Label htmlFor="o-template">Approved template</Label>
-                <NativeSelect id="o-template" name="template" defaultValue={templateName}>
+                <NativeSelect id="o-template" name="template" defaultValue={templateName} required>
                   <option value="">Choose a template</option>
                   {groups.map((g) => (
                     <option key={g.name} value={g.name}>
@@ -203,20 +205,20 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
                   )}
                 </div>
               )}
-              <Button type="submit">{group ? "Update preview and cost" : "Preview and review cost"}</Button>
+              <Button type="submit" formAction="#offer-review">{group ? "Update preview and cost" : "Preview and review cost"}</Button>
             </CardContent>
           </Card>
         )}
       </form>
 
-      {reviewError && <Alert tone="danger">{reviewError}</Alert>}
+      {reviewError && <div id="offer-review" tabIndex={-1}><Alert tone="danger">{reviewError}</Alert></div>}
 
       {review && base && (
-        <>
+        <div id="offer-review" tabIndex={-1} className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)]">
           <Card>
             <CardHeader>
               <div>
-                <CardTitle>3. Preview</CardTitle>
+                <CardTitle>WhatsApp preview</CardTitle>
                 <CardDescription>{samples[0] ? `As ${samples[0].name} (${maskMobile(samples[0].mobile)}) would see it` : "No customers to preview with yet."}</CardDescription>
               </div>
             </CardHeader>
@@ -248,10 +250,10 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
 
           <Card>
             <CardHeader>
-              <CardTitle>4. Cost</CardTitle>
+              <CardTitle>Cost review</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <dl className="grid gap-3 text-sm sm:grid-cols-2">
                 <div>
                   <dt className="text-muted-foreground">Recipients</dt>
                   <dd className="text-2xl font-semibold">{review.summary.recipients.toLocaleString("en-IN")}</dd>
@@ -291,16 +293,12 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
                   With a daily limit of {review.dailyLimit.toLocaleString("en-IN")} new conversations, this takes about {days} days to send. EMI reminders always go first.
                 </Alert>
               )}
-              {ready ? (
+              {ready && (
                 <SendOfferForm hidden={hidden} recipients={review.summary.recipients} costLabel={formatPaise(review.estimatePaise)} />
-              ) : (
-                <Link href="#" className={buttonVariants({ variant: "outline" })} aria-disabled>
-                  Fix the points above to send
-                </Link>
               )}
             </CardContent>
           </Card>
-        </>
+        </div>
       )}
     </div>
   );

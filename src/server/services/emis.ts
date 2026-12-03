@@ -443,6 +443,24 @@ export async function listFinanceWithoutPlan(db: DbOrTx, f: { lenderId?: number;
   return { rows, total: total?.n ?? 0, page, pageSize: EMIS_PER_PAGE };
 }
 
+export function upcomingEmiPreview(db: DbOrTx, today: PlainDate) {
+  return db
+    .select({
+      id: emiPlans.id,
+      dueDate: emiPlans.nextDueDate,
+      amountPaise: emiPlans.emiAmountPaise,
+      customer: customers.name,
+      lender: lenders.name,
+    })
+    .from(emiPlans)
+    .innerJoin(purchases, eq(purchases.id, emiPlans.purchaseId))
+    .innerJoin(customers, eq(customers.id, purchases.customerId))
+    .innerJoin(lenders, eq(lenders.id, emiPlans.lenderId))
+    .where(and(...viewConditions("week", today)))
+    .orderBy(asc(emiPlans.nextDueDate), asc(emiPlans.id))
+    .limit(4);
+}
+
 export async function countEmisDueThisWeek(db: DbOrTx, today = todayIST()): Promise<number> {
   const [row] = await db
     .select({ n: count() })
