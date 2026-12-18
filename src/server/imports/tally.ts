@@ -346,7 +346,11 @@ export type TallyRegister = Omit<ParsedSheet, "format"> & { format: "tally-sales
 export function flattenTallySalesRegister(grid: Cell[][]): TallyRegister {
   const header = findHeader(grid);
   if (!header) throw new Error("Not a Tally sales register");
-  const bills = readBills(grid, header);
+  return flattenTallyBills(readBills(grid, header));
+}
+
+/** Shared by spreadsheet uploads and the read-only XML connector. */
+export function flattenTallyBills(bills: Bill[]): TallyRegister {
   const rows: Cell[][] = [];
   const meta: RowMeta[] = [];
   let items = 0;

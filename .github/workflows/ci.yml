@@ -66,11 +66,34 @@ jobs:
           path: playwright-report
           retention-days: 7
 
+  connector:
+    name: Build Windows Tally connector
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m unittest discover -s connector -v
+      - run: python -m pip install pyinstaller==6.16.0
+      - run: python -m PyInstaller --onefile --windowed --name MobileGharSync connector/windows.py
+      - name: Check packaged app and Windows key protection
+        run: |
+          $app = Start-Process -FilePath .\dist\MobileGharSync.exe -ArgumentList '--self-test' -PassThru -Wait
+          if ($app.ExitCode -ne 0) { throw "Connector smoke test failed" }
+          Get-FileHash .\dist\MobileGharSync.exe
+        timeout-minutes: 2
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: MobileGharSync-Windows
+          path: dist/MobileGharSync.exe
+          if-no-files-found: error
+
   image:
     name: Build and push the Docker image
     # Pushes to main and manual runs on main; never pull requests.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [checks, integration]
+    needs: [checks, integration, connector]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -79,6 +102,10 @@ jobs:
       image: ${{ steps.ref.outputs.image }}
     steps:
       - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: MobileGharSync-Windows
+          path: connector/download
       - uses: docker/setup-buildx-action@v4.4.1
       - uses: docker/login-action@v4.8.0
         with:
@@ -103,6 +130,21 @@ jobs:
           cache-to: type=gha,mode=max
       - id: ref
         run: echo "image=$(echo '${{ steps.meta.outputs.tags }}' | grep sha- | head -n1)" >> "$GITHUB_OUTPUT"
+
+      # Manual deployments to servers without GHCR credentials.
+      - name: Export tagged image for offline deployment
+        if: vars.DEPLOY_ENABLED != 'true'
+        run: |
+          docker pull "${{ steps.ref.outputs.image }}"
+          docker tag "${{ steps.ref.outputs.image }}" "mobile-ghar:sha-${GITHUB_SHA:0:7}"
+          docker save "mobile-ghar:sha-${GITHUB_SHA:0:7}" | gzip -1 > /tmp/mobile-ghar.tar.gz
+      - uses: actions/upload-artifact@v7.0.2
+        if: vars.DEPLOY_ENABLED != 'true'
+        with:
+          name: mobile-ghar-linux-amd64
+          path: /tmp/mobile-ghar.tar.gz
+          retention-days: 1
+          compression-level: 0
 
   deploy:
     name: Deploy to the server

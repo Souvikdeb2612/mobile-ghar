@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 import { EmptyState, ListRow, ListTable, PageHeader, ProgressSteps } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,7 +20,7 @@ export default async function ImportsPage() {
   const jobs = await listImportJobs(getDb());
   return (
     <div className="space-y-5">
-      <PageHeader title="Imports" description="Import customers, purchases and EMI details from TallyPrime exports or your shop’s spreadsheets." />
+      <PageHeader title="Imports" actions={<Link href="/imports/tally" className={buttonVariants({ variant: "outline" })}>Tally sync</Link>} description="Import customers, purchases and EMI details from TallyPrime exports or your shop’s spreadsheets." />
       <ProgressSteps label="Import steps" steps={IMPORT_STEPS} current={0} />
       <Card>
         <CardHeader>

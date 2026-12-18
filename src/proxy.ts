@@ -17,6 +17,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except sign-in, the WhatsApp webhook, the health check and static files.
-  matcher: ["/((?!sign-in|api/whatsapp|api/health|_next/static|_next/image|favicon.ico|icon.svg|robots.txt).*)"],
+  // Everything except sign-in, the token-protected Tally endpoint, the WhatsApp webhook, the health check and static files.
+  matcher: ["/((?!sign-in|api/whatsapp|api/tally/sync$|api/health|_next/static|_next/image|favicon.ico|icon.svg|robots.txt).*)"],
 };

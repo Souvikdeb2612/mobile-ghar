@@ -1,0 +1,72 @@
+from datetime import date
+import sys
+import unittest
+from unittest.mock import patch
+import xml.etree.ElementTree as ET
+import tally
+
+DAY = date(2026, 11, 6)
+XML = """<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION>
+<VOUCHER VCHTYPE="TAX INVOICE"><GUID>synthetic-guid</GUID><ALTERID>11</ALTERID>
+<DATE>20261106</DATE><VOUCHERNUMBER>T/101</VOUCHERNUMBER><PARTYLEDGERNAME>Cash</PARTYLEDGERNAME>
+<BASICBUYERNAME>Test Buyer</BASICBUYERNAME><BASICBUYERADDRESS.LIST>
+<BASICBUYERADDRESS>Silchar, MOB-9000070001</BASICBUYERADDRESS></BASICBUYERADDRESS.LIST>
+<LEDGERENTRIES.LIST><LEDGERNAME>Cash</LEDGERNAME><AMOUNT>-18500.00</AMOUNT></LEDGERENTRIES.LIST>
+<ALLINVENTORYENTRIES.LIST><STOCKITEMNAME>Vivo Y19 (4/64GB)</STOCKITEMNAME>
+<BILLEDQTY> 1 Nos.</BILLEDQTY><AMOUNT>15677.97</AMOUNT>
+<BATCHALLOCATIONS.LIST><BATCHNAME>490154203237518</BATCHNAME></BATCHALLOCATIONS.LIST>
+<BASICUSERDESCRIPTION.LIST><BASICUSERDESCRIPTION>IMEI 490154203237518</BASICUSERDESCRIPTION></BASICUSERDESCRIPTION.LIST>
+</ALLINVENTORYENTRIES.LIST><NARRATION>&#4; Test</NARRATION></VOUCHER>
+<VOUCHER><ISOPTIONAL>Yes</ISOPTIONAL></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>"""
+
+
+class ConnectorTests(unittest.TestCase):
+    def test_sale(self):
+        for encoding in ("utf-8", "utf-16"):
+            sales = tally.read_sales(tally.collection(XML.encode(encoding)), "Demo", DAY, DAY)
+            self.assertEqual(len(sales), 1)
+            self.assertEqual(sales[0]["gross"], 18500)
+            self.assertEqual(sales[0]["items"][0]["imeis"], ["490154203237518"])
+            self.assertEqual(sales[0]["items"][0]["quantity"], 1)
+            self.assertIn("9000070001", sales[0]["address"])
+
+    def test_export_only_and_scoped(self):
+        request = ET.fromstring(tally.export_xml("A & B <shop>", DAY, DAY))
+        self.assertEqual(request.findtext(".//TALLYREQUEST"), "Export")
+        self.assertEqual(request.findtext(".//SVCURRENTCOMPANY"), "A & B <shop>")
+        self.assertIn("$$IsSales", request.findtext(".//SYSTEM"))
+        self.assertEqual(request.findtext(".//SVFROMDATE"), "20261106")
+
+    def test_fail_closed(self):
+        for data in (b"<ENVELOPE/>", b"<!DOCTYPE foo><ENVELOPE/>", b"<ENVELOPE><LINEERROR>oops</LINEERROR><COLLECTION/></ENVELOPE>"):
+            with self.assertRaises(tally.Problem):
+                tally.collection(data)
+        with self.assertRaises(tally.Problem):
+            tally.read_sales(tally.collection(XML.replace("<GUID>synthetic-guid</GUID>", "").encode()), "Demo", DAY, DAY)
+        with self.assertRaises(tally.Problem):
+            tally.read_sales(tally.collection(XML.encode()), "Demo", DAY + tally.DAY, DAY + tally.DAY)
+
+    @patch("tally.dashboard", return_value={"company": "Demo", "startDate": "2026-11-01", "today": "2026-11-06"})
+    @patch("tally.check_company")
+    @patch("tally.send_range")
+    def test_outage(self, send, check, dashboard):
+        progress = {}
+        send.side_effect = [None, None, tally.Problem("offline")]
+        with self.assertRaises(tally.Problem):
+            tally.sync("test", progress, lambda _: None)
+        self.assertEqual(progress["next"], "2026-11-02")
+        send.side_effect = None
+        tally.sync("test", progress, lambda _: None)
+        self.assertEqual(progress["next"], "2026-11-05")
+        check.assert_called_with("Demo")
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows DPAPI only")
+    def test_private_key(self):
+        from windows import protect
+        encrypted = protect(b"test-key")
+        self.assertNotIn(b"test-key", encrypted)
+        self.assertEqual(protect(encrypted, True), b"test-key")
+
+
+if __name__ == "__main__":
+    unittest.main()

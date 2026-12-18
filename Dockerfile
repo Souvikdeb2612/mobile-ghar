@@ -24,6 +24,7 @@ COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 # Migrations run at start-up when MIGRATE_ON_START=true.
 COPY --from=build --chown=node:node /app/drizzle ./drizzle
+COPY --chown=node:node connector/download/ ./connector/download/
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \

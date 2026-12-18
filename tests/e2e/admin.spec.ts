@@ -119,3 +119,26 @@ test("lenders and brands take other names for imports", async ({ page }) => {
   await expect(page.getByText("Also known as CMF").first()).toBeVisible();
   await expect(page.getByText("Also known as SM-, Galaxy")).toBeVisible();
 });
+
+test("admin pairs billing PC, sees contact, revokes key without a PC browser session", async ({ page, request }) => {
+  await signIn(page, ADMIN);
+  await page.goto("/imports");
+  await page.getByRole("link", { name: "Tally sync" }).click();
+  await page.getByLabel("Exact company name in Tally").fill("Test Billing Company");
+  await page.getByRole("button", { name: "Create key" }).click();
+  const token = await page.locator("code").filter({ hasText: /^[a-f0-9]{64}$/ }).innerText();
+  const headers = { authorization: "Bearer " + token };
+  const url = "/api/tally/sync";
+  expect((await request.get(url)).status()).toBe(401);
+  const config = await request.get(url, { headers });
+  expect((await config.json()).company).toBe("Test Billing Company");
+  const result = await request.post(url, { headers, data: { company: "Test Billing Company", sales: [] } });
+  expect(result.status()).toBe(200);
+  await page.reload();
+  await expect(page.getByText(/Last contact/)).toBeVisible();
+  await expect(page.getByText(token)).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+  await expect(page.getByText(/Disconnected/)).toBeVisible();
+  expect((await request.get(url, { headers })).status()).toBe(401);
+});

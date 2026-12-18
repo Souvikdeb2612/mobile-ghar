@@ -1,0 +1,27 @@
+# Sangramjit · Connect Tally at Mobile Ghar
+
+Use the shop’s **Windows billing PC** and its normal Windows login. Ask the cashier to show you which company they open to make a bill. No project setup or Excel export required.
+
+1. Open that company in TallyPrime. Under **F1 → Help → Settings → Connectivity → Client/Server Configuration**, leave HTTP Server or Both enabled on **9000**. Keep the port private. No internet port forwarding.
+2. On that PC sign in to [Mobile Ghar → Imports → Tally sync](https://mobileghar.aestheria.xyz/imports/tally) as admin. Select **Download Windows connector**. Open **MobileGharSync.exe**.
+3. On the dashboard enter the company name exactly as Tally displays it. Leave **Sync from** on today unless the owner wants older bills. Select **Create key → Copy key**.
+4. Paste the key into Mobile Ghar Sync and select **Connect**. Repeat for each additional open company. Keep keys private. Sign out of the dashboard when done.
+5. Leave Tally and the company open. Close the connector window. Staff keep billing as usual. Sync runs at sign-in and every five minutes while that Windows user is signed in.
+
+**What to look for** — Refresh Tally sync. Last contact means the PC reached the dashboard. Synced counts saved invoices. If a normal sale is missing, open **Bills to review** or reopen the connector for its status. A contact timestamp alone does not confirm a bill was imported.
+
+## Recovery
+
+- No contact ever — confirm the same company is open, spelling matches, Windows can reach the dashboard and local Tally HTTP is on 9000. Reopen the connector and select **Sync now**. Never give the connector a dashboard password.
+- Wrong company or start date before connecting — disconnect that key. If only the key was lost, use **Replace key** for the existing company. Replacing it invalidates the old key immediately and keeps prior bill links.
+- Invalid mobile, missing buyer, unknown finance company or invalid IMEI — fix the source bill or add the lender alias under Settings. The connector retries. Staff edits, changed item identities, existing purchases and linked rewards or EMI plans require manual reconciliation.
+- Lost PC — **Disconnect** in the dashboard. On a retiring PC, also select **Remove all connections** to remove saved keys and Windows startup. To remove the app, exit the background process and delete `%LOCALAPPDATA%\MobileGharSync`.
+- Windows blocks the unsigned app — use the shop’s IT approval process and verify the SHA-256 against the matching GitHub Actions Windows build. Keep Windows security protections enabled.
+
+## Scope
+
+The connector reads local Tally sales using [Tally XML export](https://help.tallysolutions.com/sample-xml/) and [sales voucher filtering](https://help.tallysolutions.com/what-are-objects-and-collections-related-functions-in-tdl/). No Tally writes, customer messaging, new consent, automatic EMI schedules or payment sync. A finance sale without complete terms still needs its EMI plan in Mobile Ghar.
+
+Today and yesterday are read first, then up to seven older days per pass. After catch-up, one earlier day rotates per pass to pick up backdated changes. Tally is the retry source. Keep the original company accessible. No invoice cache on the PC. Cancellation requires Tally to export a cancelled voucher with its original GUID. Deletion or absence never archives a purchase. Unsupported custom fields may require a mapping change.
+
+For future releases use the GitHub Actions image. Its Windows runner builds the executable, checks Windows key encryption, and bundles the download into the Linux image. A standalone local Docker build needs the matching Windows artifact in `connector/download/` for the download button to work.

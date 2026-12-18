@@ -33,3 +33,7 @@ next-env.d.ts
 *.tsbuildinfo
 
 .claude/
+
+# Windows connector build outputs
+connector/__pycache__/
+connector/download/*.exe

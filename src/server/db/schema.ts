@@ -671,3 +671,30 @@ export const auditLog = pgTable(
     index("audit_log_action_idx").on(t.action, t.createdAt),
   ],
 );
+
+// Each loaded Tally company has an independent, revocable write-only credential.
+export const tallySources = pgTable("tally_sources", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  company: text("company").notNull(),
+  startDate: plainDate("start_date").notNull(),
+  tokenHash: text("token_hash").unique(),
+  lastSyncAt: tstz("last_sync_at"),
+  ...timestamps,
+}, (t) => [uniqueIndex("tally_company_unique").on(sql`lower(${t.company})`)]);
+
+export const tallyReceipts = pgTable("tally_receipts", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  sourceId: integer("source_id").notNull().references(() => tallySources.id),
+  guid: text("guid").notNull(),
+  revision: bigint("revision", { mode: "number" }).notNull(),
+  digest: text("digest").notNull(),
+  billNo: text("bill_no").notNull(),
+  saleDate: plainDate("sale_date").notNull(),
+  status: text("status").$type<"saved" | "cancelled" | "review">().notNull(),
+  issue: text("issue"),
+  links: jsonb("links").$type<Array<{ id: number; hash: string }>>().notNull(),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("tally_receipt_unique").on(t.sourceId, t.guid),
+  index("tally_review_idx").on(t.sourceId, t.status, t.updatedAt),
+]);

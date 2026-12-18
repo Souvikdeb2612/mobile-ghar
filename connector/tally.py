@@ -1,0 +1,204 @@
+"""One-way TallyPrime XML export. Never write raw customer data to disk."""
+import http.client
+import json
+import re
+import xml.etree.ElementTree as ET
+from datetime import date, timedelta
+from xml.sax.saxutils import escape
+
+HOST = "mobileghar.aestheria.xyz"
+PATH = "/api/tally/sync"
+DAY = timedelta(days=1)
+
+
+class Problem(Exception):
+    """Only fixed, safe-to-display messages belong here."""
+
+
+def request(connection, method, path, body, headers, limit):
+    try:
+        connection.request(method, path, body, headers)
+        response = connection.getresponse()
+        data = response.read(limit + 1)
+        if len(data) > limit:
+            raise Problem("Response too large. Contact the developer.")
+        if response.status == 401:
+            raise Problem("Key rejected. Replace it in Imports → Tally sync.")
+        if response.status != 200:
+            raise Problem(f"HTTP {response.status} from {connection.host}. Check connection and configuration.")
+        return data
+    except (OSError, http.client.HTTPException) as exc:
+        if connection.host == "127.0.0.1":
+            raise Problem("Open TallyPrime and enable the local HTTP server on port 9000.") from exc
+        raise Problem("Dashboard unavailable. Check internet and Windows clock.") from exc
+    finally:
+        connection.close()
+
+
+def dashboard(key, payload=None):
+    headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+    body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode()
+    data = request(http.client.HTTPSConnection(HOST, timeout=45), "GET" if body is None else "POST",
+                   PATH, body, headers, 16384)
+    try:
+        return json.loads(data)
+    except ValueError as exc:
+        raise Problem("Unexpected dashboard response. Check the deployed version.") from exc
+
+
+def export_xml(company=None, first=None, last=None):
+    options = ""
+    if company is None:
+        name = "MGLoadedCompanies"
+        fields = "<TYPE>Company</TYPE><NATIVEMETHOD>Name</NATIVEMETHOD>"
+        formula = ""
+    else:
+        name = "MGSales"
+        options = f"""<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY>
+<SVFROMDATE TYPE="Date">{first:%Y%m%d}</SVFROMDATE><SVTODATE TYPE="Date">{last:%Y%m%d}</SVTODATE>"""
+        fields = """<TYPE>Voucher</TYPE>
+<NATIVEMETHOD>*, AllInventoryEntries.*, InventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</NATIVEMETHOD>
+<NATIVEMETHOD>AllInventoryEntries.BatchAllocations.*, InventoryEntries.BatchAllocations.*</NATIVEMETHOD>
+<COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE><FILTER>MGOnlySales</FILTER>"""
+        formula = """<SYSTEM TYPE="Formulae" NAME="MGOnlySales">$$IsSales:$VoucherTypeName AND NOT $IsOptional AND ($Date &gt;= ##SVFromDate) AND ($Date &lt;= ##SVToDate)</SYSTEM>"""
+    return f"""<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST>
+<TYPE>Collection</TYPE><ID>{name}</ID></HEADER><BODY><DESC><STATICVARIABLES>
+<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>{options}</STATICVARIABLES>
+<TDL><TDLMESSAGE><COLLECTION NAME="{name}" ISMODIFY="No">{fields}</COLLECTION>
+{formula}</TDLMESSAGE></TDL></DESC></BODY></ENVELOPE>""".encode()
+
+
+def collection(data):
+    try:
+        encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-16-le" if data.startswith(b"<\0") else "utf-8-sig"
+        xml = data.decode(encoding)
+        if re.search(r"<!DOCTYPE|<!ENTITY", xml, re.I):
+            raise Problem("Unsupported XML declarations.")
+        # Tally uses XML 1.0-invalid control characters, e.g. &#4; Not Applicable.
+        xml = re.sub(r"&#(?:x[0-9a-f]+|[0-9]+);",
+                     lambda m: "" if int(m[0][2:-1].lower().replace("x", "0x"), 16 if m[0][2].lower() == "x" else 10) < 32 else m[0],
+                     xml, flags=re.I)
+        root = ET.fromstring(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", xml))
+    except (ET.ParseError, ValueError) as exc:
+        raise Problem("Unreadable Tally XML. Check TallyPrime HTTP settings.") from exc
+    result = root.find(".//COLLECTION")
+    if result is None or root.findtext("./HEADER/STATUS", "").strip() == "0" or root.find(".//LINEERROR") is not None:
+        raise Problem("Tally rejected export. Check company, permissions and TallyPrime version.")
+    return result
+
+
+def query(*args):
+    return collection(request(http.client.HTTPConnection("127.0.0.1", 9000, timeout=60),
+                              "POST", "/", export_xml(*args), {"Content-Type": "text/xml; charset=utf-8"}, 32 * 1024 * 1024))
+
+
+def value(node, *names):
+    for name in names:
+        text = node.findtext(name, "").strip()
+        if text:
+            return text
+    return ""
+
+
+def check_company(company):
+    names = {value(c, "NAME") or c.get("NAME", "").strip() for c in query().findall("COMPANY")}
+    if company not in names:
+        raise Problem("Open the exact company in TallyPrime. Check the spelling in Imports → Tally sync.")
+
+
+def number(text, quantity=False):
+    match = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)" + (r"(?:\s*[^\d.].*)?" if quantity else ""), text.replace(",", ""))
+    if not match:
+        return None
+    n = float(match[1])
+    return n if quantity else abs(n)
+
+
+def item_from_xml(item):
+    imeis = []
+    for field in item.iter():
+        tag = field.tag.split("}")[-1].upper()
+        if tag in ("BATCHNAME", "BASICUSERDESCRIPTION", "SERIALNUMBER", "DESCRIPTION") or "IMEI" in tag:
+            text = field.text or ""
+            found = re.findall(r"(?<!\d)\d{14,17}(?!\d)", text)
+            if not found:
+                compact = re.sub(r"[\s.-]", "", text)
+                found = re.findall(r"(?<!\d)\d{14,17}(?!\d)", compact)
+            for serial in found:
+                if serial not in imeis:
+                    imeis.append(serial)
+    return {"name": value(item, "STOCKITEMNAME"), "quantity": number(value(item, "BILLEDQTY", "ACTUALQTY"), True),
+            "value": number(value(item, "AMOUNT")), "imeis": imeis}
+
+
+def read_sales(result, company, first, last):
+    sales = []
+    for v in result:
+        if v.tag != "VOUCHER":
+            raise Problem("Unexpected data from Tally. Check the sales export.")
+        if value(v, "ISOPTIONAL").lower() in ("yes", "true", "1"):
+            continue
+        if value(v, "MGCOMPANY") not in ("", company):
+            raise Problem("Wrong company returned. No data sent.")
+        guid, revision, day = value(v, "GUID"), value(v, "ALTERID"), value(v, "DATE")
+        if not guid or not revision.isdecimal() or not re.fullmatch(r"\d{8}", day):
+            raise Problem("A voucher lacks GUID, ALTERID or date. Check Tally export permissions.")
+        when = date(int(day[:4]), int(day[4:6]), int(day[6:]))
+        if not first <= when <= last:
+            raise Problem("Tally returned a date outside the requested range.")
+        ledger = value(v, "PARTYLEDGERNAME", "PARTYNAME")
+        entries = v.findall("ALLLEDGERENTRIES.LIST") or v.findall("LEDGERENTRIES.LIST")
+        party = [e for e in entries if value(e, "LEDGERNAME") == ledger] if ledger else []
+        if not party:
+            party = [e for e in entries if value(e, "ISPARTYLEDGER").lower() == "yes"]
+        gross = number(value(party[0], "AMOUNT")) if len(party) == 1 else None
+        address = v.findall("BASICBUYERADDRESS.LIST/BASICBUYERADDRESS") or v.findall("ADDRESS.LIST/ADDRESS")
+        lines = [value(v, "PARTYMOBILE", "BASICBUYERMOBILE", "BUYERMOBILE")] + [a.text or "" for a in address]
+        items = v.findall("ALLINVENTORYENTRIES.LIST") or v.findall("INVENTORYENTRIES.LIST")
+        buyer = value(v, "BASICBUYERNAME", "BUYERNAME", "PARTYMAILINGNAME")
+        if buyer.casefold() == ledger.casefold():
+            buyer = ""  # importer falls back to personal ledgers, never Cash or a bank
+        sales.append({
+            "guid": guid, "revision": int(revision), "date": when.isoformat(), "billNo": value(v, "VOUCHERNUMBER"),
+            "cancelled": value(v, "ISCANCELLED").lower() in ("yes", "true", "1"), "buyer": buyer,
+            "ledger": ledger, "address": "\n".join(filter(None, lines)), "narration": value(v, "NARRATION"),
+            "gross": gross, "items": [item_from_xml(item) for item in items],
+        })
+    return sales
+
+
+def send_range(key, company, first, last):
+    sales = read_sales(query(company, first, last), company, first, last)
+    # Empty responses still prove the PC could reach Tally and the dashboard.
+    for offset in range(0, max(1, len(sales)), 20):
+        rows = sales[offset:offset + 20]
+        result = dashboard(key, {"company": company, "sales": rows})
+        if sum(result.get(k, -1) for k in ("saved", "cancelled", "review", "unchanged")) != len(rows):
+            raise Problem("Incomplete acknowledgement. Will retry.")
+
+
+def sync(key, progress, checkpoint):
+    config = dashboard(key)
+    name = config["company"]
+    check_company(name)
+    start, today = (date.fromisoformat(config[k]) for k in ("startDate", "today"))
+    # Current business first. Re-read yesterday too, then catch up after outages.
+    recent = max(start, today - DAY)
+    send_range(key, name, recent, today)
+    cursor = max(start, date.fromisoformat(progress.get("next", config["startDate"])))
+    for _ in range(7):
+        if cursor >= recent:
+            break
+        send_range(key, name, cursor, cursor)
+        cursor += DAY
+        progress["next"] = cursor.isoformat()
+        checkpoint(progress)
+    if cursor >= recent and start < recent:
+        # Rotate older days for corrections. Missing invoices never imply cancellation.
+        older = date.fromisoformat(progress.get("recheck", config["startDate"]))
+        if not start <= older < recent:
+            older = start
+        send_range(key, name, older, older)
+        progress["recheck"] = (older + DAY).isoformat()
+        checkpoint(progress)
+    return "Connected. Catching up on older bills." if cursor < recent else "Connected. See Imports → Tally sync for results."

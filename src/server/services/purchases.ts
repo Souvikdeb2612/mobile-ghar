@@ -163,7 +163,7 @@ export async function updatePurchase(db: Db, actor: Actor, purchaseId: number, i
   });
 }
 
-export async function setPurchaseArchived(db: Db, actor: Actor, purchaseId: number, archived: boolean): Promise<void> {
+export async function setPurchaseArchived(db: DbOrTx, actor: Actor, purchaseId: number, archived: boolean): Promise<void> {
   assertCan(actor, "archive");
   await db.transaction(async (tx) => {
     const [existing] = await tx.select().from(purchases).where(eq(purchases.id, purchaseId)).for("update");

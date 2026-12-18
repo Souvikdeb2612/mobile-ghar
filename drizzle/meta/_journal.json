@@ -64,6 +64,13 @@
       "when": 1795022512101,
       "tag": "0008_gupshup_template_id",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797603749417,
+      "tag": "0009_tally_sync",
+      "breakpoints": true
     }
   ]
 }

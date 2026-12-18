@@ -1017,8 +1017,8 @@ function memoryWriter(state: State): Writer {
   };
 }
 
-function dbWriter(tx: DbOrTx, actor: Actor, importId: number): Writer {
-  const source = { importId };
+function dbWriter(tx: DbOrTx, actor: Actor, importId: number | null, tallySourceId?: number): Writer {
+  const source = tallySourceId ? { tallySourceId } : { importId };
   return {
     async createCustomer(values) {
       const withConsent = await withInboundConsent(tx, values.mobile, { ...values, source: "import" as const, importId, createdBy: actor.id });
@@ -1263,3 +1263,54 @@ export async function executeImport(
   return { counts: summarise(results), rows: results, ledgers: ledgerSummary(state) };
 }
 
+
+/**
+ * One atomic voucher. A connector may correct only rows it previously created.
+ * Never overwrite staff-edited customer details, consent or EMI terms.
+ */
+export async function applyConnectedSale(
+  tx: DbOrTx, actor: Actor, sourceId: number, sheet: SheetRows,
+  mapping: Record<string, string>, previous: number[],
+): Promise<number[]> {
+  const rows = mapRows(sheet.rows, sheet.headers, mapping);
+  const state = await loadState(tx, rows);
+  const writer = dbWriter(tx, actor, null, sourceId);
+  const ids = new Set<number>();
+  let customerId: number | undefined;
+  for (const [index, r] of rows.entries()) {
+    const meta = sheet.meta?.[index];
+    if (meta?.error || meta?.skip) throw new UserError("Check item quantities and IMEIs in Tally.");
+    const plan = planCustomerRow(r, state);
+    if (plan.outcome === "failed") {
+      const why = plan.reasons.join(" ");
+      if (/mobile/i.test(why)) throw new UserError("Check buyer mobile in Tally.");
+      if (/name is missing/i.test(why)) throw new UserError("Add buyer name in Tally.");
+      if (/IMEI/i.test(why)) throw new UserError("Check for an invalid or duplicate IMEI.");
+      if (/finance company/i.test(why)) throw new UserError("Check lender aliases in Settings → Lenders and brands.");
+      throw new UserError("Check sale details and archived records.");
+    }
+    const { customer, purchase } = context("customers", r, state);
+    if (customer && customer.name.trim().toLowerCase() !== cleanText(r.name)?.toLowerCase()) {
+      throw new UserError("Buyer name differs from the customer on this mobile.");
+    }
+    if (!customerId) {
+      const create = plan.ops.find((op) => op.type === "createCustomer");
+      customerId = customer?.id ?? (create && (await writer.createCustomer(create.values)).id);
+    }
+    if (!customerId) throw new UserError("Check buyer details.");
+    const add = plan.ops.find((op) => op.type === "createPurchase");
+    if (add) {
+      if (previous.length) throw new UserError("Item identity changed. Reconcile this bill manually.");
+      ids.add(await writer.createPurchase(customerId, add.values));
+    } else {
+      if (!purchase || !previous.includes(purchase.id) || ids.has(purchase.id)) {
+        throw new UserError("Purchase already exists or matched another bill. Reconcile manually.");
+      }
+      const edit = plan.ops.find((op) => op.type === "updatePurchase");
+      if (edit) await writer.updatePurchase(purchase.id, edit.changes, purchase);
+      ids.add(purchase.id);
+    }
+  }
+  if (previous.some((id) => !ids.has(id))) throw new UserError("Items removed. Reconcile this bill manually.");
+  return [...ids];
+}

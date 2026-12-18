@@ -1,0 +1,52 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
+import { Input, Label } from "@/components/ui/input";
+import { manageConnection } from "./actions";
+
+export function ConnectionForm({ id, today, active }: { id?: number; today?: string; active?: boolean }) {
+  const [pending, start] = useTransition();
+  const [key, setKey] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>();
+  return (
+    <form className="space-y-3" action={(data) => {
+      if (active && !window.confirm("This immediately stops the current connector for this company. Continue?")) return;
+      start(async () => {
+        setKey(null);
+        setCopied(false);
+        setError(null);
+        const result = await manageConnection(data);
+        setKey(result.token);
+        setError(result.error);
+      });
+    }}>
+      {id ? (
+        <div className="flex flex-wrap gap-2">
+          <input type="hidden" name="id" value={id} />
+          <Button disabled={pending} variant="outline" size="sm" name="operation" value="replace">Replace key</Button>
+          {active && <Button disabled={pending} variant="ghost" size="sm" name="operation" value="revoke">Disconnect</Button>}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-end gap-3">
+          <Label className="flex-1 basis-56 space-y-2">Exact company name in Tally<Input name="company" required maxLength={200} /></Label>
+          <Label className="space-y-2">Sync from<Input name="start" type="date" required min="2000-01-01" max={today} defaultValue={today} /></Label>
+          <Button disabled={pending} name="operation" value="pair">Create key</Button>
+        </div>
+      )}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {key && (
+        <div className="space-y-2 rounded-lg bg-muted p-3 text-sm" role="status">
+          <p>Paste this key into Mobile Ghar Sync on the billing PC. It disappears when you leave this page.</p>
+          <code className="block select-all break-all">{key}</code>
+          <Button type="button" size="sm" onClick={async () => {
+            try { await navigator.clipboard.writeText(key); setCopied(true); }
+            catch { setError("Select the key and copy it manually."); }
+          }}>{copied ? "Copied" : "Copy key"}</Button>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setKey(null)}>Hide key</Button>
+        </div>
+      )}
+    </form>
+  );
+}
