@@ -2,6 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { todayIST } from "@/lib/dates";
+import { ledgerKind } from "@/lib/import-values";
+import { normaliseMobile } from "@/lib/phone";
 import { assertCan, SYSTEM_ACTOR, type Actor } from "../actor";
 import { audit } from "../audit";
 import type { Db, Tx } from "../db";
@@ -33,9 +35,12 @@ const sale = z.strictObject({
     value: amount,
     imeis: z.array(z.string().regex(/^\d{14,17}$/)).max(100),
   })).max(100),
+  partyMobile: field(64).optional(),
+  partyIsDebtor: z.boolean().optional(),
 });
 export const batch = z.strictObject({ company: companyName, sales: z.array(sale).max(25) });
 type Sale = z.infer<typeof sale>;
+type Voucher = Omit<Sale, "partyMobile" | "partyIsDebtor">;
 type Receipt = typeof tallyReceipts.$inferSelect;
 type Source = typeof tallySources.$inferSelect;
 
@@ -74,7 +79,7 @@ export async function authenticate(db: Db, authorization: string | null) {
   return row;
 }
 
-function toSheet(v: Sale) {
+function toSheet(v: Voucher) {
   if (!v.billNo || !v.ledger || !v.gross || !v.items.length) throw new UserError("Check invoice number, ledger, total and items in Tally.");
   const seen = new Set<string>();
   const items = v.items.map((item, i) => {
@@ -98,7 +103,7 @@ async function snapshotLinks(tx: Tx, ids: number[]) {
   return rows.map((p) => ({ id: p.id, hash: hash(JSON.stringify([purchaseAuditView(p), p.archivedAt])) }));
 }
 
-async function apply(tx: Tx, sourceId: number, v: Sale, previous: Receipt["links"]) {
+async function apply(tx: Tx, sourceId: number, v: Voucher, previous: Receipt["links"], ledgerMobile: string | null) {
   const ids = previous.map((link) => link.id);
   if (ids.length) {
     const links = await snapshotLinks(tx, ids);
@@ -116,7 +121,8 @@ async function apply(tx: Tx, sourceId: number, v: Sale, previous: Receipt["links
     return previous;
   }
   const sheet = toSheet(v);
-  const saved = await applyConnectedSale(tx, SYSTEM_ACTOR, sourceId, sheet, autoMap("customers", sheet.headers, {}), ids);
+  const saved = await applyConnectedSale(tx, SYSTEM_ACTOR, sourceId, sheet, autoMap("customers", sheet.headers, {}), ids,
+    ledgerMobile ? { name: v.ledger, mobile: ledgerMobile } : undefined);
   return snapshotLinks(tx, saved);
 }
 
@@ -124,7 +130,9 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
   const [old] = await tx.select().from(tallyReceipts).where(and(
     eq(tallyReceipts.sourceId, sourceId), eq(tallyReceipts.guid, v.guid),
   ));
-  const digest = hash(JSON.stringify(v));
+  const { partyMobile, partyIsDebtor, ...voucher } = v;
+  // A ledger can change without a new voucher revision. Keep the existing voucher fingerprint.
+  const digest = hash(JSON.stringify(voucher));
   if (old && (old.revision > v.revision || (old.status !== "review" && old.digest === digest))) return "unchanged";
   // A connector update can recover a missing buyer mobile without changing the Tally revision.
   const retryBuyerMobile = old?.status === "review" && old.issue === BUYER_MOBILE_REVIEW &&
@@ -134,7 +142,10 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
   let issue: string | null = null;
   try {
     if (conflict) throw new UserError("Conflicting versions. Re-save the invoice in Tally.");
-    links = await tx.transaction((sp) => apply(sp, sourceId, v, links));
+    const isCustomerLedger = partyIsDebtor && v.ledger && ledgerKind(v.ledger) === "other" &&
+      (!v.buyer || v.buyer.toLowerCase() === v.ledger.toLowerCase());
+    const ledgerMobile = isCustomerLedger ? normaliseMobile(partyMobile) : null;
+    links = await tx.transaction((sp) => apply(sp, sourceId, voucher, links, ledgerMobile));
   } catch (error) {
     const expected = error instanceof UserError ? error : friendlyDbError(error);
     if (!expected) throw error; // transient errors must not advance the PC's cursor

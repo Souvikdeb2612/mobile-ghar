@@ -155,8 +155,8 @@ const chunk = <T>(list: T[], size = 1000): T[][] => {
   return out;
 };
 
-async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>): Promise<State> {
-  const mobiles = new Set<string>();
+async function loadState(db: DbOrTx, rows: Array<Record<string, Cell>>, extraMobile?: string): Promise<State> {
+  const mobiles = new Set<string>(extraMobile ? [extraMobile] : []);
   const imeis = new Set<string>();
   const agreements = new Set<string>();
   const bills = new Set<string>();
@@ -1273,13 +1273,18 @@ export const BUYER_MOBILE_REVIEW = "Check buyer mobile in Tally.";
 export async function applyConnectedSale(
   tx: DbOrTx, actor: Actor, sourceId: number, sheet: SheetRows,
   mapping: Record<string, string>, previous: number[],
+  customerLedger?: { name: string; mobile: string },
 ): Promise<number[]> {
   const rows = mapRows(sheet.rows, sheet.headers, mapping);
-  const state = await loadState(tx, rows);
+  const candidate = rows.some((row) => normaliseMobile(row.mobile)) ? undefined : customerLedger;
+  const state = await loadState(tx, rows, candidate?.mobile);
+  // A configured lender can have an alias that looks like a customer name.
+  const fallback = candidate && !state.lenderByName.has(lenderKey(candidate.name)) ? candidate.mobile : null;
   const writer = dbWriter(tx, actor, null, sourceId);
   const ids = new Set<number>();
   let customerId: number | undefined;
-  for (const [index, r] of rows.entries()) {
+  for (const [index, row] of rows.entries()) {
+    const r = fallback ? { ...row, mobile: fallback } : row;
     const meta = sheet.meta?.[index];
     if (meta?.error || meta?.skip) throw new UserError("Check item quantities and IMEIs in Tally.");
     const plan = planCustomerRow(r, state);
