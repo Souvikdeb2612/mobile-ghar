@@ -1264,6 +1264,8 @@ export async function executeImport(
 }
 
 
+export const BUYER_MOBILE_REVIEW = "Check buyer mobile in Tally.";
+
 /**
  * One atomic voucher. A connector may correct only rows it previously created.
  * Never overwrite staff-edited customer details, consent or EMI terms.
@@ -1283,7 +1285,7 @@ export async function applyConnectedSale(
     const plan = planCustomerRow(r, state);
     if (plan.outcome === "failed") {
       const why = plan.reasons.join(" ");
-      if (/mobile/i.test(why)) throw new UserError("Check buyer mobile in Tally.");
+      if (/mobile/i.test(why)) throw new UserError(BUYER_MOBILE_REVIEW);
       if (/name is missing/i.test(why)) throw new UserError("Add buyer name in Tally.");
       if (/IMEI/i.test(why)) throw new UserError("Check for an invalid or duplicate IMEI.");
       if (/finance company/i.test(why)) throw new UserError("Check lender aliases in Settings → Lenders and brands.");

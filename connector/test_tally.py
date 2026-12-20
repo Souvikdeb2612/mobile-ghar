@@ -30,6 +30,20 @@ class ConnectorTests(unittest.TestCase):
             self.assertEqual(sales[0]["items"][0]["quantity"], 1)
             self.assertIn("9000070001", sales[0]["address"])
 
+    def test_bill_to_address_before_ship_to(self):
+        both = XML.replace("<BASICBUYERADDRESS.LIST>", "<ADDRESS.LIST><ADDRESS>Camp Road</ADDRESS>"
+                           "<ADDRESS>9000070002</ADDRESS></ADDRESS.LIST><BASICBUYERADDRESS.LIST>", 1) \
+                  .replace("Silchar, MOB-9000070001", "School Road")
+        sale = tally.read_sales(tally.collection(both.encode()), "Demo", DAY, DAY)[0]
+        self.assertIn("9000070002", sale["address"])
+        self.assertNotIn("School Road", sale["address"])
+
+    def test_empty_bill_to_keeps_ship_to_fallback(self):
+        empty = XML.replace("<BASICBUYERADDRESS.LIST>", "<ADDRESS.LIST><ADDRESS> </ADDRESS></ADDRESS.LIST>"
+                            "<BASICBUYERADDRESS.LIST>", 1)
+        sale = tally.read_sales(tally.collection(empty.encode()), "Demo", DAY, DAY)[0]
+        self.assertIn("9000070001", sale["address"])
+
     def test_export_only_and_scoped(self):
         request = ET.fromstring(tally.export_xml("A & B <shop>", DAY, DAY))
         self.assertEqual(request.findtext(".//TALLYREQUEST"), "Export")

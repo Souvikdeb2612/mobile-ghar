@@ -8,7 +8,7 @@ import type { Db, Tx } from "../db";
 import { emiPlans, purchases, tallyReceipts, tallySources, vouchers } from "../db/schema";
 import { friendlyDbError, UserError } from "../errors";
 import { autoMap } from "../imports/fields";
-import { applyConnectedSale } from "../imports/process";
+import { applyConnectedSale, BUYER_MOBILE_REVIEW } from "../imports/process";
 import { flattenTallyBills, parseVariant } from "../imports/tally";
 import { purchaseAuditView, setPurchaseArchived } from "../services/purchases";
 
@@ -126,10 +126,14 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
   ));
   const digest = hash(JSON.stringify(v));
   if (old && (old.revision > v.revision || (old.status !== "review" && old.digest === digest))) return "unchanged";
+  // A connector update can recover a missing buyer mobile without changing the Tally revision.
+  const retryBuyerMobile = old?.status === "review" && old.issue === BUYER_MOBILE_REVIEW &&
+    old.links.length === 0 && old.billNo === v.billNo && old.saleDate === v.date && !v.cancelled;
+  const conflict = old && old.revision === v.revision && old.digest !== digest && !retryBuyerMobile;
   let links = old?.links ?? [];
   let issue: string | null = null;
   try {
-    if (old && old.revision === v.revision && old.digest !== digest) throw new UserError("Conflicting versions. Re-save the invoice in Tally.");
+    if (conflict) throw new UserError("Conflicting versions. Re-save the invoice in Tally.");
     links = await tx.transaction((sp) => apply(sp, sourceId, v, links));
   } catch (error) {
     const expected = error instanceof UserError ? error : friendlyDbError(error);
@@ -137,9 +141,13 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
     issue = expected.message;
   }
   const status = issue ? "review" : v.cancelled ? "cancelled" : "saved";
-  if (old?.digest === digest && old.issue === issue && old.status === status) return status;
-  const values = { sourceId, guid: v.guid, revision: v.revision, digest, billNo: v.billNo || old?.billNo || "(missing)",
-    saleDate: v.date, links, status, issue } satisfies typeof tallyReceipts.$inferInsert;
+  // Keep the known version so a second copy of a conflict cannot become the baseline.
+  const version = conflict ? old : { digest, billNo: v.billNo || old?.billNo || "(missing)", saleDate: v.date };
+  if (old?.digest === version.digest && old.issue === issue && old.status === status) return status;
+  const values = {
+    sourceId, guid: v.guid, revision: v.revision, digest: version.digest,
+    billNo: version.billNo, saleDate: version.saleDate, links, status, issue,
+  } satisfies typeof tallyReceipts.$inferInsert;
   const [receipt] = await tx.insert(tallyReceipts).values(values)
     .onConflictDoUpdate({ target: [tallyReceipts.sourceId, tallyReceipts.guid], set: values }).returning();
   await audit(tx, SYSTEM_ACTOR, { action: "tally." + status, entity: "tally_receipt", entityId: receipt!.id,

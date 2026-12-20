@@ -81,4 +81,33 @@ describe("Tally connector", () => {
     token = (await changeKey(t.db, t.admin, source!.id, false))!;
     expect(await send(invoice)).toMatchObject({ unchanged: 1 });
   });
+
+  it("retries a buyer-mobile review on the same revision and saves the bill once", async () => {
+    const missingMobile = {
+      ...invoice,
+      guid: "buyer-mobile-retry",
+      billNo: "T/103",
+      address: "Ship to only",
+      items: [{ ...invoice.items[0], imeis: [fakeImei()] }],
+    };
+    expect(await send(missingMobile)).toMatchObject({ review: 1 });
+    const getReceipt = async () => (await t.db.select().from(tallyReceipts)
+      .where(eq(tallyReceipts.guid, missingMobile.guid)))[0];
+    expect(await getReceipt()).toMatchObject({ issue: "Check buyer mobile in Tally.", links: [] });
+
+    const corrected = { ...missingMobile, address: "Bill to, MOB-9000070002" };
+    expect(await send(corrected)).toMatchObject({ saved: 1 });
+    expect(await send(corrected)).toMatchObject({ unchanged: 1 });
+    expect(await getReceipt()).toMatchObject({ status: "saved", issue: null });
+    const rows = await t.db.select().from(purchases).where(eq(purchases.billNo, corrected.billNo));
+    expect(rows).toHaveLength(1);
+
+    // A changed payload at the saved revision still requires reconciliation.
+    const conflicting = { ...corrected, gross: 19000 };
+    expect(await send(conflicting)).toMatchObject({ review: 1 });
+    expect(await send(conflicting)).toMatchObject({ review: 1 });
+    expect(await getReceipt()).toMatchObject({ issue: "Conflicting versions. Re-save the invoice in Tally." });
+    expect((await t.db.select().from(purchases).where(eq(purchases.billNo, corrected.billNo)))[0])
+      .toMatchObject({ amountPaise: 1850000 });
+  });
 });
