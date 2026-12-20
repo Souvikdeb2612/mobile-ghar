@@ -59,7 +59,11 @@ def export_xml(company=None, first=None, last=None):
         fields = """<TYPE>Voucher</TYPE>
 <NATIVEMETHOD>*, AllInventoryEntries.*, InventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</NATIVEMETHOD>
 <NATIVEMETHOD>AllInventoryEntries.BatchAllocations.*, InventoryEntries.BatchAllocations.*</NATIVEMETHOD>
-<COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE><FILTER>MGOnlySales</FILTER>"""
+<COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE>
+<COMPUTE>MGPartyIsDebtor : $$IsLedOfGrp:$PartyLedgerName:$$GroupSundryDebtors</COMPUTE>
+<COMPUTE>MGPartyMobile : $LedgerMobile:Ledger:$PartyLedgerName</COMPUTE>
+<COMPUTE>MGPartyCountry : $LedgerCountryISDCode:Ledger:$PartyLedgerName</COMPUTE>
+<FILTER>MGOnlySales</FILTER>"""
         formula = """<SYSTEM TYPE="Formulae" NAME="MGOnlySales">$$IsSales:$VoucherTypeName AND NOT $IsOptional AND ($Date &gt;= ##SVFromDate) AND ($Date &lt;= ##SVToDate)</SYSTEM>"""
     return f"""<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST>
 <TYPE>Collection</TYPE><ID>{name}</ID></HEADER><BODY><DESC><STATICVARIABLES>
@@ -161,12 +165,21 @@ def read_sales(result, company, first, last):
         buyer = value(v, "BASICBUYERNAME", "BUYERNAME", "PARTYMAILINGNAME")
         if buyer.casefold() == ledger.casefold():
             buyer = ""  # importer falls back to personal ledgers, never Cash or a bank
-        sales.append({
+        sale = {
             "guid": guid, "revision": int(revision), "date": when.isoformat(), "billNo": value(v, "VOUCHERNUMBER"),
             "cancelled": value(v, "ISCANCELLED").lower() in ("yes", "true", "1"), "buyer": buyer,
             "ledger": ledger, "address": "\n".join(filter(None, lines)), "narration": value(v, "NARRATION"),
             "gross": gross, "items": [item_from_xml(item) for item in items],
-        })
+        }
+        # Keep ledger contact details separate from the voucher's own address.
+        party_mobile = value(v, "MGPARTYMOBILE")
+        party_country = value(v, "MGPARTYCOUNTRY")
+        if (not sale["cancelled"] and party_mobile and len(party_mobile) <= 64
+                and party_country in ("", "+91", "91")
+                and value(v, "MGPARTYISDEBTOR").lower() in ("yes", "true", "1")):
+            sale["partyMobile"] = party_mobile
+            sale["partyIsDebtor"] = True
+        sales.append(sale)
     return sales
 
 

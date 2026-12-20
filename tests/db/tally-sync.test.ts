@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET, POST } from "@/app/api/tally/sync/route";
-import { auditLog, customers, purchases, tallyReceipts, tallySources } from "@/server/db/schema";
+import { auditLog, customers, lenders, purchases, tallyReceipts, tallySources } from "@/server/db/schema";
 import { changeKey, pairCompany } from "@/server/tally/sync";
 import { freshDatabase, type TestContext } from "../support/db";
 import { fakeImei } from "../support/tally";
@@ -109,5 +109,62 @@ describe("Tally connector", () => {
     expect(await getReceipt()).toMatchObject({ issue: "Conflicting versions. Re-save the invoice in Tally." });
     expect((await t.db.select().from(purchases).where(eq(purchases.billNo, corrected.billNo)))[0])
       .toMatchObject({ amountPaise: 1850000 });
+  });
+
+  it("recovers a reviewed customer-ledger bill at the same revision without duplicating it", async () => {
+    const pending = {
+      ...invoice, guid: "ledger-mobile-retry", billNo: "T/104",
+      buyer: "", ledger: "Test Ledger Customer", address: "Camp Road",
+      items: [{ ...invoice.items[0], imeis: [fakeImei()] }],
+    };
+    expect(await send(pending)).toMatchObject({ review: 1 });
+    expect((await t.db.select().from(tallyReceipts).where(eq(tallyReceipts.guid, pending.guid)))[0])
+      .toMatchObject({ issue: "Check buyer mobile in Tally.", links: [] });
+
+    const withLedger = { ...pending, partyMobile: "9000070003", partyIsDebtor: true };
+    expect(await send(withLedger)).toMatchObject({ saved: 1 });
+    expect(await send({ ...withLedger, partyMobile: "9000070004" })).toMatchObject({ unchanged: 1 });
+    expect(await t.db.select({ mobile: customers.mobile, address: customers.address })
+      .from(purchases).innerJoin(customers, eq(purchases.customerId, customers.id))
+      .where(eq(purchases.billNo, pending.billNo))).toEqual([{ mobile: "+919000070003", address: "Camp Road" }]);
+  });
+
+  it("prefers the voucher mobile and accepts replays from either connector version", async () => {
+    const sale = {
+      ...invoice, guid: "voucher-mobile-priority", billNo: "T/105",
+      buyer: "Voucher Buyer", ledger: "Voucher Buyer", address: "Bill to, MOB-9000070005",
+      items: [{ ...invoice.items[0], imeis: [fakeImei()] }],
+    };
+    expect(await send(sale)).toMatchObject({ saved: 1 });
+    expect(await send({ ...sale, partyMobile: "9000070006", partyIsDebtor: true })).toMatchObject({ unchanged: 1 });
+
+    const nextSale = { ...sale, guid: "voucher-mobile-priority-new", billNo: "T/106",
+      items: [{ ...invoice.items[0], imeis: [fakeImei()] }] };
+    expect(await send({ ...nextSale, partyMobile: "9000070006", partyIsDebtor: true })).toMatchObject({ saved: 1 });
+    expect(await send(nextSale)).toMatchObject({ unchanged: 1 });
+    expect(await t.db.select({ mobile: customers.mobile }).from(purchases)
+      .innerJoin(customers, eq(purchases.customerId, customers.id)).where(eq(purchases.billNo, nextSale.billNo)))
+      .toEqual([{ mobile: "+919000070005" }]);
+    expect(await t.db.select().from(customers).where(eq(customers.mobile, "+919000070006"))).toHaveLength(0);
+  });
+
+  it("leaves bills in review for payment ledgers, uncertain ownership and invalid ledger mobiles", async () => {
+    await t.db.update(lenders).set({ aliases: ["Collection Partner"] }).where(eq(lenders.id, t.lenderId));
+    const cases = [
+      { ledger: "Cash" },
+      { ledger: "Counter Bank A/C" },
+      { ledger: "Bajaj Finance" },
+      { ledger: "Collection Partner" },
+      { ledger: "Unconfirmed Customer", partyIsDebtor: false },
+      { ledger: "Another Customer", buyer: "Different Buyer" },
+      { ledger: "Invalid Mobile Customer", partyMobile: "+441234567890" },
+    ];
+    const sales = cases.map((data, i) => ({
+      ...invoice, guid: "blocked-ledger-mobile-" + i, billNo: "TL/" + i,
+      buyer: "", address: "Camp Road", partyMobile: "9000070007", partyIsDebtor: true,
+      items: [{ ...invoice.items[0], imeis: [fakeImei()] }], ...data,
+    }));
+    expect(await send(...sales)).toMatchObject({ review: sales.length, saved: 0 });
+    expect(await t.db.select().from(customers).where(eq(customers.mobile, "+919000070007"))).toHaveLength(0);
   });
 });

@@ -44,12 +44,32 @@ class ConnectorTests(unittest.TestCase):
         sale = tally.read_sales(tally.collection(empty.encode()), "Demo", DAY, DAY)[0]
         self.assertIn("9000070001", sale["address"])
 
+    def test_party_ledger_mobile_stays_separate_from_bill_address(self):
+        for debtor, country in (("Yes", "+91"), ("No", "+91"), ("Yes", "+44")):
+            with self.subTest(debtor=debtor, country=country):
+                fields = (f"<MGPARTYISDEBTOR>{debtor}</MGPARTYISDEBTOR>"
+                          f"<MGPARTYCOUNTRY>{country}</MGPARTYCOUNTRY>"
+                          "<MGPARTYMOBILE>9000070002</MGPARTYMOBILE>")
+                xml = XML.replace("</VOUCHER>", fields + "</VOUCHER>", 1)
+                sale = tally.read_sales(tally.collection(xml.encode()), "Demo", DAY, DAY)[0]
+                self.assertEqual(sale["address"], "Silchar, MOB-9000070001")
+                if debtor == "Yes" and country == "+91":
+                    self.assertEqual(sale["partyMobile"], "9000070002")
+                    self.assertIs(sale["partyIsDebtor"], True)
+                else:
+                    self.assertNotIn("partyMobile", sale)
+                    self.assertNotIn("partyIsDebtor", sale)
+
     def test_export_only_and_scoped(self):
         request = ET.fromstring(tally.export_xml("A & B <shop>", DAY, DAY))
         self.assertEqual(request.findtext(".//TALLYREQUEST"), "Export")
         self.assertEqual(request.findtext(".//SVCURRENTCOMPANY"), "A & B <shop>")
         self.assertIn("$$IsSales", request.findtext(".//SYSTEM"))
         self.assertEqual(request.findtext(".//SVFROMDATE"), "20261106")
+        methods = [node.text for node in request.findall(".//COLLECTION/COMPUTE")]
+        self.assertIn("MGPartyMobile : $LedgerMobile:Ledger:$PartyLedgerName", methods)
+        self.assertIn("MGPartyIsDebtor : $$IsLedOfGrp:$PartyLedgerName:$$GroupSundryDebtors", methods)
+        self.assertIn("MGPartyCountry : $LedgerCountryISDCode:Ledger:$PartyLedgerName", methods)
 
     def test_fail_closed(self):
         for data in (b"<ENVELOPE/>", b"<!DOCTYPE foo><ENVELOPE/>", b"<ENVELOPE><LINEERROR>oops</LINEERROR><COLLECTION/></ENVELOPE>"):
