@@ -152,8 +152,11 @@ def read_sales(result, company, first, last):
         if not party:
             party = [e for e in entries if value(e, "ISPARTYLEDGER").lower() == "yes"]
         gross = number(value(party[0], "AMOUNT")) if len(party) == 1 else None
-        address = v.findall("BASICBUYERADDRESS.LIST/BASICBUYERADDRESS") or v.findall("ADDRESS.LIST/ADDRESS")
-        lines = [value(v, "PARTYMOBILE", "BASICBUYERMOBILE", "BUYERMOBILE")] + [a.text or "" for a in address]
+        # Use the buyer's billing address for customer details, with Ship to as a fallback.
+        address = [node.text or "" for node in v.findall("ADDRESS.LIST/ADDRESS")]
+        if not any(line.strip() for line in address):
+            address = [node.text or "" for node in v.findall("BASICBUYERADDRESS.LIST/BASICBUYERADDRESS")]
+        lines = [value(v, "PARTYMOBILE", "BASICBUYERMOBILE", "BUYERMOBILE")] + address
         items = v.findall("ALLINVENTORYENTRIES.LIST") or v.findall("INVENTORYENTRIES.LIST")
         buyer = value(v, "BASICBUYERNAME", "BUYERNAME", "PARTYMAILINGNAME")
         if buyer.casefold() == ledger.casefold():
