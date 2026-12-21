@@ -173,6 +173,7 @@ Several rules are still open. See section 9. Keep each one a setting, not hard-c
 | Action | Admin | Staff |
 | --- | :-: | :-: |
 | View dashboard, search, view customers, purchases and EMIs | ✓ | ✓ |
+| View business reports, including supplier purchase values | ✓ | — |
 | Add or edit customers, purchases and EMIs; update paid amounts | ✓ | ✓ |
 | Send an EMI reminder to one customer | ✓ | ✓ |
 | Issue and redeem vouchers | ✓ | ✓ |

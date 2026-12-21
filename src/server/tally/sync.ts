@@ -7,7 +7,7 @@ import { normaliseMobile } from "@/lib/phone";
 import { assertCan, SYSTEM_ACTOR, type Actor } from "../actor";
 import { audit } from "../audit";
 import type { Db, Tx } from "../db";
-import { emiPlans, purchases, tallyReceipts, tallySources, vouchers } from "../db/schema";
+import { emiPlans, purchases, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "../db/schema";
 import { friendlyDbError, UserError } from "../errors";
 import { autoMap } from "../imports/fields";
 import { applyConnectedSale, BUYER_MOBILE_REVIEW } from "../imports/process";
@@ -15,6 +15,7 @@ import { flattenTallyBills, parseVariant } from "../imports/tally";
 import { purchaseAuditView, setPurchaseArchived } from "../services/purchases";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const supplierConflict = "Conflicting versions. Re-save the purchase voucher in Tally.";
 const field = (length: number) => z.string().trim().max(length).refine((s) => !s.includes("\0"));
 const companyName = field(200).refine((s) => !!s && !/[\r\n]/.test(s));
 const amount = z.number().nonnegative().max(21_000_000).nullable();
@@ -38,7 +39,27 @@ const sale = z.strictObject({
   partyMobile: field(64).optional(),
   partyIsDebtor: z.boolean().optional(),
 });
-export const batch = z.strictObject({ company: companyName, sales: z.array(sale).max(25) });
+const supplierVoucher = z.strictObject({
+  guid: field(128).refine(Boolean),
+  revision: z.int().nonnegative(),
+  date: z.iso.date(),
+  voucherNo: field(128),
+  supplierReference: field(128),
+  supplier: field(300),
+  cancelled: z.boolean(),
+  gross: amount,
+  items: z.array(z.strictObject({
+    name: field(400),
+    quantity: z.number().nonnegative().max(100000).nullable(),
+    rate: amount,
+    value: amount,
+    imeis: z.array(z.string().regex(/^\d{14,17}$/)).max(100),
+  })).max(150),
+});
+export const batch = z.union([
+  z.strictObject({ company: companyName, sales: z.array(sale).max(25) }),
+  z.strictObject({ company: companyName, supplierPurchases: z.array(supplierVoucher).max(25) }),
+]);
 type Sale = z.infer<typeof sale>;
 type Voucher = Omit<Sale, "partyMobile" | "partyIsDebtor">;
 type Receipt = typeof tallyReceipts.$inferSelect;
@@ -64,7 +85,7 @@ export async function changeKey(db: Db, actor: Actor, id: number, revoke: boolea
   assertCan(actor, "runImports");
   const token = revoke ? null : randomBytes(32).toString("hex");
   await db.transaction(async (tx) => {
-    const [row] = await tx.update(tallySources).set({ tokenHash: token && hash(token), lastSyncAt: null })
+    const [row] = await tx.update(tallySources).set({ tokenHash: token && hash(token), lastSyncAt: null, lastPurchaseSyncAt: null })
       .where(eq(tallySources.id, id)).returning();
     if (!row) throw new UserError("Unknown company.");
     await audit(tx, actor, { action: revoke ? "tally.revoked" : "tally.rekeyed", entity: "tally_source", entityId: id });
@@ -166,18 +187,66 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
   return status;
 }
 
+async function acceptSupplierVoucher(tx: Tx, sourceId: number, v: z.infer<typeof supplierVoucher>) {
+  const [old] = await tx.select().from(tallySupplierVouchers).where(and(
+    eq(tallySupplierVouchers.sourceId, sourceId), eq(tallySupplierVouchers.guid, v.guid),
+  ));
+  const digest = hash(JSON.stringify(v));
+  if (old && (old.revision > v.revision || (old.digest === digest
+    && (old.status !== "review" || old.issue === supplierConflict)))) return "unchanged";
+  const conflict = old && old.revision === v.revision && old.digest !== digest;
+  let issue: string | null = null;
+  if (conflict) issue = supplierConflict;
+  else if (!v.cancelled && (!v.voucherNo || !v.supplier || v.gross === null)) {
+    issue = "Check supplier, voucher number and total in Tally.";
+  } else if (!v.cancelled && (!v.items.length || v.items.some((item) => !item.name || !item.quantity || item.value === null))) {
+    issue = "Check item names, quantities and values in Tally.";
+  }
+  const status = issue ? "review" : v.cancelled ? "cancelled" : "saved";
+  const paise = (rupees: number | null) => rupees === null ? null : Math.round(rupees * 100);
+  const snapshot = conflict ? {
+    digest: old.digest, voucherNo: old.voucherNo, supplierReference: old.supplierReference,
+    voucherDate: old.voucherDate, supplier: old.supplier, invoicePaise: old.invoicePaise, items: old.items,
+  } : {
+    digest,
+    voucherNo: v.voucherNo || (v.cancelled ? old?.voucherNo ?? "" : ""),
+    supplierReference: v.supplierReference || (v.cancelled ? old?.supplierReference ?? null : null),
+    voucherDate: v.date,
+    supplier: v.supplier || (v.cancelled ? old?.supplier ?? "" : ""),
+    invoicePaise: paise(v.gross) ?? (v.cancelled ? old?.invoicePaise ?? null : null),
+    items: v.cancelled && !v.items.length ? old?.items ?? [] : v.items.map((i) => ({
+      name: i.name, quantity: i.quantity, ratePaise: paise(i.rate), amountPaise: paise(i.value), imeis: i.imeis,
+    })),
+  };
+  if (old?.digest === snapshot.digest && old.issue === issue && old.status === status) return status;
+  const values = { ...snapshot, sourceId, guid: v.guid, revision: v.revision, status, issue } satisfies typeof tallySupplierVouchers.$inferInsert;
+  const [row] = await tx.insert(tallySupplierVouchers).values(values)
+    .onConflictDoUpdate({
+      target: [tallySupplierVouchers.sourceId, tallySupplierVouchers.guid], set: { ...values, updatedAt: new Date() },
+    }).returning();
+  await audit(tx, SYSTEM_ACTOR, { action: "tally.purchase." + status, entity: "tally_supplier_voucher", entityId: row!.id,
+    after: { sourceId, revision: v.revision, status } });
+  return status;
+}
+
 export async function receive(db: Db, source: Source, payload: z.infer<typeof batch>) {
   return db.transaction(async (tx) => {
     // Serialize replays, corrections and revocation per company.
     const [current] = await tx.select().from(tallySources).where(eq(tallySources.id, source.id)).for("update");
     if (!current?.tokenHash || current.tokenHash !== source.tokenHash) return null;
     const today = todayIST();
-    if (payload.company !== current.company || payload.sales.some((v) => v.date < current.startDate || v.date > today)) {
+    const vouchers = "sales" in payload ? payload.sales : payload.supplierPurchases;
+    if (payload.company !== current.company || vouchers.some((v) => v.date < current.startDate || v.date > today)) {
       throw new UserError("Wrong company or date range.");
     }
     const counts = { saved: 0, cancelled: 0, review: 0, unchanged: 0 };
-    for (const v of payload.sales) counts[await accept(tx, source.id, v)]++;
-    await tx.update(tallySources).set({ lastSyncAt: new Date() }).where(eq(tallySources.id, source.id));
+    if ("sales" in payload) {
+      for (const v of payload.sales) counts[await accept(tx, source.id, v)]++;
+      await tx.update(tallySources).set({ lastSyncAt: new Date() }).where(eq(tallySources.id, source.id));
+    } else {
+      for (const v of payload.supplierPurchases) counts[await acceptSupplierVoucher(tx, source.id, v)]++;
+      await tx.update(tallySources).set({ lastPurchaseSyncAt: new Date() }).where(eq(tallySources.id, source.id));
+    }
     return counts;
   });
 }

@@ -46,25 +46,27 @@ def dashboard(key, payload=None):
         raise Problem("Unexpected dashboard response. Check the deployed version.") from exc
 
 
-def export_xml(company=None, first=None, last=None):
+def export_xml(company=None, first=None, last=None, purchases=False):
     options = ""
     if company is None:
         name = "MGLoadedCompanies"
         fields = "<TYPE>Company</TYPE><NATIVEMETHOD>Name</NATIVEMETHOD>"
         formula = ""
     else:
-        name = "MGSales"
+        name = "MGPurchases" if purchases else "MGSales"
         options = f"""<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY>
 <SVFROMDATE TYPE="Date">{first:%Y%m%d}</SVFROMDATE><SVTODATE TYPE="Date">{last:%Y%m%d}</SVTODATE>"""
         fields = """<TYPE>Voucher</TYPE>
 <NATIVEMETHOD>*, AllInventoryEntries.*, InventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</NATIVEMETHOD>
 <NATIVEMETHOD>AllInventoryEntries.BatchAllocations.*, InventoryEntries.BatchAllocations.*</NATIVEMETHOD>
-<COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE>
+<COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE><FILTER>MGVoucherFilter</FILTER>"""
+        if not purchases:
+            fields += """
 <COMPUTE>MGPartyIsDebtor : $$IsLedOfGrp:$PartyLedgerName:$$GroupSundryDebtors</COMPUTE>
 <COMPUTE>MGPartyMobile : $LedgerMobile:Ledger:$PartyLedgerName</COMPUTE>
-<COMPUTE>MGPartyCountry : $LedgerCountryISDCode:Ledger:$PartyLedgerName</COMPUTE>
-<FILTER>MGOnlySales</FILTER>"""
-        formula = """<SYSTEM TYPE="Formulae" NAME="MGOnlySales">$$IsSales:$VoucherTypeName AND NOT $IsOptional AND ($Date &gt;= ##SVFromDate) AND ($Date &lt;= ##SVToDate)</SYSTEM>"""
+<COMPUTE>MGPartyCountry : $LedgerCountryISDCode:Ledger:$PartyLedgerName</COMPUTE>"""
+        method = "IsPurchase" if purchases else "IsSales"
+        formula = f"""<SYSTEM TYPE="Formulae" NAME="MGVoucherFilter">$${method}:$VoucherTypeName AND NOT $IsOptional AND ($Date &gt;= ##SVFromDate) AND ($Date &lt;= ##SVToDate)</SYSTEM>"""
     return f"""<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST>
 <TYPE>Collection</TYPE><ID>{name}</ID></HEADER><BODY><DESC><STATICVARIABLES>
 <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>{options}</STATICVARIABLES>
@@ -135,11 +137,10 @@ def item_from_xml(item):
             "value": number(value(item, "AMOUNT")), "imeis": imeis}
 
 
-def read_sales(result, company, first, last):
-    sales = []
+def voucher_rows(result, company, first, last):
     for v in result:
         if v.tag != "VOUCHER":
-            raise Problem("Unexpected data from Tally. Check the sales export.")
+            raise Problem("Unexpected data from Tally. Check the voucher export.")
         if value(v, "ISOPTIONAL").lower() in ("yes", "true", "1"):
             continue
         if value(v, "MGCOMPANY") not in ("", company):
@@ -156,20 +157,30 @@ def read_sales(result, company, first, last):
         if not party:
             party = [e for e in entries if value(e, "ISPARTYLEDGER").lower() == "yes"]
         gross = number(value(party[0], "AMOUNT")) if len(party) == 1 else None
+        items = v.findall("ALLINVENTORYENTRIES.LIST") or v.findall("INVENTORYENTRIES.LIST")
+        details = {
+            "guid": guid, "revision": int(revision), "date": when.isoformat(),
+            "cancelled": value(v, "ISCANCELLED").lower() in ("yes", "true", "1"),
+            "gross": gross,
+        }
+        yield v, details, ledger, items
+
+
+def read_sales(result, company, first, last):
+    sales = []
+    for v, details, ledger, items in voucher_rows(result, company, first, last):
         # Use the buyer's billing address for customer details, with Ship to as a fallback.
         address = [node.text or "" for node in v.findall("ADDRESS.LIST/ADDRESS")]
         if not any(line.strip() for line in address):
             address = [node.text or "" for node in v.findall("BASICBUYERADDRESS.LIST/BASICBUYERADDRESS")]
         lines = [value(v, "PARTYMOBILE", "BASICBUYERMOBILE", "BUYERMOBILE")] + address
-        items = v.findall("ALLINVENTORYENTRIES.LIST") or v.findall("INVENTORYENTRIES.LIST")
         buyer = value(v, "BASICBUYERNAME", "BUYERNAME", "PARTYMAILINGNAME")
         if buyer.casefold() == ledger.casefold():
             buyer = ""  # importer falls back to personal ledgers, never Cash or a bank
         sale = {
-            "guid": guid, "revision": int(revision), "date": when.isoformat(), "billNo": value(v, "VOUCHERNUMBER"),
-            "cancelled": value(v, "ISCANCELLED").lower() in ("yes", "true", "1"), "buyer": buyer,
+            **details, "billNo": value(v, "VOUCHERNUMBER"), "buyer": buyer,
             "ledger": ledger, "address": "\n".join(filter(None, lines)), "narration": value(v, "NARRATION"),
-            "gross": gross, "items": [item_from_xml(item) for item in items],
+            "items": [item_from_xml(item) for item in items],
         }
         # Keep ledger contact details separate from the voucher's own address.
         party_mobile = value(v, "MGPARTYMOBILE")
@@ -183,38 +194,80 @@ def read_sales(result, company, first, last):
     return sales
 
 
-def send_range(key, company, first, last):
-    sales = read_sales(query(company, first, last), company, first, last)
+def supplier_item(item):
+    row = item_from_xml(item)
+    if row["quantity"] is not None:
+        row["quantity"] = abs(row["quantity"])
+    row["rate"] = number(value(item, "RATE"), True)
+    if row["rate"] is not None:
+        row["rate"] = abs(row["rate"])
+    return row
+
+
+def read_supplier_purchases(result, company, first, last):
+    return [
+        {**details, "voucherNo": value(v, "VOUCHERNUMBER"),
+         "supplierReference": value(v, "REFERENCE"), "supplier": ledger,
+         "items": [supplier_item(item) for item in items]}
+        for v, details, ledger, items in voucher_rows(result, company, first, last)
+    ]
+
+
+def send_vouchers(key, company, field, vouchers, size):
     # Empty responses still prove the PC could reach Tally and the dashboard.
-    for offset in range(0, max(1, len(sales)), 20):
-        rows = sales[offset:offset + 20]
-        result = dashboard(key, {"company": company, "sales": rows})
+    for offset in range(0, max(1, len(vouchers)), size):
+        rows = vouchers[offset:offset + size]
+        result = dashboard(key, {"company": company, field: rows})
         if sum(result.get(k, -1) for k in ("saved", "cancelled", "review", "unchanged")) != len(rows):
             raise Problem("Incomplete acknowledgement. Will retry.")
 
 
-def sync(key, progress, checkpoint):
-    config = dashboard(key)
-    name = config["company"]
-    check_company(name)
-    start, today = (date.fromisoformat(config[k]) for k in ("startDate", "today"))
+def send_range(key, company, first, last):
+    sales = read_sales(query(company, first, last), company, first, last)
+    send_vouchers(key, company, "sales", sales, 20)
+
+
+def send_purchase_range(key, company, first, last):
+    purchases = read_supplier_purchases(query(company, first, last, True), company, first, last)
+    send_vouchers(key, company, "supplierPurchases", purchases, 3)
+
+
+def sync_dates(key, company, start, today, progress, checkpoint, send):
     # Current business first. Re-read yesterday too, then catch up after outages.
     recent = max(start, today - DAY)
-    send_range(key, name, recent, today)
-    cursor = max(start, date.fromisoformat(progress.get("next", config["startDate"])))
+    send(key, company, recent, today)
+    cursor = max(start, date.fromisoformat(progress.get("next", start.isoformat())))
     for _ in range(7):
         if cursor >= recent:
             break
-        send_range(key, name, cursor, cursor)
+        send(key, company, cursor, cursor)
         cursor += DAY
         progress["next"] = cursor.isoformat()
-        checkpoint(progress)
+        checkpoint()
     if cursor >= recent and start < recent:
         # Rotate older days for corrections. Missing invoices never imply cancellation.
-        older = date.fromisoformat(progress.get("recheck", config["startDate"]))
+        older = date.fromisoformat(progress.get("recheck", start.isoformat()))
         if not start <= older < recent:
             older = start
-        send_range(key, name, older, older)
+        send(key, company, older, older)
         progress["recheck"] = (older + DAY).isoformat()
-        checkpoint(progress)
-    return "Connected. Catching up on older bills." if cursor < recent else "Connected. See Imports → Tally sync for results."
+        checkpoint()
+    return cursor < recent
+
+
+def sync(key, progress, checkpoint):
+    config = dashboard(key)
+    company = config["company"]
+    check_company(company)
+    start, today = (date.fromisoformat(config[k]) for k in ("startDate", "today"))
+    catching_up = sync_dates(key, company, start, today, progress, lambda: checkpoint(progress), send_range)
+    if config.get("purchaseVouchers") is True:
+        purchase_progress = progress.setdefault("purchases", {})
+        try:
+            purchase_pending = sync_dates(key, company, start, today, purchase_progress,
+                                          lambda: checkpoint(progress), send_purchase_range)
+        except Problem as exc:
+            raise Problem(f"Supplier purchases: {exc}") from exc
+        catching_up = catching_up or purchase_pending
+    return ("Connected. Catching up on older bills." if catching_up
+            else "Connected. See Imports → Tally sync for results.")

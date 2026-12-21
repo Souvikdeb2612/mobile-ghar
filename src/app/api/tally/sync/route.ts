@@ -9,7 +9,7 @@ const unauthorized = () => reply({ error: "Invalid or revoked key" }, 401);
 export async function GET(request: Request) {
   const source = await authenticate(getDb(), request.headers.get("authorization"));
   if (!source) return unauthorized();
-  return reply({ company: source.company, startDate: source.startDate, today: todayIST() });
+  return reply({ company: source.company, startDate: source.startDate, today: todayIST(), purchaseVouchers: true });
 }
 
 export async function POST(request: Request) {

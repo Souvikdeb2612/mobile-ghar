@@ -6,7 +6,7 @@ import { ADMIN, newImei, newMobile, signIn, STAFF } from "./helpers";
 test("staff can't open admin pages, even by typing the address", async ({ page }) => {
   await signIn(page, STAFF);
   await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
-  for (const path of ["/settings", "/activity", "/imports", "/messages/offers/new"]) {
+  for (const path of ["/settings", "/activity", "/imports", "/reports", "/reports/purchases/1", "/messages/offers/new"]) {
     await page.goto(path);
     await expect(page.getByRole("heading", { name: "Admin only" })).toBeVisible();
   }
@@ -131,12 +131,28 @@ test("admin pairs billing PC, sees contact, revokes key without a PC browser ses
   const url = "/api/tally/sync";
   expect((await request.get(url)).status()).toBe(401);
   const config = await request.get(url, { headers });
-  expect((await config.json()).company).toBe("Test Billing Company");
+  const { company, today } = await config.json();
+  expect(company).toBe("Test Billing Company");
   const result = await request.post(url, { headers, data: { company: "Test Billing Company", sales: [] } });
   expect(result.status()).toBe(200);
+  const purchase = await request.post(url, { headers, data: { company: "Test Billing Company", supplierPurchases: [{
+    guid: "reports-e2e-supplier", revision: 1, date: today,
+    voucherNo: "P/712", supplierReference: "SUP-E2E-712", supplier: "Test Stock Supplier",
+    cancelled: false, gross: 23600,
+    items: [{ name: "Vivo Y21", quantity: 2, rate: 10000, value: 20000, imeis: [] }],
+  }] } });
+  expect(await purchase.json()).toMatchObject({ saved: 1 });
   await page.reload();
   await expect(page.getByText(/Last contact/)).toBeVisible();
   await expect(page.getByText(token)).toHaveCount(0);
+  await page.getByRole("link", { name: "Supplier purchases", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Business reports" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Sales by brand" })).toBeVisible();
+  const vouchers = page.getByRole("table", { name: "Supplier purchase vouchers" });
+  await expect(vouchers.getByText("Test Stock Supplier")).toBeVisible();
+  await vouchers.getByRole("link", { name: "P/712" }).click();
+  await expect(page.getByRole("table", { name: "Supplier voucher items" }).getByText("Vivo Y21")).toBeVisible();
+  await page.goto("/imports/tally");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(page.getByText(/Disconnected/)).toBeVisible();

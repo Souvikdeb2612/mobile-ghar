@@ -27,6 +27,8 @@ export const PERMISSIONS = {
   runImports: ADMIN,
   /** View the activity log. */
   viewActivity: ADMIN,
+  /** View store-wide reporting, including supplier costs. */
+  viewReports: ADMIN,
   /** Change settings and manage users. */
   manageSettings: ADMIN,
 } as const satisfies Record<string, readonly Role[]>;

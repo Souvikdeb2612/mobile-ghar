@@ -1,4 +1,4 @@
-import { BellRing, CalendarClock, CalendarDays, ChevronRight, Gift, MessageCircle, Plus, Ticket, Wallet, type LucideIcon } from "lucide-react";
+import { BellRing, ChartNoAxesCombined, CalendarClock, CalendarDays, ChevronRight, Gift, MessageCircle, Plus, Ticket, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { DeviceArt } from "@/components/brand";
 import { PageHeader } from "@/components/page";
@@ -83,6 +83,11 @@ export default async function DashboardPage() {
           <Link href="/rewards/redeem" className={buttonVariants({ variant: "ghost" })}>
             <Ticket className="text-primary" aria-hidden /> Redeem voucher
           </Link>
+          {can(user.role, "viewReports") && (
+            <Link href="/reports" className={buttonVariants({ variant: "ghost" })}>
+              <ChartNoAxesCombined className="text-primary" aria-hidden /> Business reports
+            </Link>
+          )}
           {can(user.role, "sendOffers") && (
             <Link href="/messages/offers/new" className={buttonVariants({ variant: "ghost" })}>
               <MessageCircle className="text-primary" aria-hidden /> New offer
