@@ -1,12 +1,19 @@
-import { ScanLine, Smartphone, Ticket, UserRound } from "lucide-react";
+import { ScanLine, Ticket, UserRound } from "lucide-react";
+import Image from "next/image";
+import emblem from "@/assets/mobile-ghar-emblem.webp";
 import { cn } from "@/lib/utils";
 
 export function Brand({ className, inverse }: { className?: string; inverse?: boolean }) {
   return (
     <span className={cn("inline-flex items-center gap-3", className)}>
-      <span className={cn("grid size-10 shrink-0 place-items-center rounded-xl", inverse ? "bg-white/12 text-white" : "bg-primary text-primary-foreground")}>
-        <Smartphone className="size-5" aria-hidden />
-      </span>
+      <Image
+        src={emblem}
+        alt=""
+        width={40}
+        height={40}
+        priority
+        className={cn("size-10 shrink-0 rounded-xl bg-black", inverse && "ring-1 ring-white/20")}
+      />
       <span className="min-w-0">
         <span className="block text-base leading-tight font-bold tracking-tight">Mobile Ghar</span>
         <span className={cn("mt-0.5 block text-xs", inverse ? "text-white/75" : "text-muted-foreground")}>Ambikapatty, Silchar</span>
