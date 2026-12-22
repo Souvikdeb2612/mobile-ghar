@@ -6,6 +6,16 @@ import { formatPaise } from "@/lib/money";
 import type { SplitLine } from "@/lib/payment-split";
 import type { CustomerPayments } from "@/server/services/payments";
 
+/** "Cash ₹3,000 · UPI Debtor ₹2,000", each ledger kept on one line with its amount. */
+function Breakdown({ items }: { items: string[] }) {
+  return items.map((item, i) => (
+    <span key={i}>
+      {i > 0 && " · "}
+      <span className="whitespace-nowrap">{item}</span>
+    </span>
+  ));
+}
+
 const list = (names: string[]) =>
   names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
@@ -45,7 +55,7 @@ export function PaymentSplit({ data, canEdit }: { data: CustomerPayments; canEdi
               <dd className="text-xl font-semibold tabular-nums sm:text-2xl">{formatPaise(totals.financePaise)}</dd>
               <dd className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                 {totals.byLender.length
-                  ? totals.byLender.map((l) => `${lenderNames.get(l.lenderId) ?? "Lender"} ${formatPaise(l.amountPaise)}`).join(" · ")
+                  ? <Breakdown items={totals.byLender.map((l) => `${lenderNames.get(l.lenderId) ?? "Lender"} ${formatPaise(l.amountPaise)}`)} />
                   : "No finance"}
               </dd>
             </div>
@@ -53,7 +63,7 @@ export function PaymentSplit({ data, canEdit }: { data: CustomerPayments; canEdi
               <dt className="text-xs text-muted-foreground">Paid by customer</dt>
               <dd className="text-xl font-semibold tabular-nums sm:text-2xl">{formatPaise(totals.paidPaise)}</dd>
               <dd className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-                {totals.paidBy.length ? totals.paidBy.map((p) => `${p.ledger} ${formatPaise(p.amountPaise)}`).join(" · ") : "Nothing paid"}
+                {totals.paidBy.length ? <Breakdown items={totals.paidBy.map((p) => `${p.ledger} ${formatPaise(p.amountPaise)}`)} /> : "Nothing paid"}
               </dd>
             </div>
           </dl>
@@ -115,7 +125,7 @@ export function PaymentSplit({ data, canEdit }: { data: CustomerPayments; canEdi
                   {j.narration && <p className="text-muted-foreground">{j.narration}</p>}
                   <p className="text-xs text-muted-foreground">
                     {j.split
-                      ? j.lines.map((line) => `${lineLabel(line)} ${formatPaise(line.amountPaise)}`).join(" · ")
+                      ? <Breakdown items={j.lines.map((line) => `${lineLabel(line)} ${formatPaise(line.amountPaise)}`)} />
                       : "Also settles other ledgers, so it isn't split."}
                   </p>
                 </li>
