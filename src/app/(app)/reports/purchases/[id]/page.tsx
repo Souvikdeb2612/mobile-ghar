@@ -17,7 +17,7 @@ export default async function SupplierVoucherPage({ params }: PageProps<"/report
 
   return (
     <div className="space-y-5">
-      <PageHeader title={"Purchase " + (voucher.voucherNo || "voucher")} back={{ href: "/reports#purchases", label: "Purchase reports" }}
+      <PageHeader title={"Purchase " + (voucher.voucherNo || "voucher")} back={{ href: "/reports?view=purchases", label: "Purchase reports" }}
         description={company + " · " + formatPlainDate(voucher.voucherDate)} />
       <dl className="panel grid gap-4 p-4 sm:grid-cols-4">
         <div><dt className="text-xs text-muted-foreground">Supplier</dt><dd>{voucher.supplier || <Unavailable />}</dd></div>

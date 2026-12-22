@@ -19,7 +19,7 @@ export default async function ReportSalePage({ params }: PageProps<"/reports/sal
 
   return (
     <div className="space-y-5">
-      <PageHeader title={"Sale " + sale.billNo} back={{ href: "/reports#sales", label: "Sales reports" }}
+      <PageHeader title={"Sale " + sale.billNo} back={{ href: "/reports", label: "Sales reports" }}
         description={formatPlainDate(sale.date)}
         actions={<Link href={"/customers/" + sale.customerId} className={buttonVariants({ variant: "outline" })}>Customer record</Link>} />
       <dl className="panel grid gap-4 p-4 sm:grid-cols-3">

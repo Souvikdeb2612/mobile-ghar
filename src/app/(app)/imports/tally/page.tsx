@@ -72,7 +72,7 @@ export default async function TallyPage() {
               ))}</ul>
             </details>}
             <p className="text-sm">
-              <Link href="/reports#purchases" className="font-semibold text-primary underline-offset-4 hover:underline">Supplier purchases</Link>
+              <Link href="/reports?view=purchases" className="font-semibold text-primary underline-offset-4 hover:underline">Supplier purchases</Link>
               {" · "}{c.purchaseTotals.saved ?? 0} synced · {c.purchaseTotals.cancelled ?? 0} cancelled · {c.purchaseTotals.review ?? 0} need review
             </p>
             <p className="text-xs text-muted-foreground">{c.lastPurchaseSync ? "Purchase sync " + formatDateTime(c.lastPurchaseSync) : "Waiting for the first purchase sync"}</p>

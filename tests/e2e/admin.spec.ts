@@ -147,7 +147,8 @@ test("admin pairs billing PC, sees contact, revokes key without a PC browser ses
   await expect(page.getByText(token)).toHaveCount(0);
   await page.getByRole("link", { name: "Supplier purchases", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Business reports" })).toBeVisible();
-  await expect(page.getByRole("table", { name: "Sales by brand" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Supplier purchases by brand" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Sales by brand" })).toHaveCount(0);
   const vouchers = page.getByRole("table", { name: "Supplier purchase vouchers" });
   await expect(vouchers.getByText("Test Stock Supplier")).toBeVisible();
   await vouchers.getByRole("link", { name: "P/712" }).click();
