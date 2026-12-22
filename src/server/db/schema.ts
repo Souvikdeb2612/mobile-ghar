@@ -679,6 +679,7 @@ export const tallySources = pgTable("tally_sources", {
   startDate: plainDate("start_date").notNull(),
   tokenHash: text("token_hash").unique(),
   lastSyncAt: tstz("last_sync_at"),
+  lastPurchaseSyncAt: tstz("last_purchase_sync_at"),
   ...timestamps,
 }, (t) => [uniqueIndex("tally_company_unique").on(sql`lower(${t.company})`)]);
 
@@ -697,4 +698,34 @@ export const tallyReceipts = pgTable("tally_receipts", {
 }, (t) => [
   uniqueIndex("tally_receipt_unique").on(t.sourceId, t.guid),
   index("tally_review_idx").on(t.sourceId, t.status, t.updatedAt),
+]);
+
+export type SupplierVoucherItem = {
+  name: string;
+  quantity: number | null;
+  ratePaise: number | null;
+  amountPaise: number | null;
+  imeis: string[];
+};
+
+/** Stock-in vouchers from suppliers, separate from customer purchases. */
+export const tallySupplierVouchers = pgTable("tally_supplier_vouchers", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  sourceId: integer("source_id").notNull().references(() => tallySources.id),
+  guid: text("guid").notNull(),
+  revision: bigint("revision", { mode: "number" }).notNull(),
+  digest: text("digest").notNull(),
+  voucherNo: text("voucher_no").notNull(),
+  supplierReference: text("supplier_reference"),
+  voucherDate: plainDate("voucher_date").notNull(),
+  supplier: text("supplier").notNull(),
+  invoicePaise: integer("invoice_paise"),
+  items: jsonb("items").$type<SupplierVoucherItem[]>().notNull(),
+  status: text("status").$type<"saved" | "cancelled" | "review">().notNull(),
+  issue: text("issue"),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("tally_supplier_voucher_unique").on(t.sourceId, t.guid),
+  index("tally_supplier_voucher_date_idx").on(t.voucherDate),
+  index("tally_supplier_voucher_status_idx").on(t.sourceId, t.status),
 ]);

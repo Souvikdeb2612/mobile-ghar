@@ -7,6 +7,7 @@ import {
   Gift,
   History,
   LayoutDashboard,
+  ChartNoAxesCombined,
   Menu,
   MessageCircle,
   Search,
@@ -24,7 +25,7 @@ import { cn } from "@/lib/utils";
 import { NAV_ITEMS, type NavItem } from "./nav-items";
 import { SearchBox } from "./search-box";
 
-const ICONS: Record<NavItem["icon"], LucideIcon> = { LayoutDashboard, Users, CalendarClock, Gift, MessageCircle, History, Upload, Settings };
+const ICONS: Record<NavItem["icon"], LucideIcon> = { LayoutDashboard, Users, CalendarClock, Gift, MessageCircle, History, Upload, Settings, ChartNoAxesCombined };
 
 function isActive(pathname: string, href: string) {
   if (href === "/customers" && pathname.startsWith("/purchases/")) return true;

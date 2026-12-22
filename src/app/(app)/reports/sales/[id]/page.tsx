@@ -1,0 +1,41 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { PageHeader } from "@/components/page";
+import { ReportTable, Unavailable } from "@/components/report-table";
+import { buttonVariants } from "@/components/ui/button";
+import { formatPlainDate } from "@/lib/dates";
+import { formatPaise } from "@/lib/money";
+import { getDb } from "@/server/db";
+import { reportSale } from "@/server/services/reports";
+import { requirePermission } from "@/server/session";
+
+export default async function ReportSalePage({ params }: PageProps<"/reports/sales/[id]">) {
+  await requirePermission("viewReports");
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) notFound();
+  const result = await reportSale(getDb(), id);
+  if (!result) notFound();
+  const { sale, lines } = result;
+
+  return (
+    <div className="space-y-5">
+      <PageHeader title={"Sale " + sale.billNo} back={{ href: "/reports#sales", label: "Sales reports" }}
+        description={formatPlainDate(sale.date)}
+        actions={<Link href={"/customers/" + sale.customerId} className={buttonVariants({ variant: "outline" })}>Customer record</Link>} />
+      <dl className="panel grid gap-4 p-4 sm:grid-cols-3">
+        <div><dt className="text-xs text-muted-foreground">Customer</dt><dd>{sale.customer} · {sale.mobile}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Payment</dt><dd>{sale.payment === "finance" ? sale.lender ?? "Finance" : "Cash / bank"}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Recorded sale total</dt><dd className="font-semibold tabular-nums">{formatPaise(lines.reduce((total, line) => total + line.amountPaise, 0))}</dd></div>
+      </dl>
+      <ReportTable caption="Sale items" columns={["Brand", "Model", "Variant and colour", "IMEI", { label: "Recorded amount", number: true }]}>
+        {lines.map((line) => <tr key={line.id}>
+          <td>{line.brand ?? <Unavailable />}</td><td>{line.model ?? <Unavailable />}</td>
+          <td>{[line.variant, line.colour].filter(Boolean).join(" · ") || <Unavailable />}</td>
+          <td className="font-mono text-xs">{[line.imei1, line.imei2].filter(Boolean).join(" / ") || <Unavailable />}</td>
+          <td data-number>{formatPaise(line.amountPaise)}</td>
+        </tr>)}
+      </ReportTable>
+      {sale.planId && <Link className={buttonVariants({ variant: "outline" })} href={"/emis/" + sale.planId}>Open EMI plan</Link>}
+    </div>
+  );
+}

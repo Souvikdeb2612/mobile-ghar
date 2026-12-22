@@ -3,7 +3,7 @@ import { can, PERMISSIONS } from "@/lib/permissions";
 
 describe("permission table (SPEC §3.7)", () => {
   const staffCan = ["view", "editRecords", "sendReminder", "issueRedeemVouchers"];
-  const adminOnly = ["cancelVouchers", "archive", "sendOffers", "runImports", "viewActivity", "manageSettings"];
+  const adminOnly = ["cancelVouchers", "archive", "sendOffers", "runImports", "viewActivity", "viewReports", "manageSettings"];
 
   it("matches the spec", () => {
     expect(Object.keys(PERMISSIONS).sort()).toEqual([...staffCan, ...adminOnly].sort());

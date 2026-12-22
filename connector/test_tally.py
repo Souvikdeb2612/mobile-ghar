@@ -71,6 +71,42 @@ class ConnectorTests(unittest.TestCase):
         self.assertIn("MGPartyIsDebtor : $$IsLedOfGrp:$PartyLedgerName:$$GroupSundryDebtors", methods)
         self.assertIn("MGPartyCountry : $LedgerCountryISDCode:Ledger:$PartyLedgerName", methods)
 
+    def test_purchase_export_and_read_supplier_voucher(self):
+        request = ET.fromstring(tally.export_xml("Demo", DAY, DAY, True))
+        self.assertEqual(request.findtext(".//TALLYREQUEST"), "Export")
+        self.assertEqual(request.findtext(".//ID"), "MGPurchases")
+        self.assertIn("$$IsPurchase:$VoucherTypeName", request.findtext(".//SYSTEM"))
+        self.assertNotIn("MGPartyMobile", tally.export_xml("Demo", DAY, DAY, True).decode())
+        xml = XML.replace("TAX INVOICE", "Purchase").replace("Cash", "Test Supplier")
+        xml = xml.replace("<VOUCHERNUMBER>T/101</VOUCHERNUMBER>",
+                          "<VOUCHERNUMBER>P/101</VOUCHERNUMBER><REFERENCE>SUP-101</REFERENCE>")
+        xml = xml.replace(" 1 Nos.", "-2 Nos.").replace("<AMOUNT>15677.97</AMOUNT>",
+                                                       "<RATE>7838.985/Nos.</RATE><AMOUNT>15677.97</AMOUNT>")
+        row = tally.read_supplier_purchases(tally.collection(xml.encode()), "Demo", DAY, DAY)[0]
+        self.assertEqual(row["supplier"], "Test Supplier")
+        self.assertEqual(row["supplierReference"], "SUP-101")
+        self.assertEqual(row["gross"], 18500)
+        self.assertEqual(row["items"][0]["quantity"], 2)
+        self.assertEqual(row["items"][0]["rate"], 7838.985)
+        self.assertNotIn("buyer", row)
+        self.assertNotIn("address", row)
+
+    @patch("tally.dashboard", return_value={
+        "company": "Demo", "startDate": "2026-11-01", "today": "2026-11-06", "purchaseVouchers": True,
+    })
+    @patch("tally.check_company")
+    @patch("tally.send_range")
+    @patch("tally.send_purchase_range")
+    def test_purchase_cursor_starts_at_pairing_date_after_sales_catch_up(self, purchases, sales, check, config):
+        progress = {"next": "2026-11-05", "recheck": "2026-11-03"}
+        tally.sync("test", progress, lambda _: None)
+        first, last = date(2026, 11, 1), date(2026, 11, 6)
+        purchases.assert_any_call("test", "Demo", first, first)
+        self.assertEqual(purchases.call_args_list[0].args, ("test", "Demo", last - tally.DAY, last))
+        self.assertEqual(progress["purchases"]["next"], "2026-11-05")
+        self.assertEqual(progress["next"], "2026-11-05")
+        self.assertEqual(progress["recheck"], "2026-11-04")
+
     def test_fail_closed(self):
         for data in (b"<ENVELOPE/>", b"<!DOCTYPE foo><ENVELOPE/>", b"<ENVELOPE><LINEERROR>oops</LINEERROR><COLLECTION/></ENVELOPE>"):
             with self.assertRaises(tally.Problem):

@@ -71,6 +71,13 @@
       "when": 1797603749417,
       "tag": "0009_tally_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797875046557,
+      "tag": "0010_tally_supplier_vouchers",
+      "breakpoints": true
     }
   ]
 }
