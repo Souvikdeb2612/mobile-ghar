@@ -1,4 +1,4 @@
-import { Search, Ticket } from "lucide-react";
+import { Search, Ticket, TicketPlus } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
 import { EmptyState, LinkTabs, ListRow, ListTable, PageHeader, Pagination, withParams } from "@/components/page";
@@ -39,9 +39,14 @@ export default async function RewardsPage({ searchParams }: PageProps<"/rewards"
         title="Rewards"
         description="VIP vouchers issued from purchases, valid for a single use."
         actions={
-          <Link href="/rewards/redeem" className={buttonVariants()}>
-            <Ticket aria-hidden /> Redeem voucher
-          </Link>
+          <>
+            <Link href="/rewards/issue" className={buttonVariants({ variant: "outline" })}>
+              <TicketPlus aria-hidden /> Issue voucher
+            </Link>
+            <Link href="/rewards/redeem" className={buttonVariants()}>
+              <Ticket aria-hidden /> Redeem voucher
+            </Link>
+          </>
         }
       />
       <LinkTabs current={view} tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: withParams("/rewards", { q }, { view: v.key }) }))} />
@@ -65,7 +70,7 @@ export default async function RewardsPage({ searchParams }: PageProps<"/rewards"
       </p>
       {list.rows.length === 0 ? (
         <EmptyState title={q ? "No vouchers match your search" : "No vouchers here"}>
-          {q ? "Check the card number, bill number or name." : view === "active" ? "Issue a voucher from a purchase on the customer's page." : "Choose another voucher status to see more."}
+          {q ? "Check the card number, bill number or name." : view === "active" ? "Use Issue voucher to find a purchase by bill number or IMEI, or start from the purchase on the customer's page." : "Choose another voucher status to see more."}
         </EmptyState>
       ) : (
         <ListTable head={["Card", "Customer", "Amount", view === "redeemed" ? "Used" : "Valid until"]} columns={COLS}>
