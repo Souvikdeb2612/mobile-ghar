@@ -12,7 +12,7 @@ Built by Aestheria Studio. TallyPrime stays the shop's accounting and GST billin
 
 ## Status
 
-Phase 1 is built: dashboard, customers and purchases, EMIs, WhatsApp reminders and offers, vouchers, activity log, imports, settings and users, with tests and deployment files. Next: settle the Week 1 questions in `SPEC.md` §9, register the approved templates, import real data and deploy (`docs/deploy.md`).
+The application is deployed. Release `b841b40` added admin business reports and supplier purchase sync alongside the existing Tally sales sync. See the [Tally sync guide](docs/tally-sync.md) for billing PC setup and the live voucher check, and the [project specification](SPEC.md) for open questions.
 
 | When | Milestone |
 | --- | --- |
@@ -33,18 +33,16 @@ Phase 1 is built: dashboard, customers and purchases, EMIs, WhatsApp reminders a
 
 ## Local setup
 
-You'll need Node.js 22 (LTS) and Docker with Compose (Docker Desktop, or colima with Homebrew's `docker-compose` plugin).
+You'll need Node.js 22.12 or later and Docker with Compose and a running daemon (Docker Desktop, or Colima with Homebrew's `docker-compose` plugin).
 
 ```bash
-cp .env.example .env     # set AUTH_SECRET: openssl rand -base64 32
-docker compose up -d     # local Postgres, plus a separate test database
-npm install
-npm run db:migrate
-npm run db:seed          # synthetic data only; add -- --customers=30000 for search testing
-npm run dev              # http://localhost:3000
+npm run setup:local
+npm run dev
 ```
 
-Sign in as `admin` / `mobileghar-admin` or `staff` / `mobileghar-staff` (seed accounts, development only).
+Setup creates `.env` with a local auth secret if needed, installs the locked dependencies, and starts PostgreSQL with separate development and test databases. A fresh development database gets synthetic records. On an existing database, setup applies pending migrations and preserves its records. For custom ports or databases, use `.env.example` and the individual commands in `CLAUDE.md`.
+
+Open http://localhost:3000. With the demo data, sign in as `admin` / `mobileghar-admin` or `staff` / `mobileghar-staff`. To start a Claude Code session, run `claude` from this repository root so it loads `CLAUDE.md`.
 
 WhatsApp sending is off by default outside production (`WHATSAPP_SEND_MODE=dry-run`). To test with real messages, switch to `allowlist` and add your own number to `WHATSAPP_TEST_ALLOWLIST`.
 
@@ -53,7 +51,9 @@ WhatsApp sending is off by default outside production (`WHATSAPP_SEND_MODE=dry-r
 ```bash
 npm run lint && npm run typecheck && npm test   # before every commit
 npm run test:db      # database tests; wipes TEST_DATABASE_URL
+npx playwright install chromium                # once per Playwright version
 npm run test:e2e     # builds the app and runs Playwright on TEST_DATABASE_URL
+python3 -m unittest discover -s connector -v  # Tally connector tests
 npx tsx scripts/search-benchmark.ts             # search timings on the current data
 ```
 

@@ -2,6 +2,8 @@
 
 Instructions for the coding agent working on this repo.
 
+@AGENTS.md
+
 ## What this is
 
 A web dashboard for Mobile Ghar, a mobile phone shop in Silchar, Assam. It covers:
@@ -23,34 +25,39 @@ Before any task, read `SPEC.md`; it decides scope and rules. Read `docs/whatsapp
 - **Record decisions.** Add each decision to `docs/decisions.md` with the date, the decision and the reason. If scope or rules change, update `SPEC.md` in the same commit.
 - **Commits.** Keep them small, with clear messages. Keep `main` deployable.
 
-## Stack (proposed; change it here before scaffolding if needed)
+## Stack
 
 - **App**: Next.js (App Router) with TypeScript in strict mode, using server actions and route handlers.
 - **Database**: PostgreSQL with Drizzle ORM and drizzle-kit migrations.
 - **UI**: Tailwind CSS and shadcn/ui.
-- **Auth**: username and password sessions through a maintained library such as Better Auth. Hash passwords with argon2id or bcrypt.
+- **Auth**: Better Auth username and password sessions, with Argon2id password hashes.
 - **Validation**: zod at every input: forms, route handlers, imports and webhooks.
 - **Background jobs**: pg-boss, a queue that runs on Postgres, for scheduling reminders and sending messages. No Redis.
-- **Imports**: SheetJS or exceljs for `.xlsx`, papaparse for CSV.
+- **Imports**: ExcelJS for `.xlsx`, Papa Parse for CSV.
 - **Tests**: Vitest for logic, Playwright for a few end-to-end flows.
 - **Deploy**: GitHub Actions builds the Docker image on every push to `main` and pushes it to GitHub Container Registry. It runs on a Vultr server in India behind Caddy for HTTPS. If Actions is down, build and ship from the developer's Mac with `npm run release` (`docs/decisions.md`, 2026-11-12). Never build on the server; it has 1 GB of RAM.
 
-At scaffold time, use the latest stable versions and pin them.
+## Local development
 
-## First task (Week 1)
+Run `npm run setup:local` and then `npm run dev` from the repository root. The setup uses the local Compose PostgreSQL service. It creates a missing `.env`, loads sample data into a fresh database, and migrates an existing one without resetting it. The demo logins and prerequisites are in [README.md](README.md).
 
-1. Scaffold the app with the stack above. Add `docker-compose.yml` for local Postgres and the npm scripts listed under Commands.
-2. Create the schema in SPEC §5 with migrations.
-3. Write a seed script that uses synthetic data only: fake names, numbers like `+91 90000 0xxxx`, and Luhn-valid fake IMEIs. It should be able to generate 30,000 customers for search testing.
-4. Add sign-in with Admin and Staff roles, enforcing the permission table in SPEC §3.7 on the server.
-5. Correct the Commands section below if anything differs.
+Use `mobileghar` for development and `mobileghar_test` for database and browser tests. Run those two test suites in sequence because both reset the test database. Keep WhatsApp in dry-run and use synthetic data for local work.
+
+## Tally and reports
+
+- Release `b841b40` introduced Sales, Finance, and Purchases reports for admins and was deployed on 22 December 2026. The Windows connector reads Sales and Purchase vouchers from the billing PC's TallyPrime XML export. See [the Tally sync guide](docs/tally-sync.md) for pairing, backfill, and voucher checks.
+- The connector is in `connector/`. Its server entry point is `src/app/api/tally/sync/route.ts`. Reports and the supplier voucher detail are under `src/app/(app)/reports/`.
+- Sales and supplier purchase data can be tested locally with the synthetic fixtures in `tests/support/tally.ts` and the report and sync tests. The real company, Tally installation, and Windows connector belong to the billing PC. Live acceptance uses a known real voucher and compares its reference, item quantities, and total against Tally.
+- Purchase cost and profit in the Sales report require a verified Tally valuation for the items sold. Start by checking one sold model in the shop's Tally **Stock Summary → F7 (Show Profit)** and confirming the valuation method. The sales-register fixture has Cost of Sales and Gross Profit headers without verified values. The supplier purchase totals are for vouchers received during the selected period. See `docs/decisions.md` (21 December 2026) for the outstanding mappings.
 
 ## Commands
 
+- `npm run setup:local`: prepare a local checkout and its databases
 - `npm run dev`: local dev server
 - `npm run lint`, `npm run typecheck` and `npm test`: run all three before every commit (`typecheck` runs `next typegen` first; `test` is the unit tests)
 - `npm run test:db`: database tests against `TEST_DATABASE_URL`, which they wipe
 - `npm run test:e2e`: Playwright flows; builds the app and resets and seeds `TEST_DATABASE_URL`
+- `python3 -m unittest discover -s connector -v`: Tally connector unit tests
 - `npm run db:generate`: create a migration from schema changes (`-- --custom --name=x` for hand-written SQL)
 - `npm run db:migrate`: apply migrations
 - `npm run db:seed`: wipe the local database and load synthetic seed data (`-- --customers=30000` for search testing)
@@ -79,7 +86,7 @@ At scaffold time, use the latest stable versions and pin them.
 - EMI reminder templates (utility) contain no promotional content. Meta bills mixed templates as marketing.
 - Offers only go to customers who have opted in and haven't opted out. Opt-outs take effect immediately and stop all messages.
 - EMI reminders only go to customers who agreed to them (`reminders_opt_in`) and haven't opted out. Meta needs opt-in before any template message.
-- Never write to the client's TallyPrime or its files. We only read exports the client gives us.
+- Never write to the client's TallyPrime or its files. The connector only reads local XML exports from TallyPrime.
 - Ask before adding any paid third-party service.
 
 ## Definition of done (per feature)
@@ -93,7 +100,7 @@ At scaffold time, use the latest stable versions and pin them.
 ## Environment
 
 - The developer works on an Apple Silicon (arm64) MacBook. Docker runs through colima with Homebrew's `docker-compose` plugin, not Docker Desktop. Images for the server (linux/amd64) are built in CI, or with `npm run release` on the Mac if Actions is down, and never on the server.
-- Production is an Ubuntu server on Vultr in India (Delhi NCR), starting at 1 GB of RAM. Postgres runs on the same server. A nightly `pg_dump` goes to off-site object storage, on top of Vultr's automatic daily backups.
+- Production is an Ubuntu server on Vultr in India (Delhi NCR), starting at 1 GB of RAM. Postgres runs on the same server. See [docs/deploy.md](docs/deploy.md) for nightly backups and restore procedures.
 
 ## Glossary
 
