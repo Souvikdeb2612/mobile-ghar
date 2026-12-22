@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET, POST } from "@/app/api/tally/sync/route";
-import { auditLog, customers, lenders, purchases, tallyReceipts, tallySources } from "@/server/db/schema";
+import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources } from "@/server/db/schema";
+import { customerPayments } from "@/server/services/payments";
 import { changeKey, pairCompany } from "@/server/tally/sync";
 import { freshDatabase, type TestContext } from "../support/db";
 import { fakeImei } from "../support/tally";
@@ -13,6 +14,9 @@ const company = "Demo";
 const start = "2026-11-01";
 const invoice = JSON.parse(execFileSync("python3", ["-c",
   "from test_tally import XML, DAY, tally; import json; print(json.dumps(tally.read_sales(tally.collection(XML.encode()), 'Demo', DAY, DAY)[0]))",
+], { cwd: "connector", encoding: "utf8" }));
+const connectorJournal = JSON.parse(execFileSync("python3", ["-c",
+  "from test_tally import JOURNAL, DAY, tally; import json; print(json.dumps(tally.read_journals(tally.collection(JOURNAL.encode()), 'Demo', DAY, DAY)[0]))",
 ], { cwd: "connector", encoding: "utf8" }));
 
 beforeAll(async () => {
@@ -166,5 +170,96 @@ describe("Tally connector", () => {
     }));
     expect(await send(...sales)).toMatchObject({ review: sales.length, saved: 0 });
     expect(await t.db.select().from(customers).where(eq(customers.mobile, "+919000070007"))).toHaveLength(0);
+  });
+});
+
+describe("Tally payment journals", () => {
+  async function sendJournals(...journals: unknown[]) {
+    const response = await POST(request(token, { company, journals }));
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+  const customerSale = (guid: string, ledger: string, mobile: string, extra: object = {}) => ({
+    ...invoice, guid, billNo: "MG/" + guid.toUpperCase(), buyer: "", ledger, address: "Camp Road",
+    partyMobile: mobile, partyIsDebtor: true, items: [{ ...invoice.items[0], imeis: [fakeImei()] }], ...extra,
+  });
+  async function paymentsFor(billNo: string) {
+    const [p] = await t.db.select().from(purchases).where(eq(purchases.billNo, billNo));
+    const rows = await t.db.select().from(purchases).where(eq(purchases.customerId, p!.customerId));
+    return customerPayments(t.db, p!.customerId, rows);
+  }
+
+  it("shows finance and cash from the journal that settles the customer's ledger", async () => {
+    expect(await (await GET(request(token))).json()).toMatchObject({ journalVouchers: true });
+    const sale = customerSale("journal-1", "Test Customer", "9000070011");
+    expect(await send(sale)).toMatchObject({ saved: 1 });
+    expect((await t.db.select().from(tallyReceipts).where(eq(tallyReceipts.guid, sale.guid)))[0]?.partyLedger).toBe("Test Customer");
+    // Before the journal arrives: the ledger is known, nothing to split yet.
+    expect(await paymentsFor(sale.billNo)).toMatchObject({ journals: [], totals: { financePaise: 0, paidPaise: 0 } });
+
+    const results = await Promise.all([sendJournals(connectorJournal), sendJournals(connectorJournal)]);
+    expect(results.map((r) => r.saved).sort()).toEqual([0, 1]);
+    const payments = await paymentsFor(sale.billNo);
+    expect(payments).toMatchObject({
+      ledgers: [{ company, ledger: "Test Customer", shared: false }],
+      journals: [{ voucherNo: "J/901", narration: "Test phone 6+128", settledPaise: 3100000, split: true }],
+      totals: {
+        financePaise: 2400000, paidPaise: 700000, byLender: [{ lenderId: t.lenderId, amountPaise: 2400000 }],
+        paidBy: [{ ledger: "Cash", amountPaise: 500000 }, { ledger: "UPI Debtor", amountPaise: 200000 }],
+      },
+      recordedAsCash: [{ billNo: sale.billNo, lenders: ["Bajaj Finance"] }],
+    });
+    // The journal's audit entry records the version, not ledger names or the narration.
+    const logged = JSON.stringify(await t.db.select().from(auditLog).where(eq(auditLog.entity, "tally_journal")));
+    expect(logged).toContain("tally.journal.saved");
+    expect(logged).not.toMatch(/Test Customer|Test phone/);
+  });
+
+  it("applies corrections, holds conflicting versions and drops cancelled journals", async () => {
+    const corrected = { ...connectorJournal, revision: 22, entries: [
+      { ledger: "Cash", debit: true, amount: 7000 },
+      { ledger: "BAJAJ FINANCE LIMITED (DEBTOR)", debit: true, amount: 24000 },
+      { ledger: "Test Customer", debit: false, amount: 31000 },
+    ] };
+    expect(await sendJournals(corrected)).toMatchObject({ saved: 1 });
+    expect(await sendJournals(connectorJournal)).toMatchObject({ unchanged: 1 });
+    expect((await paymentsFor("MG/JOURNAL-1"))?.totals).toMatchObject({ financePaise: 2400000, paidPaise: 700000, paidBy: [{ ledger: "Cash" }] });
+
+    expect(await sendJournals({ ...corrected, narration: "different copy" })).toMatchObject({ review: 1 });
+    expect((await t.db.select().from(tallyJournals))[0]).toMatchObject({ status: "review", issue: /Re-save the journal/ });
+    expect(await sendJournals({ ...corrected, revision: 23, cancelled: true, entries: [] })).toMatchObject({ cancelled: 1 });
+    expect((await paymentsFor("MG/JOURNAL-1"))?.journals).toEqual([]);
+
+    const unbalanced = { ...connectorJournal, guid: "unbalanced", entries: [
+      { ledger: "Cash", debit: true, amount: 100 }, { ledger: "Test Customer", debit: false, amount: 90 },
+    ] };
+    expect(await sendJournals(unbalanced)).toMatchObject({ review: 1 });
+    expect((await t.db.select().from(tallyJournals).where(eq(tallyJournals.guid, "unbalanced")))[0]?.issue).toMatch(/don't match/);
+    expect((await POST(request(token, { company, journals: [{ ...connectorJournal, guid: "early", date: "2026-10-31" }] }))).status).toBe(400);
+  });
+
+  it("hides a ledger shared by several customers and fills in the ledger for bills synced before it was kept", async () => {
+    const first = customerSale("shared-1", "Shared Ledger", "9000070012", { buyer: "First Buyer", address: "MOB-9000070012" });
+    const second = customerSale("shared-2", "Shared Ledger", "9000070013", { buyer: "Second Buyer", address: "MOB-9000070013" });
+    expect(await send(first, second)).toMatchObject({ saved: 2 });
+    expect(await sendJournals({ ...connectorJournal, guid: "shared-journal", entries: [
+      { ledger: "Cash", debit: true, amount: 100 }, { ledger: "Shared Ledger", debit: false, amount: 100 },
+    ] })).toMatchObject({ saved: 1 });
+    expect(await paymentsFor(first.billNo)).toMatchObject({ ledgers: [{ shared: true }], journals: [], recordedAsCash: [] });
+
+    await t.db.update(tallyReceipts).set({ partyLedger: null }).where(eq(tallyReceipts.guid, first.guid));
+    expect(await paymentsFor(first.billNo)).toBeNull();
+    expect(await send(first)).toMatchObject({ unchanged: 1 });
+    expect((await t.db.select().from(tallyReceipts).where(eq(tallyReceipts.guid, first.guid)))[0]?.partyLedger).toBe("Shared Ledger");
+  });
+
+  it("reads nothing for bills made out to Cash or a lender", async () => {
+    const cash = { ...invoice, guid: "cash-bill", billNo: "MG/CASH-BILL", buyer: "Cash Buyer", address: "MOB-9000070014",
+      items: [{ ...invoice.items[0], imeis: [fakeImei()] }] };
+    expect(await send(cash)).toMatchObject({ saved: 1 });
+    expect(await sendJournals({ ...connectorJournal, guid: "cash-journal", entries: [
+      { ledger: "Cash", debit: true, amount: 100 }, { ledger: "Sales", debit: false, amount: 100 },
+    ] })).toMatchObject({ saved: 1 });
+    expect(await paymentsFor(cash.billNo)).toBeNull();
   });
 });

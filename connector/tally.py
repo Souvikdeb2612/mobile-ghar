@@ -9,6 +9,7 @@ from xml.sax.saxutils import escape
 HOST = "mobileghar.aestheria.xyz"
 PATH = "/api/tally/sync"
 DAY = timedelta(days=1)
+MAX_JOURNAL_LINES = 100
 
 
 class Problem(Exception):
@@ -46,26 +47,33 @@ def dashboard(key, payload=None):
         raise Problem("Unexpected dashboard response. Check the deployed version.") from exc
 
 
-def export_xml(company=None, first=None, last=None, purchases=False):
+KINDS = {
+    # collection name, voucher type test
+    "sales": ("MGSales", "IsSales"),
+    "purchases": ("MGPurchases", "IsPurchase"),
+    "journals": ("MGJournals", "IsJournal"),
+}
+
+
+def export_xml(company=None, first=None, last=None, kind="sales"):
     options = ""
     if company is None:
         name = "MGLoadedCompanies"
         fields = "<TYPE>Company</TYPE><NATIVEMETHOD>Name</NATIVEMETHOD>"
         formula = ""
     else:
-        name = "MGPurchases" if purchases else "MGSales"
+        name, method = KINDS[kind]
         options = f"""<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY>
 <SVFROMDATE TYPE="Date">{first:%Y%m%d}</SVFROMDATE><SVTODATE TYPE="Date">{last:%Y%m%d}</SVTODATE>"""
         fields = """<TYPE>Voucher</TYPE>
 <NATIVEMETHOD>*, AllInventoryEntries.*, InventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</NATIVEMETHOD>
 <NATIVEMETHOD>AllInventoryEntries.BatchAllocations.*, InventoryEntries.BatchAllocations.*</NATIVEMETHOD>
 <COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE><FILTER>MGVoucherFilter</FILTER>"""
-        if not purchases:
+        if kind == "sales":
             fields += """
 <COMPUTE>MGPartyIsDebtor : $$IsLedOfGrp:$PartyLedgerName:$$GroupSundryDebtors</COMPUTE>
 <COMPUTE>MGPartyMobile : $LedgerMobile:Ledger:$PartyLedgerName</COMPUTE>
 <COMPUTE>MGPartyCountry : $LedgerCountryISDCode:Ledger:$PartyLedgerName</COMPUTE>"""
-        method = "IsPurchase" if purchases else "IsSales"
         formula = f"""<SYSTEM TYPE="Formulae" NAME="MGVoucherFilter">$${method}:$VoucherTypeName AND NOT $IsOptional AND ($Date &gt;= ##SVFromDate) AND ($Date &lt;= ##SVToDate)</SYSTEM>"""
     return f"""<ENVELOPE><HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST>
 <TYPE>Collection</TYPE><ID>{name}</ID></HEADER><BODY><DESC><STATICVARIABLES>
@@ -213,6 +221,30 @@ def read_supplier_purchases(result, company, first, last):
     ]
 
 
+def journal_entry(entry):
+    """One ledger line: Tally marks debits ISDEEMEDPOSITIVE=Yes and exports their AMOUNT as negative."""
+    raw = value(entry, "AMOUNT")
+    signed = number(raw, True)
+    deemed = value(entry, "ISDEEMEDPOSITIVE").lower()
+    debit = deemed in ("yes", "true", "1") if deemed in ("yes", "no", "true", "false", "1", "0") \
+        else signed is not None and signed < 0
+    return {"ledger": value(entry, "LEDGERNAME")[:300], "debit": debit, "amount": number(raw)}
+
+
+def read_journals(result, company, first, last):
+    journals = []
+    for v, details, _ledger, _items in voucher_rows(result, company, first, last):
+        entries = v.findall("ALLLEDGERENTRIES.LIST") or v.findall("LEDGERENTRIES.LIST")
+        if len(entries) > MAX_JOURNAL_LINES:
+            continue  # bulk adjustments, never a customer's payment
+        journals.append({
+            "guid": details["guid"], "revision": details["revision"], "date": details["date"],
+            "cancelled": details["cancelled"], "voucherNo": value(v, "VOUCHERNUMBER"),
+            "narration": value(v, "NARRATION")[:2000], "entries": [journal_entry(e) for e in entries],
+        })
+    return journals
+
+
 def send_vouchers(key, company, field, vouchers, size):
     # Empty responses still prove the PC could reach Tally and the dashboard.
     for offset in range(0, max(1, len(vouchers)), size):
@@ -228,8 +260,13 @@ def send_range(key, company, first, last):
 
 
 def send_purchase_range(key, company, first, last):
-    purchases = read_supplier_purchases(query(company, first, last, True), company, first, last)
+    purchases = read_supplier_purchases(query(company, first, last, "purchases"), company, first, last)
     send_vouchers(key, company, "supplierPurchases", purchases, 3)
+
+
+def send_journal_range(key, company, first, last):
+    journals = read_journals(query(company, first, last, "journals"), company, first, last)
+    send_vouchers(key, company, "journals", journals, 20)
 
 
 def sync_dates(key, company, start, today, progress, checkpoint, send):
@@ -269,5 +306,14 @@ def sync(key, progress, checkpoint):
         except Problem as exc:
             raise Problem(f"Supplier purchases: {exc}") from exc
         catching_up = catching_up or purchase_pending
+    if config.get("journalVouchers") is True:
+        # Customer payments: the journal that settles a customer's ledger shows finance and cash.
+        journal_progress = progress.setdefault("journals", {})
+        try:
+            journal_pending = sync_dates(key, company, start, today, journal_progress,
+                                         lambda: checkpoint(progress), send_journal_range)
+        except Problem as exc:
+            raise Problem(f"Payment journals: {exc}") from exc
+        catching_up = catching_up or journal_pending
     return ("Connected. Catching up on older bills." if catching_up
             else "Connected. See Imports → Tally sync for results.")

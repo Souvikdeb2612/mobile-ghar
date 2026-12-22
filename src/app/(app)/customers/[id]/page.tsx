@@ -21,6 +21,7 @@ import { findSlab } from "@/lib/slabs";
 import { effectiveVoucherStatus } from "@/lib/vouchers";
 import { getDb } from "@/server/db";
 import { getCustomerDetail, lastRemindersForPlans } from "@/server/services/customers";
+import { customerPayments } from "@/server/services/payments";
 import { describePurchase } from "@/server/services/purchases";
 import { activeSlabs } from "@/server/services/vouchers";
 import { getSetting } from "@/server/settings";
@@ -28,6 +29,7 @@ import { requirePermission } from "@/server/session";
 import { sendReminderAction, archivePlanAction } from "../../emis/actions";
 import { UpdatePaidForm } from "../../emis/emi-forms";
 import { archiveCustomerAction, archivePurchaseAction } from "../actions";
+import { PaymentSplit } from "./payment-split";
 
 export async function generateMetadata({ params }: PageProps<"/customers/[id]">) {
   const { id } = await params;
@@ -45,10 +47,11 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   if (!detail) notFound();
   const { customer: c } = detail;
   const today = todayIST();
-  const [slabs, rewards, lastReminders] = await Promise.all([
+  const [slabs, rewards, lastReminders, payments] = await Promise.all([
     activeSlabs(db),
     getSetting(db, "rewards"),
     lastRemindersForPlans(db, detail.purchases.flatMap((p) => (p.plan ? [p.plan.plan.id] : []))),
+    customerPayments(db, c.id, detail.purchases),
   ]);
   const archived = Boolean(c.archivedAt);
 
@@ -113,6 +116,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         <h2 id="purchases-heading" className="text-lg font-semibold">
           Purchases
         </h2>
+        {payments && <PaymentSplit data={payments} canEdit={!archived} />}
         {detail.purchases.length === 0 && (
           <EmptyState title="No purchases yet" action={!archived && <Link href={`/customers/${c.id}/purchases/new`} className={buttonVariants()}>Add purchase</Link>} />
         )}

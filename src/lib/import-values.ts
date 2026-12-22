@@ -83,6 +83,12 @@ export function hasFinanceMarker(ledger: string): boolean {
   return FINANCE_MARKER.test(ledger.toLowerCase());
 }
 
+/** A bank account, card, UPI or wallet ledger: "SBI CURRENT A/C", "UPI Debtor", "CARD PAYMENT DEBTOR". */
+export function isPaymentLedger(ledger: string): boolean {
+  const s = ledger.toLowerCase();
+  return BANK_ACCOUNT.test(s) || PAYMENT_METHOD.test(s);
+}
+
 /**
  * What a Tally ledger (the "Particulars" of a sales bill) says about payment,
  * before checking the lender list: the cash ledger, a bank account or card

@@ -73,6 +73,8 @@ Every figure links to the list it was counted from.
 
 **Customer page**: profile, purchases, EMIs with schedule, paid amount and balance, vouchers, WhatsApp message history, and recent activity.
 
+**Finance and cash** (on the customer page): for bills synced from Tally and made out to the customer's own ledger, how much a lender financed and how much the customer paid (Cash, UPI, card), as recorded in the Tally journals that settle that ledger. A ledger used for more than one customer's bills isn't read. When the journals show a lender but the bill is recorded as cash, the page says so; staff change the purchase. This shows what Tally records; checking it against lenders' payouts stays out of scope (§4).
+
 **Repeat purchases**: adding a purchase for an existing mobile number attaches it to that customer.
 
 **List filters**: brand, lender, cash or finance, purchase date range, EMI due date range.

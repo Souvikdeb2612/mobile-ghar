@@ -40,6 +40,7 @@ The **EMIs** page shows what is due this week, what is overdue, and all active p
 
 - **Update paid amount**: on the customer page, open *Update paid amount* and type the total paid so far, including any EMIs paid in advance, or tap *Record one EMI paid*. The next due date and balance update. When everything is paid, the plan closes by itself.
 - The finance company doesn't tell us about payments, so the paid amount is only as current as the last update. The app shows when it was last updated and by whom.
+- **Finance and cash**: for bills that come from Tally in the customer's own name, the customer page shows how much the finance company paid and how much the customer paid in cash, UPI or card, from the journal entered in Tally. If it says a bill is recorded as cash but Tally shows finance, tap *Edit the purchase*, choose **Finance (EMI)** and fill in the EMI details.
 - **Send reminder** sends a WhatsApp reminder now. Reminders also go out automatically a few days before each due date. Both only go to customers who agreed to reminders.
 
 Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed without a recorded payment) · **Closed**.

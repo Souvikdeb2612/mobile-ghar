@@ -680,6 +680,7 @@ export const tallySources = pgTable("tally_sources", {
   tokenHash: text("token_hash").unique(),
   lastSyncAt: tstz("last_sync_at"),
   lastPurchaseSyncAt: tstz("last_purchase_sync_at"),
+  lastJournalSyncAt: tstz("last_journal_sync_at"),
   ...timestamps,
 }, (t) => [uniqueIndex("tally_company_unique").on(sql`lower(${t.company})`)]);
 
@@ -694,10 +695,15 @@ export const tallyReceipts = pgTable("tally_receipts", {
   status: text("status").$type<"saved" | "cancelled" | "review">().notNull(),
   issue: text("issue"),
   links: jsonb("links").$type<Array<{ id: number; hash: string }>>().notNull(),
+  // The bill's Party A/c. When it is the customer's own ledger, the journals that settle it show how they paid.
+  // Null for bills synced before it was kept, until the connector sends them again.
+  partyLedger: text("party_ledger"),
   ...timestamps,
 }, (t) => [
   uniqueIndex("tally_receipt_unique").on(t.sourceId, t.guid),
   index("tally_review_idx").on(t.sourceId, t.status, t.updatedAt),
+  index("tally_receipt_party_idx").on(t.sourceId, sql`lower(${t.partyLedger})`),
+  index("tally_receipt_links_idx").using("gin", t.links.op("jsonb_path_ops")),
 ]);
 
 export type SupplierVoucherItem = {
@@ -728,4 +734,33 @@ export const tallySupplierVouchers = pgTable("tally_supplier_vouchers", {
   uniqueIndex("tally_supplier_voucher_unique").on(t.sourceId, t.guid),
   index("tally_supplier_voucher_date_idx").on(t.voucherDate),
   index("tally_supplier_voucher_status_idx").on(t.sourceId, t.status),
+]);
+
+/** One ledger line of a journal: debit or credit, in paise. */
+export type JournalEntry = { ledger: string; debit: boolean; amountPaise: number };
+
+/**
+ * Journal vouchers. The shop settles a customer's ledger with one, debiting
+ * Cash, UPI, card and the lender, so they show how much was financed and how
+ * much the customer paid.
+ */
+export const tallyJournals = pgTable("tally_journals", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  sourceId: integer("source_id").notNull().references(() => tallySources.id),
+  guid: text("guid").notNull(),
+  revision: bigint("revision", { mode: "number" }).notNull(),
+  digest: text("digest").notNull(),
+  voucherNo: text("voucher_no").notNull(),
+  voucherDate: plainDate("voucher_date").notNull(),
+  narration: text("narration").notNull(),
+  entries: jsonb("entries").$type<JournalEntry[]>().notNull(),
+  // Lower-case ledger names of the entries, to find a customer's journals.
+  ledgers: text("ledgers").array().notNull(),
+  status: text("status").$type<"saved" | "cancelled" | "review">().notNull(),
+  issue: text("issue"),
+  ...timestamps,
+}, (t) => [
+  uniqueIndex("tally_journal_unique").on(t.sourceId, t.guid),
+  index("tally_journal_ledgers_idx").using("gin", t.ledgers),
+  index("tally_journal_status_idx").on(t.sourceId, t.status),
 ]);

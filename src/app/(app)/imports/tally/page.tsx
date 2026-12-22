@@ -5,7 +5,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime, todayIST } from "@/lib/dates";
 import { getDb } from "@/server/db";
-import { tallyReceipts, tallySources, tallySupplierVouchers } from "@/server/db/schema";
+import { tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers } from "@/server/db/schema";
 import { requirePermission } from "@/server/session";
 import { ConnectionForm } from "./form";
 
@@ -16,12 +16,14 @@ export default async function TallyPage() {
   const db = getDb();
   const sources = await db.select({
     id: tallySources.id, company: tallySources.company, start: tallySources.startDate,
-    lastSync: tallySources.lastSyncAt, lastPurchaseSync: tallySources.lastPurchaseSyncAt, active: isNotNull(tallySources.tokenHash),
+    lastSync: tallySources.lastSyncAt, lastPurchaseSync: tallySources.lastPurchaseSyncAt,
+    lastJournalSync: tallySources.lastJournalSyncAt, active: isNotNull(tallySources.tokenHash),
   }).from(tallySources).orderBy(tallySources.company);
   const companies = await Promise.all(sources.map(async (source) => {
     const scope = eq(tallyReceipts.sourceId, source.id);
     const purchaseScope = eq(tallySupplierVouchers.sourceId, source.id);
-    const [totals, issues, purchaseTotals, purchaseIssues] = await Promise.all([
+    const journalScope = eq(tallyJournals.sourceId, source.id);
+    const [totals, issues, purchaseTotals, purchaseIssues, journalTotals, journalIssues] = await Promise.all([
       db.select({ status: tallyReceipts.status, n: count() }).from(tallyReceipts)
         .where(scope).groupBy(tallyReceipts.status),
       db.select({ id: tallyReceipts.id, bill: tallyReceipts.billNo, issue: tallyReceipts.issue, date: tallyReceipts.saleDate })
@@ -31,14 +33,20 @@ export default async function TallyPage() {
       db.select({ id: tallySupplierVouchers.id, bill: tallySupplierVouchers.voucherNo, issue: tallySupplierVouchers.issue })
         .from(tallySupplierVouchers).where(and(purchaseScope, eq(tallySupplierVouchers.status, "review")))
         .orderBy(desc(tallySupplierVouchers.updatedAt)).limit(25),
+      db.select({ status: tallyJournals.status, n: count() }).from(tallyJournals)
+        .where(journalScope).groupBy(tallyJournals.status),
+      db.select({ id: tallyJournals.id, number: tallyJournals.voucherNo, date: tallyJournals.voucherDate, issue: tallyJournals.issue })
+        .from(tallyJournals).where(and(journalScope, eq(tallyJournals.status, "review")))
+        .orderBy(desc(tallyJournals.updatedAt)).limit(25),
     ]);
-    return { ...source, totals: Object.fromEntries(totals.map((t) => [t.status, t.n])), issues, purchaseIssues,
-      purchaseTotals: Object.fromEntries(purchaseTotals.map((t) => [t.status, t.n])) };
+    return { ...source, totals: Object.fromEntries(totals.map((t) => [t.status, t.n])), issues, purchaseIssues, journalIssues,
+      purchaseTotals: Object.fromEntries(purchaseTotals.map((t) => [t.status, t.n])),
+      journalTotals: Object.fromEntries(journalTotals.map((t) => [t.status, t.n])) };
   }));
   return (
     <div className="space-y-5">
       <PageHeader title="Tally sync" back={{ href: "/imports", label: "Imports" }}
-        description="Read sales and supplier purchases from the shop’s Windows billing PC every five minutes."
+        description="Read sales, supplier purchases and payment journals from the shop’s Windows billing PC every five minutes."
         actions={<a className={buttonVariants()} href="/imports/tally/download" download>Download Windows connector</a>} />
       <Card>
         <CardHeader>
@@ -72,6 +80,21 @@ export default async function TallyPage() {
               <summary className="cursor-pointer font-medium">Supplier vouchers to review</summary>
               <ul className="mt-3 divide-y text-sm">{c.purchaseIssues.map((i) => (
                 <li key={i.id} className="py-2"><Link href={"/reports/purchases/" + i.id} className="font-semibold text-primary">{i.bill || "Open voucher"}</Link> · {i.issue}</li>
+              ))}</ul>
+            </details>}
+            <p className="text-sm">
+              <span className="font-semibold">Payment journals</span>
+              {" · "}{c.journalTotals.saved ?? 0} synced · {c.journalTotals.cancelled ?? 0} cancelled · {c.journalTotals.review ?? 0} need review
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {c.lastJournalSync
+                ? "Journal sync " + formatDateTime(c.lastJournalSync) + ". Customer pages show finance and cash from the journals that settle their ledger."
+                : "Waiting for the first journal sync. Install the latest Windows connector on the billing PC."}
+            </p>
+            {c.journalIssues.length > 0 && <details>
+              <summary className="cursor-pointer font-medium">Journals to review</summary>
+              <ul className="mt-3 divide-y text-sm">{c.journalIssues.map((i) => (
+                <li key={i.id} className="py-2">{i.date} · <strong>Journal {i.number || "without a number"}</strong> · {i.issue}</li>
               ))}</ul>
             </details>}
             <ConnectionForm id={c.id} active={Boolean(c.active)} />

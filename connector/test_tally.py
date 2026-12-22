@@ -19,6 +19,16 @@ XML = """<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION>
 </ALLINVENTORYENTRIES.LIST><NARRATION>&#4; Test</NARRATION></VOUCHER>
 <VOUCHER><ISOPTIONAL>Yes</ISOPTIONAL></VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>"""
 
+# A customer's settlement as the shop records it: Dr Cash, UPI and the lender; Cr the customer's ledger.
+JOURNAL = """<ENVELOPE><HEADER><STATUS>1</STATUS></HEADER><BODY><DATA><COLLECTION>
+<VOUCHER VCHTYPE="Journal"><GUID>synthetic-journal</GUID><ALTERID>21</ALTERID><DATE>20261106</DATE>
+<VOUCHERNUMBER>J/901</VOUCHERNUMBER><NARRATION>Test phone 6+128</NARRATION>
+<ALLLEDGERENTRIES.LIST><LEDGERNAME>Cash</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-5000.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+<ALLLEDGERENTRIES.LIST><LEDGERNAME>UPI Debtor</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE><AMOUNT>-2000.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+<ALLLEDGERENTRIES.LIST><LEDGERNAME>BAJAJ FINANCE LIMITED (DEBTOR)</LEDGERNAME><AMOUNT>-24000.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+<ALLLEDGERENTRIES.LIST><LEDGERNAME>Test Customer</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE><AMOUNT>31000.00</AMOUNT></ALLLEDGERENTRIES.LIST>
+</VOUCHER></COLLECTION></DATA></BODY></ENVELOPE>"""
+
 
 class ConnectorTests(unittest.TestCase):
     def test_sale(self):
@@ -72,11 +82,11 @@ class ConnectorTests(unittest.TestCase):
         self.assertIn("MGPartyCountry : $LedgerCountryISDCode:Ledger:$PartyLedgerName", methods)
 
     def test_purchase_export_and_read_supplier_voucher(self):
-        request = ET.fromstring(tally.export_xml("Demo", DAY, DAY, True))
+        request = ET.fromstring(tally.export_xml("Demo", DAY, DAY, "purchases"))
         self.assertEqual(request.findtext(".//TALLYREQUEST"), "Export")
         self.assertEqual(request.findtext(".//ID"), "MGPurchases")
         self.assertIn("$$IsPurchase:$VoucherTypeName", request.findtext(".//SYSTEM"))
-        self.assertNotIn("MGPartyMobile", tally.export_xml("Demo", DAY, DAY, True).decode())
+        self.assertNotIn("MGPartyMobile", tally.export_xml("Demo", DAY, DAY, "purchases").decode())
         xml = XML.replace("TAX INVOICE", "Purchase").replace("Cash", "Test Supplier")
         xml = xml.replace("<VOUCHERNUMBER>T/101</VOUCHERNUMBER>",
                           "<VOUCHERNUMBER>P/101</VOUCHERNUMBER><REFERENCE>SUP-101</REFERENCE>")
@@ -90,6 +100,49 @@ class ConnectorTests(unittest.TestCase):
         self.assertEqual(row["items"][0]["rate"], 7838.985)
         self.assertNotIn("buyer", row)
         self.assertNotIn("address", row)
+
+    def test_journal_export_and_read(self):
+        request = ET.fromstring(tally.export_xml("Demo", DAY, DAY, "journals"))
+        self.assertEqual(request.findtext(".//TALLYREQUEST"), "Export")
+        self.assertEqual(request.findtext(".//ID"), "MGJournals")
+        self.assertIn("$$IsJournal:$VoucherTypeName", request.findtext(".//SYSTEM"))
+        self.assertNotIn("MGPartyMobile", tally.export_xml("Demo", DAY, DAY, "journals").decode())
+        journal = tally.read_journals(tally.collection(JOURNAL.encode()), "Demo", DAY, DAY)[0]
+        self.assertEqual(journal["voucherNo"], "J/901")
+        self.assertEqual(journal["narration"], "Test phone 6+128")
+        self.assertEqual(journal["entries"], [
+            {"ledger": "Cash", "debit": True, "amount": 5000},
+            {"ledger": "UPI Debtor", "debit": True, "amount": 2000},
+            # No ISDEEMEDPOSITIVE: a negative amount is a debit.
+            {"ledger": "BAJAJ FINANCE LIMITED (DEBTOR)", "debit": True, "amount": 24000},
+            {"ledger": "Test Customer", "debit": False, "amount": 31000},
+        ])
+        self.assertNotIn("items", journal)
+        self.assertNotIn("gross", journal)
+
+    def test_bulk_journals_are_left_out(self):
+        line = "<ALLLEDGERENTRIES.LIST><LEDGERNAME>Expense</LEDGERNAME><AMOUNT>-1.00</AMOUNT></ALLLEDGERENTRIES.LIST>"
+        bulk = JOURNAL.replace("</VOUCHER>", line * tally.MAX_JOURNAL_LINES + "</VOUCHER>")
+        self.assertEqual(tally.read_journals(tally.collection(bulk.encode()), "Demo", DAY, DAY), [])
+
+    @patch("tally.dashboard", return_value={
+        "company": "Demo", "startDate": "2026-11-01", "today": "2026-11-06",
+        "purchaseVouchers": True, "journalVouchers": True,
+    })
+    @patch("tally.check_company")
+    @patch("tally.send_range")
+    @patch("tally.send_purchase_range")
+    @patch("tally.send_journal_range")
+    def test_journal_cursor_is_separate(self, journals, purchases, sales, check, config):
+        progress = {"next": "2026-11-05", "purchases": {"next": "2026-11-05"}}
+        tally.sync("test", progress, lambda _: None)
+        first, last = date(2026, 11, 1), date(2026, 11, 6)
+        self.assertEqual(journals.call_args_list[0].args, ("test", "Demo", last - tally.DAY, last))
+        journals.assert_any_call("test", "Demo", first, first)
+        self.assertEqual(progress["journals"]["next"], "2026-11-05")
+        journals.side_effect = tally.Problem("Tally rejected export.")
+        with self.assertRaisesRegex(tally.Problem, "^Payment journals: "):
+            tally.sync("test", progress, lambda _: None)
 
     @patch("tally.dashboard", return_value={
         "company": "Demo", "startDate": "2026-11-01", "today": "2026-11-06", "purchaseVouchers": True,

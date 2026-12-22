@@ -3,11 +3,12 @@ import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
 import { todayIST } from "@/lib/dates";
 import { ledgerKind } from "@/lib/import-values";
+import { journalIssue, ledgerMatchKey } from "@/lib/payment-split";
 import { normaliseMobile } from "@/lib/phone";
 import { assertCan, SYSTEM_ACTOR, type Actor } from "../actor";
 import { audit } from "../audit";
 import type { Db, Tx } from "../db";
-import { emiPlans, purchases, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "../db/schema";
+import { emiPlans, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "../db/schema";
 import { friendlyDbError, UserError } from "../errors";
 import { autoMap } from "../imports/fields";
 import { applyConnectedSale, BUYER_MOBILE_REVIEW } from "../imports/process";
@@ -16,6 +17,7 @@ import { purchaseAuditView, setPurchaseArchived } from "../services/purchases";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const supplierConflict = "Conflicting versions. Re-save the purchase voucher in Tally.";
+const journalConflict = "Conflicting versions. Re-save the journal in Tally.";
 const field = (length: number) => z.string().trim().max(length).refine((s) => !s.includes("\0"));
 const companyName = field(200).refine((s) => !!s && !/[\r\n]/.test(s));
 const amount = z.number().nonnegative().max(21_000_000).nullable();
@@ -56,9 +58,24 @@ const supplierVoucher = z.strictObject({
     imeis: z.array(z.string().regex(/^\d{14,17}$/)).max(100),
   })).max(150),
 });
+const journal = z.strictObject({
+  guid: field(128).refine(Boolean),
+  revision: z.int().nonnegative(),
+  date: z.iso.date(),
+  voucherNo: field(128),
+  cancelled: z.boolean(),
+  narration: field(2000),
+  // Journals can move far more than one bill; the amount only has to fit in paise.
+  entries: z.array(z.strictObject({
+    ledger: field(300),
+    debit: z.boolean(),
+    amount: z.number().nonnegative().max(1e12).nullable(),
+  })).max(100),
+});
 export const batch = z.union([
   z.strictObject({ company: companyName, sales: z.array(sale).max(25) }),
   z.strictObject({ company: companyName, supplierPurchases: z.array(supplierVoucher).max(25) }),
+  z.strictObject({ company: companyName, journals: z.array(journal).max(25) }),
 ]);
 type Sale = z.infer<typeof sale>;
 type Voucher = Omit<Sale, "partyMobile" | "partyIsDebtor">;
@@ -154,7 +171,13 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
   const { partyMobile, partyIsDebtor, ...voucher } = v;
   // A ledger can change without a new voucher revision. Keep the existing voucher fingerprint.
   const digest = hash(JSON.stringify(voucher));
-  if (old && (old.revision > v.revision || (old.status !== "review" && old.digest === digest))) return "unchanged";
+  if (old && (old.revision > v.revision || (old.status !== "review" && old.digest === digest))) {
+    // Bills synced before the party ledger was kept get it from the same version.
+    if (old.digest === digest && old.partyLedger === null && v.ledger) {
+      await tx.update(tallyReceipts).set({ partyLedger: v.ledger }).where(eq(tallyReceipts.id, old.id));
+    }
+    return "unchanged";
+  }
   // A connector update can recover a missing buyer mobile without changing the Tally revision.
   const retryBuyerMobile = old?.status === "review" && old.issue === BUYER_MOBILE_REVIEW &&
     old.links.length === 0 && old.billNo === v.billNo && old.saleDate === v.date && !v.cancelled;
@@ -174,11 +197,13 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
   }
   const status = issue ? "review" : v.cancelled ? "cancelled" : "saved";
   // Keep the known version so a second copy of a conflict cannot become the baseline.
-  const version = conflict ? old : { digest, billNo: v.billNo || old?.billNo || "(missing)", saleDate: v.date };
-  if (old?.digest === version.digest && old.issue === issue && old.status === status) return status;
+  const version = conflict ? old : {
+    digest, billNo: v.billNo || old?.billNo || "(missing)", saleDate: v.date, partyLedger: v.ledger || old?.partyLedger || null,
+  };
+  if (old?.digest === version.digest && old.issue === issue && old.status === status && old.partyLedger === version.partyLedger) return status;
   const values = {
     sourceId, guid: v.guid, revision: v.revision, digest: version.digest,
-    billNo: version.billNo, saleDate: version.saleDate, links, status, issue,
+    billNo: version.billNo, saleDate: version.saleDate, partyLedger: version.partyLedger, links, status, issue,
   } satisfies typeof tallyReceipts.$inferInsert;
   const [receipt] = await tx.insert(tallyReceipts).values(values)
     .onConflictDoUpdate({ target: [tallyReceipts.sourceId, tallyReceipts.guid], set: values }).returning();
@@ -229,13 +254,47 @@ async function acceptSupplierVoucher(tx: Tx, sourceId: number, v: z.infer<typeof
   return status;
 }
 
+async function acceptJournal(tx: Tx, sourceId: number, v: z.infer<typeof journal>) {
+  const [old] = await tx.select().from(tallyJournals).where(and(
+    eq(tallyJournals.sourceId, sourceId), eq(tallyJournals.guid, v.guid),
+  ));
+  const digest = hash(JSON.stringify(v));
+  if (old && (old.revision > v.revision || (old.digest === digest
+    && (old.status !== "review" || old.issue === journalConflict)))) return "unchanged";
+  const conflict = old && old.revision === v.revision && old.digest !== digest;
+  const entries = v.entries.map((e) => ({
+    ledger: e.ledger, debit: e.debit, amountPaise: e.amount === null ? Number.NaN : Math.round(e.amount * 100),
+  }));
+  const issue = conflict ? journalConflict : v.cancelled ? null : journalIssue(entries);
+  const status = issue ? "review" : v.cancelled ? "cancelled" : "saved";
+  const kept = entries.filter((e) => Number.isSafeInteger(e.amountPaise));
+  const snapshot = conflict ? {
+    digest: old.digest, voucherNo: old.voucherNo, voucherDate: old.voucherDate, narration: old.narration,
+    entries: old.entries, ledgers: old.ledgers,
+  } : v.cancelled && !v.entries.length && old ? {
+    digest, voucherNo: v.voucherNo || old.voucherNo, voucherDate: v.date, narration: old.narration,
+    entries: old.entries, ledgers: old.ledgers,
+  } : {
+    digest, voucherNo: v.voucherNo, voucherDate: v.date, narration: v.narration,
+    entries: kept, ledgers: [...new Set(kept.map((e) => ledgerMatchKey(e.ledger)).filter(Boolean))],
+  };
+  if (old?.digest === snapshot.digest && old.issue === issue && old.status === status) return status;
+  const values = { ...snapshot, sourceId, guid: v.guid, revision: v.revision, status, issue } satisfies typeof tallyJournals.$inferInsert;
+  const [row] = await tx.insert(tallyJournals).values(values)
+    .onConflictDoUpdate({ target: [tallyJournals.sourceId, tallyJournals.guid], set: { ...values, updatedAt: new Date() } })
+    .returning();
+  await audit(tx, SYSTEM_ACTOR, { action: "tally.journal." + status, entity: "tally_journal", entityId: row!.id,
+    after: { sourceId, revision: v.revision, status } });
+  return status;
+}
+
 export async function receive(db: Db, source: Source, payload: z.infer<typeof batch>) {
   return db.transaction(async (tx) => {
     // Serialize replays, corrections and revocation per company.
     const [current] = await tx.select().from(tallySources).where(eq(tallySources.id, source.id)).for("update");
     if (!current?.tokenHash || current.tokenHash !== source.tokenHash) return null;
     const today = todayIST();
-    const vouchers = "sales" in payload ? payload.sales : payload.supplierPurchases;
+    const vouchers = "sales" in payload ? payload.sales : "journals" in payload ? payload.journals : payload.supplierPurchases;
     if (payload.company !== current.company || vouchers.some((v) => v.date < current.startDate || v.date > today)) {
       throw new UserError("Wrong company or date range.");
     }
@@ -243,6 +302,9 @@ export async function receive(db: Db, source: Source, payload: z.infer<typeof ba
     if ("sales" in payload) {
       for (const v of payload.sales) counts[await accept(tx, source.id, v)]++;
       await tx.update(tallySources).set({ lastSyncAt: new Date() }).where(eq(tallySources.id, source.id));
+    } else if ("journals" in payload) {
+      for (const v of payload.journals) counts[await acceptJournal(tx, source.id, v)]++;
+      await tx.update(tallySources).set({ lastJournalSyncAt: new Date() }).where(eq(tallySources.id, source.id));
     } else {
       for (const v of payload.supplierPurchases) counts[await acceptSupplierVoucher(tx, source.id, v)]++;
       await tx.update(tallySources).set({ lastPurchaseSyncAt: new Date() }).where(eq(tallySources.id, source.id));

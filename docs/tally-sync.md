@@ -16,6 +16,12 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 - After installing the matching Windows connector, supplier purchase vouchers start catching up from the existing company's **Sync from** date. **Imports → Tally sync** shows supplier purchase contact, saved vouchers and review reasons separately. Verify a known supplier voucher by comparing its supplier reference, item quantities, item values and invoice total against Tally.
 - Sales shows recorded sale amounts and counts recorded phones. Finance shows down payments saved in EMI plans. Purchase cost, profit and lender contribution need confirmed Tally mappings. Supplier item values and invoice totals are shown separately.
 
+## Finance and cash on customer pages
+
+- The connector also reads **Journal** vouchers. The shop clears a customer's ledger with one (Dr Cash, UPI Debtor, CARD PAYMENT DEBTOR or the lender; Cr the customer), so the customer page's **Finance and cash** card shows how much the lender financed and how much the customer paid. It needs the connector from this release; **Imports → Tally sync** shows payment journal contact, counts and journals to review.
+- Journals link to a customer through the bill's Party A/c, in the same company. Bills made out to Cash or a lender, or to a ledger shared by several customers, show no split. Bills synced before this release get their Party A/c when the connector next re-reads their day (older days rotate one per pass).
+- Verify with a known journal: open the customer of the bill it settles and compare the finance, cash and UPI amounts with the journal in Tally. A finance company's ledger that the card says isn't counted needs adding as another name of the lender under Settings → Lenders and brands.
+
 ## Recovery
 
 - No contact ever — confirm the same company is open, spelling matches, Windows can reach the dashboard and local Tally HTTP is on 9000. Reopen the connector and select **Sync now**. Never give the connector a dashboard password.
@@ -26,7 +32,7 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 
 ## Scope
 
-The connector reads Tally sales and supplier purchase vouchers via [Tally XML export](https://help.tallysolutions.com/sample-xml/) and [voucher filtering](https://help.tallysolutions.com/what-are-objects-and-collections-related-functions-in-tdl/). Supplier purchases are reported separately from customer sales. No Tally writes, customer messaging, new consent, automatic EMI schedules or payment sync. A finance sale without complete terms still needs its EMI plan in Mobile Ghar.
+The connector reads Tally sales, supplier purchase and journal vouchers via [Tally XML export](https://help.tallysolutions.com/sample-xml/) and [voucher filtering](https://help.tallysolutions.com/what-are-objects-and-collections-related-functions-in-tdl/). Supplier purchases are reported separately from customer sales. No Tally writes, customer messaging, new consent, automatic EMI schedules or payment sync. A finance sale without complete terms still needs its EMI plan in Mobile Ghar.
 
 Today and yesterday are read first, then up to seven older days per pass. After catch-up, one earlier day rotates per pass to pick up backdated changes. Tally is the retry source. Keep the original company accessible. No invoice cache on the PC. Cancellation requires Tally to export a cancelled voucher with its original GUID. Deletion or absence never archives a purchase. Unsupported custom fields may require a mapping change.
 
