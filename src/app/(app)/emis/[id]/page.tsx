@@ -42,7 +42,12 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
         back={{ href: `/customers/${customer.id}#purchase-${purchase.id}`, label: customer.name }}
         description={
           <span className="flex flex-wrap items-center gap-2">
-            {customer.name} · {formatMobile(customer.mobile)} · {detail.lenderName}
+            <span>
+              <Link href={`/customers/${customer.id}#purchase-${purchase.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
+                {customer.name}
+              </Link>{" "}
+              · {formatMobile(customer.mobile)} · {detail.lenderName}
+            </span>
             <DueBadge nextDueDate={plan.nextDueDate} today={today} status={plan.status} />
             {plan.archivedAt && <Badge tone="danger">Archived</Badge>}
           </span>
