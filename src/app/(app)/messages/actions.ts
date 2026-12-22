@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { handleAction, parseInput, type FormState } from "@/server/action";
 import { getDb } from "@/server/db";
 import { UserError } from "@/server/errors";
@@ -31,7 +31,7 @@ export async function createCampaignAction(_prev: FormState, formData: FormData)
   });
   if (!result?.ok) return result;
   revalidatePath("/messages/offers");
-  redirect(`/messages/offers/${id}?queued=1`);
+  redirect(`/messages/offers/${id}?queued=1`, RedirectType.replace);
 }
 
 export async function cancelCampaignAction(_prev: FormState, formData: FormData): Promise<FormState> {

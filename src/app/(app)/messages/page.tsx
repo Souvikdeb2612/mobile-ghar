@@ -101,8 +101,22 @@ export default async function MessagesPage({ searchParams }: PageProps<"/message
         )}
       </Form>
 
+      {campaignId && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          Showing messages from one offer.{" "}
+          <Link href={`/messages/offers/${campaignId}`} className="font-medium text-primary underline">
+            Open the offer
+          </Link>
+        </p>
+      )}
       {list.rows.length === 0 ? (
-        <EmptyState title="No messages here">Reminders appear here as they are queued and sent.</EmptyState>
+        <EmptyState title="No messages here">
+          {status || thisMonth || campaignId
+            ? "No messages match these filters. Clear the filters to see all messages."
+            : category === "marketing"
+              ? "Offers appear here once they are queued and sent."
+              : "Reminders and offers appear here as they are queued and sent."}
+        </EmptyState>
       ) : (
         <ListTable head={["Customer", "Message", "Status", "When"]} columns={COLS}>
           {list.rows.map((m) => (

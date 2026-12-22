@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { LANGUAGES } from "@/lib/schemas";
 import { getDb } from "@/server/db";
 import { getTemplate } from "@/server/services/templates";
 import { requirePermission } from "@/server/session";
@@ -16,7 +17,7 @@ export default async function EditTemplatePage({ params }: PageProps<"/settings/
     <Card>
       <CardHeader>
         <CardTitle>
-          {t.name} ({t.language})
+          {t.name} ({LANGUAGES[t.language as keyof typeof LANGUAGES] ?? t.language})
         </CardTitle>
       </CardHeader>
       <CardContent>

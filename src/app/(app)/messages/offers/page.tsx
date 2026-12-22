@@ -7,16 +7,10 @@ import { formatPaise } from "@/lib/money";
 import { getDb } from "@/server/db";
 import { requirePermission } from "@/server/session";
 import { listCampaigns } from "@/server/whatsapp/offers";
+import { OFFER_STATUS } from "./status";
 
 export const metadata = { title: "Offers" };
 
-const STATUS = {
-  draft: ["Draft", "neutral"],
-  queued: ["Queued", "neutral"],
-  sending: ["Sending", "teal"],
-  done: ["Finished", "success"],
-  cancelled: ["Cancelled", "danger"],
-} as const;
 const COLS = "md:grid-cols-[2fr_1fr_1fr_1.2fr]";
 
 export default async function OffersPage() {
@@ -41,7 +35,7 @@ export default async function OffersPage() {
       ) : (
         <ListTable head={["Offer", "Recipients", "Estimated cost", "Status"]} columns={COLS}>
           {rows.map(({ campaign: c, createdByName, sent, queued }) => {
-            const [label, tone] = STATUS[c.status];
+            const [label, tone] = OFFER_STATUS[c.status];
             return (
               <ListRow key={c.id} href={`/messages/offers/${c.id}`} columns={COLS}>
                 <div className="min-w-0">

@@ -103,7 +103,7 @@ export default async function SettingsPage() {
           <div>
             <CardTitle>Rewards</CardTitle>
             <CardDescription>
-              One voucher per bill (open question 1). Card numbers are pre-printed and typed in by staff (open question 5).
+              One voucher per bill. Card numbers are pre-printed and typed in by staff.
             </CardDescription>
           </div>
         </CardHeader>

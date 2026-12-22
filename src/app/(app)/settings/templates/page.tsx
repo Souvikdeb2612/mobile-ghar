@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ClearParam } from "@/components/clear-param";
 import { EmptyState } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +21,7 @@ export default async function TemplatesPage({ searchParams }: PageProps<"/settin
   const names = [...new Set(templates.map((t) => `${t.category}:${t.name}`))];
   return (
     <div className="space-y-5">
-      {sp.saved === "1" && <Alert tone="success">Template saved.</Alert>}
+      {sp.saved === "1" && <Alert tone="success">Template saved.<ClearParam name="saved" /></Alert>}
       <Card>
         <CardHeader>
           <div>

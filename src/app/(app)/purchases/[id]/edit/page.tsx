@@ -22,14 +22,14 @@ export default async function EditPurchasePage({ params }: PageProps<"/purchases
   const keep = <T extends { id: number; active: boolean }>(list: T[], current: number | null) => list.filter((e) => e.active || e.id === current);
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title={`Edit bill ${purchase.billNo}`} back={{ href: `/customers/${purchase.customerId}`, label: row.customerName }} />
+      <PageHeader title={`Edit bill ${purchase.billNo}`} back={{ href: `/customers/${purchase.customerId}#purchase-${purchase.id}`, label: row.customerName }} />
       {purchase.archivedAt || row.customerArchivedAt ? (
         <Alert tone="warning">This record is archived. Ask the admin to restore it before editing.</Alert>
       ) : (
         <>
           {plan && plan.paidAmountPaise > 0 && (
             <Alert tone="info" className="mb-4">
-              To record EMI payments, use “Update paid amount” on the customer page. Changing the amount paid here also works.
+              To record EMI payments, use “Update paid amount” on the customer or EMI page. Changing the amount paid here also works.
             </Alert>
           )}
           <PurchaseForm

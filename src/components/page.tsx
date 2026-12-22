@@ -1,6 +1,7 @@
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Inbox, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BackLink } from "@/components/back-link";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,10 +20,7 @@ export function PageHeader({
   return (
     <header className="mb-6 space-y-3">
       {back && (
-        <Link href={back.href} className="inline-flex min-h-8 items-center gap-1 rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-primary">
-          <ChevronLeft className="size-4" aria-hidden />
-          {back.label}
-        </Link>
+        <BackLink href={back.href} label={back.label} className="inline-flex min-h-8 items-center gap-1 rounded-md text-sm font-medium text-muted-foreground transition-colors hover:text-primary" />
       )}
       <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
         <div className="min-w-0 space-y-1.5">

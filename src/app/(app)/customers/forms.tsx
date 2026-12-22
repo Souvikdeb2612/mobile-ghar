@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
+import { BackLink } from "@/components/back-link";
 import { ActionForm, CheckboxField, SelectField, SubmitButton, TextField, TextareaField, useFormState } from "@/components/form";
 import { buttonVariants } from "@/components/ui/button";
 import { formatImei } from "@/lib/imei";
@@ -271,9 +271,9 @@ function NewCustomerBody({ mobile, brands, lenders, isAdmin, today }: { mobile: 
       {addPurchase && <PurchaseFields brands={brands} lenders={lenders} today={today} />}
       <div className="flex flex-wrap gap-2">
         <SubmitButton size="lg">Save customer</SubmitButton>
-        <Link href="/customers" className={buttonVariants({ variant: "ghost", size: "lg" })}>
+        <BackLink href="/customers" label="Customers" className={buttonVariants({ variant: "ghost", size: "lg" })}>
           Cancel
-        </Link>
+        </BackLink>
       </div>
     </>
   );
@@ -286,9 +286,9 @@ export function EditCustomerForm({ customer, isAdmin }: { customer: CustomerDefa
       <CustomerFields customer={customer} isAdmin={isAdmin} />
       <div className="flex flex-wrap gap-2">
         <SubmitButton size="lg">Save changes</SubmitButton>
-        <Link href={`/customers/${customer.id}`} className={buttonVariants({ variant: "ghost", size: "lg" })}>
+        <BackLink href={`/customers/${customer.id}`} label={customer.name} className={buttonVariants({ variant: "ghost", size: "lg" })}>
           Cancel
-        </Link>
+        </BackLink>
       </div>
     </ActionForm>
   );
@@ -301,6 +301,7 @@ export function PurchaseForm({
   brands,
   lenders,
   today,
+  redeemCard,
 }: {
   customerId: number;
   purchase?: PurchaseDefaults;
@@ -308,17 +309,20 @@ export function PurchaseForm({
   brands: Option[];
   lenders: Option[];
   today: string;
+  /** When the purchase is added while redeeming a voucher, the card to go back to. */
+  redeemCard?: string;
 }) {
   return (
     <ActionForm action={purchase ? updatePurchaseAction : createPurchaseAction}>
       <input type="hidden" name="customerId" value={customerId} />
+      {redeemCard && <input type="hidden" name="redeemCard" value={redeemCard} />}
       {purchase && <input type="hidden" name="id" value={purchase.id} />}
       <PurchaseFields purchase={purchase} plan={plan} brands={brands} lenders={lenders} today={today} />
       <div className="flex flex-wrap gap-2">
         <SubmitButton size="lg">{purchase ? "Save purchase" : "Add purchase"}</SubmitButton>
-        <Link href={`/customers/${customerId}`} className={buttonVariants({ variant: "ghost", size: "lg" })}>
+        <BackLink href={`/customers/${customerId}${purchase ? `#purchase-${purchase.id}` : ""}`} label="Customer" className={buttonVariants({ variant: "ghost", size: "lg" })}>
           Cancel
-        </Link>
+        </BackLink>
       </div>
     </ActionForm>
   );

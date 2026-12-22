@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ClearParam } from "@/components/clear-param";
 import { notFound } from "next/navigation";
 import { DefinitionList, PageHeader } from "@/components/page";
 import { VoucherStatus } from "@/components/status";
@@ -29,6 +30,7 @@ export default async function VoucherPage({ params, searchParams }: PageProps<"/
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <PageHeader title={`Voucher ${v.cardNo}`} back={{ href: "/rewards", label: "Rewards" }} description={<VoucherStatus status={status} />} />
+      <ClearParam name="done" />
       {sp.done === "issued" && <Alert tone="success" title="Voucher issued">Give card {v.cardNo} to the customer. It is valid until {formatPlainDate(v.expiresOn)}.</Alert>}
       {sp.done === "redeemed" && <Alert tone="success" title="Voucher redeemed">Take {formatPaise(v.amountPaise)} off bill {d.redeemedBillNo}.</Alert>}
       <Card>

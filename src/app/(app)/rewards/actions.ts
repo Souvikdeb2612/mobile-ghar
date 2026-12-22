@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { handleAction, type FormState } from "@/server/action";
 import { getDb } from "@/server/db";
 import { UserError } from "@/server/errors";
@@ -25,7 +25,7 @@ export async function issueVoucherAction(_prev: FormState, formData: FormData): 
   }, formData);
   if (!result?.ok) return result;
   revalidatePath("/rewards");
-  redirect(`/rewards/${id}?done=issued`);
+  redirect(`/rewards/${id}?done=issued`, RedirectType.replace);
 }
 
 export async function redeemVoucherAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -39,7 +39,7 @@ export async function redeemVoucherAction(_prev: FormState, formData: FormData):
   }, formData);
   if (!result?.ok) return result;
   revalidatePath("/rewards");
-  redirect(`/rewards/${id}?done=redeemed`);
+  redirect(`/rewards/${id}?done=redeemed`, RedirectType.replace);
 }
 
 export async function cancelVoucherAction(_prev: FormState, formData: FormData): Promise<FormState> {

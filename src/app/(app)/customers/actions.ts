@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { customerSchema, purchaseSchema } from "@/lib/schemas";
 import { formObject, handleAction, parseInput, type FormState } from "@/server/action";
 import { getDb } from "@/server/db";
@@ -34,7 +34,7 @@ export async function createCustomerAction(_prev: FormState, formData: FormData)
   }, formData);
   if (!result?.ok) return result;
   revalidatePath("/customers");
-  redirect(`/customers/${id}?saved=1`);
+  redirect(`/customers/${id}?saved=1`, RedirectType.replace);
 }
 
 export async function updateCustomerAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -46,7 +46,7 @@ export async function updateCustomerAction(_prev: FormState, formData: FormData)
   }, formData);
   if (!result?.ok) return result;
   revalidatePath(`/customers/${id}`);
-  redirect(`/customers/${id}?saved=1`);
+  redirect(`/customers/${id}?saved=1`, RedirectType.replace);
 }
 
 export async function archiveCustomerAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -70,7 +70,10 @@ export async function createPurchaseAction(_prev: FormState, formData: FormData)
   }, formData);
   if (!result?.ok) return result;
   revalidatePath(`/customers/${customerId}`);
-  redirect(`/customers/${customerId}?saved=1#purchase-${purchaseId}`);
+  // Added while redeeming a voucher: go back to the voucher, which now lists the new bill.
+  const redeemCard = String(formData.get("redeemCard") ?? "").trim();
+  if (redeemCard) redirect(`/rewards/redeem?card=${encodeURIComponent(redeemCard)}`, RedirectType.replace);
+  redirect(`/customers/${customerId}?saved=1#purchase-${purchaseId}`, RedirectType.replace);
 }
 
 export async function updatePurchaseAction(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -85,7 +88,7 @@ export async function updatePurchaseAction(_prev: FormState, formData: FormData)
   }, formData);
   if (!result?.ok) return result;
   revalidatePath(`/customers/${customerId}`);
-  redirect(`/customers/${customerId}?saved=1#purchase-${purchaseId}`);
+  redirect(`/customers/${customerId}?saved=1#purchase-${purchaseId}`, RedirectType.replace);
 }
 
 export async function archivePurchaseAction(_prev: FormState, formData: FormData): Promise<FormState> {

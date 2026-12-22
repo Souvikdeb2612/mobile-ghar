@@ -2,9 +2,10 @@
 
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { BackLink } from "@/components/back-link";
 import { ActionButton, ActionForm, CheckboxField, SelectField, SubmitButton, TextField, TextareaField } from "@/components/form";
 import { LinkTabs } from "@/components/page";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, NativeSelect } from "@/components/ui/input";
 import { millipaiseToRupeeString, paiseToInput } from "@/lib/money";
 import { LANGUAGES } from "@/lib/schemas";
@@ -46,7 +47,7 @@ export function RewardSettingsForm({ value }: { value: { validityMonths: number;
         <TextField name="validityMonths" label="Voucher valid for (months)" inputMode="numeric" defaultValue={value.validityMonths} />
         <SelectField
           name="redeemOn"
-          label="Vouchers can be used on (open question 4)"
+          label="Vouchers can be used on"
           options={[
             { value: "any", label: "Any purchase" },
             { value: "phone", label: "Phone purchases only" },
@@ -54,7 +55,7 @@ export function RewardSettingsForm({ value }: { value: { validityMonths: number;
           defaultValue={value.redeemOn}
         />
       </div>
-      <CheckboxField name="financePurchasesEarn" label="Finance purchases earn vouchers (open question 3)" defaultChecked={value.financePurchasesEarn} />
+      <CheckboxField name="financePurchasesEarn" label="Finance purchases earn vouchers" defaultChecked={value.financePurchasesEarn} />
       <SubmitButton>Save reward settings</SubmitButton>
     </ActionForm>
   );
@@ -348,7 +349,12 @@ export function TemplateForm({ template }: { template?: TemplateDefaults }) {
       )}
       {category === "marketing" && <TextField name="buttonText" label="Link button text (optional, for the preview)" defaultValue={template?.buttonText} placeholder="Watch video" />}
       <CheckboxField name="active" label="Active (can be used)" defaultChecked={template?.active ?? true} />
-      <SubmitButton>Save template</SubmitButton>
+      <div className="flex flex-wrap gap-2">
+        <SubmitButton>Save template</SubmitButton>
+        <BackLink href="/settings/templates" label="Templates" className={buttonVariants({ variant: "ghost" })}>
+          Cancel
+        </BackLink>
+      </div>
     </ActionForm>
   );
 }

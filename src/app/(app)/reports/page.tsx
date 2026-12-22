@@ -63,6 +63,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
 
       <form action="/reports" className="panel grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.3fr_2fr_auto]">
         {view !== "sales" && <input type="hidden" name="view" value={view} />}
+        {view === "finance" && filter.lender != null && <input type="hidden" name="lender" value={filter.lender} />}
         <div className="space-y-1.5"><Label htmlFor="report-from">From</Label><Input type="date" id="report-from" name="from" defaultValue={filter.from} /></div>
         <div className="space-y-1.5"><Label htmlFor="report-to">To</Label><Input type="date" id="report-to" name="to" defaultValue={filter.to} /></div>
         <div className="space-y-1.5">

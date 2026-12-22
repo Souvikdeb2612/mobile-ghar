@@ -105,7 +105,7 @@ export default async function RedeemPage({ searchParams }: PageProps<"/rewards/r
                 ) : (
                   <Alert tone="info" title="Add the new purchase first">
                     The voucher is used against a new bill. Add today&apos;s purchase, then come back.{" "}
-                    <Link href={`/customers/${live.voucher.customerId}/purchases/new`} className="underline">
+                    <Link href={`/customers/${live.voucher.customerId}/purchases/new?redeemCard=${encodeURIComponent(live.voucher.cardNo)}`} className="underline">
                       Add purchase for {live.customerName}
                     </Link>
                   </Alert>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ClearParam } from "@/components/clear-param";
 import { ActionButton } from "@/components/form";
 import { DefinitionList, PageHeader } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
@@ -13,6 +14,7 @@ import { getDb } from "@/server/db";
 import { requirePermission } from "@/server/session";
 import { getCampaignDetail } from "@/server/whatsapp/offers";
 import { cancelCampaignAction } from "../../actions";
+import { OFFER_STATUS } from "../status";
 
 export const metadata = { title: "Offer" };
 
@@ -38,6 +40,7 @@ export default async function OfferPage({ params, searchParams }: PageProps<"/me
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <PageHeader title={c.name} back={{ href: "/messages/offers", label: "Offers" }} description={`${c.templateName} · created by ${d.createdByName} · ${formatDateTime(c.createdAt)}`} />
+      <ClearParam name="queued" />
       {sp.queued === "1" && (
         <Alert tone="success" title="Offer queued">
           Messages go out in order within the daily limit. Reminders are always sent first.
@@ -60,7 +63,7 @@ export default async function OfferPage({ params, searchParams }: PageProps<"/me
         <CardContent>
           <DefinitionList
             items={[
-              ["Status", <Badge key="s">{c.status}</Badge>],
+              ["Status", <Badge key="s" tone={OFFER_STATUS[c.status][1]}>{OFFER_STATUS[c.status][0]}</Badge>],
               ["Estimated cost", formatPaise(c.estCostPaise)],
               ["Delivered or read", (count("delivered") + count("read")).toLocaleString("en-IN")],
               ["Excluded", `${c.excludedCounts.notOptedIn ?? 0} not opted in, ${c.excludedCounts.optedOut ?? 0} opted out, ${c.excludedCounts.noTemplate ?? 0} without a template in their language`],

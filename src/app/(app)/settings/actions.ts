@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 import { parseRupeePriceToMillipaise, parseRupeesToPaise } from "@/lib/money";
 import { handleAction, parseInput, type FormState } from "@/server/action";
 import { getDb } from "@/server/db";
@@ -224,5 +224,5 @@ export async function saveTemplateAction(_prev: FormState, f: FormData): Promise
   }, f);
   if (!result?.ok) return result;
   revalidatePath("/settings/templates");
-  redirect("/settings/templates?saved=1");
+  redirect("/settings/templates?saved=1", RedirectType.replace);
 }

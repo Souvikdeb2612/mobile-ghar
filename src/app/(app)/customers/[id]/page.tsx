@@ -1,4 +1,5 @@
 import { Pencil, Phone, Plus, Smartphone } from "lucide-react";
+import { ClearParam } from "@/components/clear-param";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PersonAvatar } from "@/components/brand";
@@ -97,7 +98,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         }
       />
 
-      {sp.saved === "1" && <Alert tone="success">Saved.</Alert>}
+      {sp.saved === "1" && <Alert tone="success">Saved.<ClearParam name="saved" /></Alert>}
       {c.optedOutAt && (
         <Alert tone="warning" title={`Opted out on ${formatDateTime(c.optedOutAt)}`}>
           {c.optOutReason ?? "No reason recorded"}. No WhatsApp messages are sent to this customer.
