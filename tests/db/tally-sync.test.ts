@@ -3,7 +3,9 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET, POST } from "@/app/api/tally/sync/route";
 import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources } from "@/server/db/schema";
+import { journalFinanceReport } from "@/server/services/finance-report";
 import { customerPayments } from "@/server/services/payments";
+import { reportFilter } from "@/server/services/reports";
 import { changeKey, pairCompany } from "@/server/tally/sync";
 import { freshDatabase, type TestContext } from "../support/db";
 import { fakeImei } from "../support/tally";
@@ -183,6 +185,7 @@ describe("Tally payment journals", () => {
     ...invoice, guid, billNo: "MG/" + guid.toUpperCase(), buyer: "", ledger, address: "Camp Road",
     partyMobile: mobile, partyIsDebtor: true, items: [{ ...invoice.items[0], imeis: [fakeImei()] }], ...extra,
   });
+  const purchasesByBill = (billNo: string) => t.db.select().from(purchases).where(eq(purchases.billNo, billNo));
   async function paymentsFor(billNo: string) {
     const [p] = await t.db.select().from(purchases).where(eq(purchases.billNo, billNo));
     const rows = await t.db.select().from(purchases).where(eq(purchases.customerId, p!.customerId));
@@ -213,6 +216,21 @@ describe("Tally payment journals", () => {
     const logged = JSON.stringify(await t.db.select().from(auditLog).where(eq(auditLog.entity, "tally_journal")));
     expect(logged).toContain("tally.journal.saved");
     expect(logged).not.toMatch(/Test Customer|Test phone/);
+  });
+
+  it("reports lender contributions from settlement journals in the Finance report", async () => {
+    const day = connectorJournal.date as string;
+    const report = await journalFinanceReport(t.db, reportFilter({ from: day, to: day }, day));
+    expect(report.groups).toEqual([{ lenderId: t.lenderId, lender: "Bajaj Finance", settlements: 1, lenderPaise: 2400000, paidPaise: 700000 }]);
+    expect(report.settlements).toMatchObject([{
+      voucherNo: "J/901", bill: { billNo: "MG/JOURNAL-1" }, lenderPaise: 2400000, paidPaise: 700000,
+      lenders: [{ lenderId: t.lenderId, name: "Bajaj Finance" }],
+    }]);
+    // The bill is still recorded as cash, so the recorded-finance list stays empty.
+    expect((await purchasesByBill("MG/JOURNAL-1"))[0]?.paymentType).toBe("cash");
+    expect((await journalFinanceReport(t.db, reportFilter({ from: day, to: day, q: "journal-1" }, day))).settlements).toHaveLength(1);
+    expect((await journalFinanceReport(t.db, reportFilter({ from: day, to: day, q: "nobody" }, day))).settlements).toHaveLength(0);
+    expect((await journalFinanceReport(t.db, reportFilter({ from: day, to: day, lender: String(t.lenderId + 1000) }, day))).settlements).toHaveLength(0);
   });
 
   it("applies corrections, holds conflicting versions and drops cancelled journals", async () => {

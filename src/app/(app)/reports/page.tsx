@@ -6,6 +6,7 @@ import { Input, Label, NativeSelect } from "@/components/ui/input";
 import { formatDateTime, formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { getDb } from "@/server/db";
+import { journalFinanceReport } from "@/server/services/finance-report";
 import { reportBrands, reportFilter, salesReport, supplierReport, type ReportFilter } from "@/server/services/reports";
 import { requirePermission } from "@/server/session";
 
@@ -45,13 +46,14 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   const db = getDb();
   const brandList = await reportBrands(db);
   const validDates = filter.from <= filter.to;
-  const [sales, supplier] = validDates
+  const [sales, supplier, journals] = validDates
     ? await Promise.all([
         view === "purchases" ? null : salesReport(db, filter),
         view === "purchases" ? supplierReport(db, filter, brandList) : null,
+        view === "finance" ? journalFinanceReport(db, filter) : null,
       ])
-    : [null, null];
-  const financeLabel = sales?.financeGroups.find((row) => row.lenderId === filter.lender)?.lender;
+    : [null, null, null];
+  const financeLabel = journals?.lenderName ?? sales?.financeGroups.find((row) => row.lenderId === filter.lender)?.lender;
 
   return (
     <div className="space-y-8">
@@ -82,7 +84,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
 
       {validDates ? <div>
         <LinkTabs label="Report sections" current={view}
-          tabs={views.map((v) => ({ key: v.key, label: v.label, href: reportUrl(filter, v.key, { salesPage: 1, financePage: 1, purchasePage: 1 }) }))} />
+          tabs={views.map((v) => ({ key: v.key, label: v.label, href: reportUrl(filter, v.key, { salesPage: 1, financePage: 1, purchasePage: 1, journalPage: 1 }) }))} />
 
         {view === "sales" && sales && <section id="sales" aria-labelledby="sales-heading" className="scroll-mt-20 space-y-4">
           <div>
@@ -122,27 +124,50 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           </div>
         </section>}
 
-        {view === "finance" && sales && <section id="finance" aria-labelledby="finance-heading" className="scroll-mt-20 space-y-4">
+        {view === "finance" && sales && journals && <section id="finance" aria-labelledby="finance-heading" className="scroll-mt-20 space-y-4">
           <div>
             <h2 id="finance-heading" className="text-xl font-semibold tracking-tight">Finance</h2>
-            <p className="text-sm text-muted-foreground">Down payments come from saved EMI plans. Lender contributions need a confirmed Tally ledger mapping.</p>
+            <p className="text-sm text-muted-foreground">From the Tally journals that settle each customer&apos;s ledger, by journal date. The lender&apos;s line is its contribution; cash, UPI and card lines are what the customer paid.</p>
           </div>
-          <ReportTable caption="Finance by provider" columns={["Provider", number("Sale items"), number("Down payments recorded"), number("Recorded down payments"), number("Lender contribution")]}>
-            {sales.financeGroups.map((group) => <tr key={group.lenderId ?? "unknown"}>
-              <td>{group.lenderId ? <Link className={linkStyle} href={reportUrl(filter, "finance", { lender: group.lenderId, financePage: 1 }, "finance-transactions")}>
+          <ReportTable caption="Finance by provider" columns={["Provider", number("Sales financed"), number("Lender contribution"), number("Paid by customer")]}>
+            {journals.groups.map((group) => <tr key={group.lenderId ?? "unknown"}>
+              <td>{group.lenderId ? <Link className={linkStyle} href={reportUrl(filter, "finance", { lender: group.lenderId, journalPage: 1 }, "finance-transactions")}>
                 {group.lender}
-              </Link> : "Unassigned"}</td>
-              <td data-number>{pieces.format(group.sales)}</td><td data-number>{pieces.format(group.downPayments)}</td>
-              <td data-number>{group.downPayments ? formatPaise(group.amountPaise) : <Unavailable />}</td><td data-number><Unavailable /></td>
+              </Link> : <>{group.lender}
+                <span className="block text-xs text-muted-foreground">{journals.unknownLedgers.join(", ")}. Add each as another name of its lender in Settings.</span></>}</td>
+              <td data-number>{pieces.format(group.settlements)}</td>
+              <td data-number>{formatPaise(group.lenderPaise)}</td>
+              <td data-number>{formatPaise(group.paidPaise)}</td>
             </tr>)}
-            {sales.financeGroups.length === 0 && <tr><td colSpan={5} className="text-muted-foreground">No finance sales match these filters.</td></tr>}
+            {journals.groups.length === 0 && <tr><td colSpan={4} className="text-muted-foreground">
+              No finance settlements in Tally journals for these dates. Journals come through the Windows connector on the billing PC; check Tally sync status if you expected some.
+            </td></tr>}
           </ReportTable>
           <div id="finance-transactions" className="scroll-mt-20">
             <div className="mb-2 flex flex-wrap items-center gap-3">
-              <h3 className="font-semibold">{financeLabel ? financeLabel + " transactions" : "Finance transactions"}</h3>
-              {filter.lender && <Link href={reportUrl(filter, "finance", { lender: null, financePage: 1 }, "finance-transactions")} className={linkStyle}>All providers</Link>}
+              <h3 className="font-semibold">{financeLabel ? financeLabel + " settlements" : "Finance settlements"}</h3>
+              {filter.lender && <Link href={reportUrl(filter, "finance", { lender: null, journalPage: 1, financePage: 1 }, "finance-transactions")} className={linkStyle}>All providers</Link>}
             </div>
-            <ReportTable caption="Finance transactions" columns={["Date", "Invoice", "Customer", "Provider", number("Sale amount"), number("Down payment")]}>
+            <ReportTable caption="Finance settlements" columns={["Date", "Journal", "Customer", "Bill", "Provider", number("Lender contribution"), number("Paid by customer")]}>
+              {journals.settlements.map((s) => <tr key={s.journalId}>
+                <td className="whitespace-nowrap">{formatPlainDate(s.date)}</td>
+                <td className="whitespace-nowrap">{s.voucherNo}</td>
+                <td><Link className={linkStyle} href={"/customers/" + s.customerId}>{s.customer}</Link>
+                  <span className="block whitespace-nowrap text-xs text-muted-foreground">{s.mobile}</span></td>
+                <td>{s.bill ? <Link className={linkStyle} href={"/reports/sales/" + s.bill.purchaseId}>{s.bill.billNo}</Link> : <Unavailable />}</td>
+                <td>{s.lenders.map((l) => l.name).join(", ")}</td>
+                <td data-number>{formatPaise(s.lenderPaise)}</td>
+                <td data-number>{formatPaise(s.paidPaise)}</td>
+              </tr>)}
+              {journals.settlements.length === 0 && <tr><td colSpan={7} className="text-muted-foreground">No finance settlements in this view.</td></tr>}
+            </ReportTable>
+            <Pagination {...journals.window} href={(page) => reportUrl(filter, "finance", { journalPage: page }, "finance-transactions")} />
+          </div>
+
+          {sales.financeGroups.length > 0 && <div id="recorded-finance" className="scroll-mt-20 space-y-2">
+            <h3 className="font-semibold">Sales recorded as finance</h3>
+            <p className="text-sm text-muted-foreground">Sales whose bill names a lender, with down payments from saved EMI plans.</p>
+            <ReportTable caption="Sales recorded as finance" columns={["Date", "Invoice", "Customer", "Provider", number("Sale amount"), number("Down payment")]}>
               {sales.finance.map((sale) => <tr key={sale.id}>
                 <td className="whitespace-nowrap">{formatPlainDate(sale.date)}</td>
                 <td><Link className={linkStyle} href={"/reports/sales/" + sale.id}>{sale.billNo}</Link></td>
@@ -151,10 +176,10 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
                 <td data-number>{sale.downPaymentPaise === null ? <Unavailable /> :
                   <Link href={"/emis/" + sale.planId} className={linkStyle}>{formatPaise(sale.downPaymentPaise)}</Link>}</td>
               </tr>)}
-              {sales.finance.length === 0 && <tr><td colSpan={6} className="text-muted-foreground">No finance transactions in this view.</td></tr>}
+              {sales.finance.length === 0 && <tr><td colSpan={6} className="text-muted-foreground">No sales recorded as finance in this view.</td></tr>}
             </ReportTable>
-            <Pagination {...sales.financeWindow} href={(page) => reportUrl(filter, "finance", { financePage: page }, "finance-transactions")} />
-          </div>
+            <Pagination {...sales.financeWindow} href={(page) => reportUrl(filter, "finance", { financePage: page }, "recorded-finance")} />
+          </div>}
         </section>}
 
         {view === "purchases" && supplier && <section id="purchases" aria-labelledby="purchases-heading" className="scroll-mt-20 space-y-4">

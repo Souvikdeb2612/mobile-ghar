@@ -16,6 +16,7 @@ export type ReportFilter = {
   salesPage: number;
   financePage: number;
   purchasePage: number;
+  journalPage: number;
 };
 
 function positiveInteger(raw: unknown): number | null {
@@ -34,6 +35,7 @@ export function reportFilter(params: Record<string, string | string[] | undefine
     salesPage: positiveInteger(params.salesPage) ?? 1,
     financePage: positiveInteger(params.financePage) ?? 1,
     purchasePage: positiveInteger(params.purchasePage) ?? 1,
+    journalPage: positiveInteger(params.journalPage) ?? 1,
   };
 }
 
