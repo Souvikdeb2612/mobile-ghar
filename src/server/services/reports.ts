@@ -1,6 +1,7 @@
-import { and, between, count, desc, eq, ilike, isNull, or, sql, sum } from "drizzle-orm";
+import { and, between, count, desc, eq, ilike, isNotNull, isNull, lte, or, sql, sum } from "drizzle-orm";
 import { isPlainDate, todayIST } from "@/lib/dates";
 import { brandMatcher, findBrandInText } from "@/lib/list-match";
+import { costTotals, saleCost, unitCostsByImei, type UnitCost } from "@/lib/purchase-cost";
 import type { Db } from "../db";
 import { brands, customers, emiPlans, lenders, purchases, tallySources, tallySupplierVouchers } from "../db/schema";
 
@@ -55,6 +56,21 @@ function salesFrom(db: Db) {
     .leftJoin(emiPlans, and(eq(emiPlans.purchaseId, purchases.id), isNull(emiPlans.archivedAt)));
 }
 
+/** Unit costs of phones bought on saved supplier vouchers up to a date, by IMEI. */
+async function unitCosts(db: Db, upTo: string) {
+  const vouchers = await db.select({ id: tallySupplierVouchers.id, voucherDate: tallySupplierVouchers.voucherDate,
+    invoicePaise: tallySupplierVouchers.invoicePaise, items: tallySupplierVouchers.items,
+  }).from(tallySupplierVouchers).where(and(
+    eq(tallySupplierVouchers.status, "saved"), lte(tallySupplierVouchers.voucherDate, upTo),
+    sql`jsonb_path_exists(${tallySupplierVouchers.items}, '$[*].imeis[*]')`,
+  ));
+  return unitCostsByImei(vouchers);
+}
+
+function withCost<T extends { date: string; imei1: string | null; imei2: string | null }>(rows: T[], costs: Map<string, UnitCost[]>) {
+  return rows.map((row) => ({ ...row, costPaise: saleCost(row, costs)?.costPaise ?? null }));
+}
+
 export async function salesReport(db: Db, f: ReportFilter) {
   const pattern = "%" + f.q.replace(/[\\%_]/g, "\\$&") + "%";
   const digits = f.q.replace(/[+\s().-]/g, "");
@@ -70,7 +86,7 @@ export async function salesReport(db: Db, f: ReportFilter) {
   );
   const financeFilter = and(where, eq(purchases.paymentType, "finance"));
   const financeWhere = and(financeFilter, f.lender ? eq(purchases.lenderId, f.lender) : undefined);
-  const [groups, [{ total } = { total: 0 }], financeGroups, [{ total: financeTotal } = { total: 0 }]] = await Promise.all([
+  const [rawGroups, [{ total } = { total: 0 }], financeGroups, [{ total: financeTotal } = { total: 0 }], costs, imeiSales] = await Promise.all([
     db.select({ brandId: purchases.brandId, brand: brands.name,
       pieces: sql<number>`count(*) filter (where ${purchases.isPhone})`.mapWith(Number),
       valuePaise: sum(purchases.amountPaise).mapWith(Number),
@@ -87,7 +103,19 @@ export async function salesReport(db: Db, f: ReportFilter) {
       .where(financeFilter).groupBy(purchases.lenderId, lenders.name).orderBy(lenders.name),
     db.select({ total: count() }).from(purchases).innerJoin(customers, eq(customers.id, purchases.customerId))
       .leftJoin(brands, eq(brands.id, purchases.brandId)).where(financeWhere),
+    unitCosts(db, f.to),
+    db.select({ brandId: purchases.brandId, date: purchases.purchaseDate, imei1: purchases.imei1, imei2: purchases.imei2,
+      amountPaise: purchases.amountPaise,
+    }).from(purchases).innerJoin(customers, eq(customers.id, purchases.customerId))
+      .leftJoin(brands, eq(brands.id, purchases.brandId)).where(and(where, isNotNull(purchases.imei1))),
   ]);
+  const byBrand = new Map<number | null, typeof imeiSales>();
+  for (const sale of imeiSales) {
+    const list = byBrand.get(sale.brandId) ?? [];
+    list.push(sale);
+    byBrand.set(sale.brandId, list);
+  }
+  const groups = rawGroups.map((group) => ({ ...group, ...costTotals(byBrand.get(group.brandId) ?? [], costs) }));
   const salesWindow = windowFor(total, f.salesPage);
   const financeWindow = windowFor(financeTotal, f.financePage);
   const [sales, finance] = await Promise.all([
@@ -96,7 +124,7 @@ export async function salesReport(db: Db, f: ReportFilter) {
     salesFrom(db).where(financeWhere).orderBy(desc(purchases.purchaseDate), desc(purchases.id))
       .limit(financeWindow.pageSize).offset(financeWindow.offset),
   ]);
-  return { groups, sales, salesWindow, financeGroups, finance, financeWindow };
+  return { groups, sales: withCost(sales, costs), salesWindow, financeGroups, finance, financeWindow };
 }
 
 export async function reportSale(db: Db, id: number) {
@@ -106,7 +134,7 @@ export async function reportSale(db: Db, id: number) {
     eq(purchases.customerId, sale.customerId), eq(purchases.billNo, sale.billNo),
     eq(purchases.purchaseDate, sale.date), isNull(purchases.archivedAt),
   )).orderBy(purchases.id);
-  return { sale, lines };
+  return { sale, lines: withCost(lines, await unitCosts(db, sale.date)) };
 }
 
 export async function reportBrands(db: Db) {

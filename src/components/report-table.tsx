@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { formatPaise } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 export function ReportTable({ caption, columns, children }: {
@@ -26,4 +27,10 @@ export function ReportTable({ caption, columns, children }: {
 
 export function Unavailable() {
   return <span className="text-muted-foreground"><span aria-hidden>—</span><span className="sr-only">Unavailable</span></span>;
+}
+
+/** A profit, or a loss shown with a minus sign in the destructive colour. */
+export function ProfitAmount({ paise }: { paise: number }) {
+  if (paise >= 0) return <>{formatPaise(paise)}</>;
+  return <span className="text-destructive">−{formatPaise(-paise)}<span className="sr-only"> loss</span></span>;
 }

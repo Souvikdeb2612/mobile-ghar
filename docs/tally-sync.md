@@ -14,7 +14,7 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 
 - Admins can open **Dashboard → Business reports**. The shared date and search filters apply to Sales, Finance and Purchases. Select a brand or finance provider to drill down, then select an invoice to see its details.
 - After installing the matching Windows connector, supplier purchase vouchers start catching up from the existing company's **Sync from** date. **Imports → Tally sync** shows supplier purchase contact, saved vouchers and review reasons separately. Verify a known supplier voucher by comparing its supplier reference, item quantities, item values and invoice total against Tally.
-- Sales shows recorded sale amounts and counts recorded phones. Finance shows down payments saved in EMI plans. Purchase cost, profit and lender contribution need confirmed Tally mappings. Supplier item values and invoice totals are shown separately.
+- Sales shows recorded sale amounts and counts recorded phones. A sold phone's purchase cost is its share of the supplier purchase invoice in Tally with the same IMEI, GST included, and profit / loss counts only those phones; the brand table says how many pieces have a cost. A phone gets a cost only if its IMEI is on the supplier purchase voucher in Tally (as a batch or serial number) and that voucher was synced. Finance shows down payments saved in EMI plans. Lender contribution needs a confirmed Tally mapping. Supplier item values and invoice totals are shown separately.
 
 ## Finance and cash on customer pages
 

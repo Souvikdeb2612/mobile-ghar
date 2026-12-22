@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { EmptyState, PageHeader, Pagination } from "@/components/page";
-import { ReportTable, Unavailable } from "@/components/report-table";
+import { ProfitAmount, ReportTable, Unavailable } from "@/components/report-table";
 import { buttonVariants } from "@/components/ui/button";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
 import { formatDateTime, formatPlainDate } from "@/lib/dates";
@@ -71,22 +71,24 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <section id="sales" aria-labelledby="sales-heading" className="scroll-mt-20 space-y-4">
           <div>
             <h2 id="sales-heading" className="text-xl font-semibold tracking-tight">Sales data</h2>
-            <p className="text-sm text-muted-foreground">Pieces count recorded phones. Cost and profit need an agreed Tally valuation.</p>
+            <p className="text-sm text-muted-foreground">Pieces count recorded phones. Purchase cost comes from the supplier purchase in Tally with the same IMEI, including GST. Profit / loss counts only those phones.</p>
           </div>
-          <ReportTable caption="Sales by brand" columns={["Brand", number("Pieces sold"), number("Recorded sales"), number("Purchase cost"), number("Profit / loss")]}>
+          <ReportTable caption="Sales by brand" columns={["Brand", number("Pieces sold"), number("Recorded sales"), number("Purchase cost incl. GST"), number("Profit / loss")]}>
             {sales.groups.map((group) => <tr key={group.brandId ?? "unknown"}>
               <td><Link className={linkStyle} href={reportUrl(filter, { brand: group.brandId ?? "unknown", salesPage: 1, financePage: 1, purchasePage: 1 }, "sales-transactions")}>
                 {group.brand ?? "Unassigned"}
               </Link></td>
               <td data-number>{pieces.format(group.pieces)}</td><td data-number>{formatPaise(group.valuePaise)}</td>
-              <td data-number><Unavailable /></td><td data-number><Unavailable /></td>
+              <td data-number>{group.costedPieces ? <>{formatPaise(group.costPaise)}
+                <span className="block text-xs text-muted-foreground">{pieces.format(group.costedPieces)} of {pieces.format(group.pieces)} pieces</span></> : <Unavailable />}</td>
+              <td data-number>{group.costedPieces ? <ProfitAmount paise={group.profitPaise} /> : <Unavailable />}</td>
             </tr>)}
             {sales.groups.length === 0 && <tr><td colSpan={5} className="text-muted-foreground">No sales match these filters.</td></tr>}
           </ReportTable>
 
           <div id="sales-transactions" className="scroll-mt-20">
             <h3 className="mb-2 font-semibold">Sales transactions</h3>
-            <ReportTable caption="Sales transactions" columns={["Date", "Invoice", "Customer", "Item", "IMEI", number("Recorded line amount")]}>
+            <ReportTable caption="Sales transactions" columns={["Date", "Invoice", "Customer", "Item", "IMEI", number("Recorded line amount"), number("Purchase cost incl. GST"), number("Profit / loss")]}>
               {sales.sales.map((sale) => <tr key={sale.id}>
                 <td className="whitespace-nowrap">{formatPlainDate(sale.date)}</td>
                 <td><Link className={linkStyle} href={"/reports/sales/" + sale.id}>{sale.billNo}</Link></td>
@@ -95,8 +97,10 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
                 <td>{[sale.brand, sale.model, sale.variant].filter(Boolean).join(" · ") || <Unavailable />}</td>
                 <td className="whitespace-nowrap font-mono text-xs">{sale.imei1 || <Unavailable />}</td>
                 <td data-number>{formatPaise(sale.amountPaise)}</td>
+                <td data-number>{sale.costPaise === null ? <Unavailable /> : formatPaise(sale.costPaise)}</td>
+                <td data-number>{sale.costPaise === null ? <Unavailable /> : <ProfitAmount paise={sale.amountPaise - sale.costPaise} />}</td>
               </tr>)}
-              {sales.sales.length === 0 && <tr><td colSpan={6} className="text-muted-foreground">No customer sales in this view.</td></tr>}
+              {sales.sales.length === 0 && <tr><td colSpan={8} className="text-muted-foreground">No customer sales in this view.</td></tr>}
             </ReportTable>
             <Pagination {...sales.salesWindow} href={(page) => reportUrl(filter, { salesPage: page }, "sales-transactions")} />
           </div>

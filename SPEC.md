@@ -175,7 +175,7 @@ Several rules are still open. See section 9. Keep each one a setting, not hard-c
 | Action | Admin | Staff |
 | --- | :-: | :-: |
 | View dashboard, search, view customers, purchases and EMIs | ✓ | ✓ |
-| View business reports, including supplier purchase values | ✓ | — |
+| View business reports, including supplier purchase values and IMEI-matched purchase cost and profit | ✓ | — |
 | Add or edit customers, purchases and EMIs; update paid amounts | ✓ | ✓ |
 | Send an EMI reminder to one customer | ✓ | ✓ |
 | Issue and redeem vouchers | ✓ | ✓ |
@@ -232,7 +232,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 ## 4. Out of scope (quote separately if asked)
 
 - Live or automatic sync with TallyPrime, and writing anything to Tally.
-- Stock and inventory, supplier payments and due dates, finance settlement reconciliation, profit reports.
+- Stock and inventory, supplier payments and due dates, finance settlement reconciliation, profit reports beyond the IMEI-matched purchase cost and profit in Business reports (`docs/decisions.md`, 2026-12-22).
 - GST billing or invoicing, which stays in TallyPrime.
 - A Hindi, Bengali or Assamese interface (messages can still use those languages).
 - SMS (DLT), RCS, Click-to-WhatsApp ads, and exporting customer groups for Meta ads.

@@ -11,7 +11,7 @@ const company = "Report Store";
 const stock = {
   guid: "purchase-712", revision: 1, date, voucherNo: "P/712", supplierReference: "SUP/712",
   supplier: "Test Supplier", cancelled: false, gross: 23600,
-  items: [{ name: "Vivo Y21", quantity: 2, rate: 10000, value: 20000, imeis: [] }],
+  items: [{ name: "Vivo Y21", quantity: 2, rate: 10000, value: 20000, imeis: [] as string[] }],
 };
 
 let ctx: TestContext;
@@ -79,4 +79,23 @@ it("reports recorded phone sales and saved down payments with customer and invoi
   expect(filtered.financeGroups).toMatchObject([{ lender: "Bajaj Finance", downPayments: 1, amountPaise: 400_000 }]);
   expect(filtered.finance).toMatchObject([{ customer: "Test Buyer", billNo: "S/01", downPaymentPaise: 400_000 }]);
   expect(await reportSale(ctx.db, financed!.id)).toMatchObject({ sale: { billNo: "S/01" }, lines: [{ id: financed!.id }, { id: cash!.id }] });
+});
+
+it("costs sold phones from the supplier purchase with the same IMEI, GST included", async () => {
+  const imei = "352099001761481";
+  expect(await supplierSync({ ...stock, guid: "purchase-713", voucherNo: "P/713", gross: 23600,
+    items: [{ name: "Galaxy cost demo", quantity: 2, rate: 10000, value: 20000, imeis: [imei, "490154203237518"] }] }))
+    .toMatchObject({ saved: 1 });
+  const [buyer] = await ctx.db.insert(customers).values({ name: "Cost Buyer", mobile: "+919000099777" }).returning();
+  const [sold, other] = await ctx.db.insert(purchases).values([
+    { customerId: buyer!.id, brandId: ctx.brandId, purchaseDate: date, amountPaise: 1_300_000,
+      model: "Galaxy cost demo", imei1: imei, billNo: "S/02", paymentType: "cash" },
+    { customerId: buyer!.id, brandId: ctx.brandId, purchaseDate: date, amountPaise: 900_000,
+      model: "Galaxy older stock", imei1: "356938035643809", billNo: "S/02", paymentType: "cash" },
+  ]).returning();
+
+  const report = await salesReport(ctx.db, reportFilter({ q: "+919000099777" }, date));
+  expect(report.groups).toMatchObject([{ brand: "Samsung", pieces: 2, costedPieces: 1, costPaise: 1_180_000, profitPaise: 120_000 }]);
+  expect(report.sales).toMatchObject([{ id: other!.id, costPaise: null }, { id: sold!.id, costPaise: 1_180_000 }]);
+  expect((await reportSale(ctx.db, sold!.id))?.lines).toMatchObject([{ costPaise: 1_180_000 }, { costPaise: null }]);
 });

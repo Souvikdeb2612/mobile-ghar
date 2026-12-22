@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page";
-import { ReportTable, Unavailable } from "@/components/report-table";
+import { ProfitAmount, ReportTable, Unavailable } from "@/components/report-table";
 import { buttonVariants } from "@/components/ui/button";
 import { formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
@@ -27,12 +27,15 @@ export default async function ReportSalePage({ params }: PageProps<"/reports/sal
         <div><dt className="text-xs text-muted-foreground">Payment</dt><dd>{sale.payment === "finance" ? sale.lender ?? "Finance" : "Cash / bank"}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Recorded sale total</dt><dd className="font-semibold tabular-nums">{formatPaise(lines.reduce((total, line) => total + line.amountPaise, 0))}</dd></div>
       </dl>
-      <ReportTable caption="Sale items" columns={["Brand", "Model", "Variant and colour", "IMEI", { label: "Recorded amount", number: true }]}>
+      <ReportTable caption="Sale items" columns={["Brand", "Model", "Variant and colour", "IMEI", { label: "Recorded amount", number: true },
+        { label: "Purchase cost incl. GST", number: true }, { label: "Profit / loss", number: true }]}>
         {lines.map((line) => <tr key={line.id}>
           <td>{line.brand ?? <Unavailable />}</td><td>{line.model ?? <Unavailable />}</td>
           <td>{[line.variant, line.colour].filter(Boolean).join(" · ") || <Unavailable />}</td>
           <td className="font-mono text-xs">{[line.imei1, line.imei2].filter(Boolean).join(" / ") || <Unavailable />}</td>
           <td data-number>{formatPaise(line.amountPaise)}</td>
+          <td data-number>{line.costPaise === null ? <Unavailable /> : formatPaise(line.costPaise)}</td>
+          <td data-number>{line.costPaise === null ? <Unavailable /> : <ProfitAmount paise={line.amountPaise - line.costPaise} />}</td>
         </tr>)}
       </ReportTable>
       {sale.planId && <Link className={buttonVariants({ variant: "outline" })} href={"/emis/" + sale.planId}>Open EMI plan</Link>}
