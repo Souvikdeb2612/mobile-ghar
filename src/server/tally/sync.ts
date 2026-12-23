@@ -6,7 +6,7 @@ import { ledgerKind } from "@/lib/import-values";
 import { journalIssue, ledgerMatchKey } from "@/lib/payment-split";
 import { normaliseMobile } from "@/lib/phone";
 import { assertCan, SYSTEM_ACTOR, type Actor } from "../actor";
-import { audit } from "../audit";
+import { audit, diff } from "../audit";
 import type { Db, Tx } from "../db";
 import { emiPlans, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "../db/schema";
 import { friendlyDbError, UserError } from "../errors";
@@ -16,7 +16,6 @@ import { flattenTallyBills, parseVariant } from "../imports/tally";
 import { purchaseAuditView, setPurchaseArchived } from "../services/purchases";
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
-const supplierConflict = "Conflicting versions. Re-save the purchase voucher in Tally.";
 const journalConflict = "Conflicting versions. Re-save the journal in Tally.";
 const field = (length: number) => z.string().trim().max(length).refine((s) => !s.includes("\0"));
 const companyName = field(200).refine((s) => !!s && !/[\r\n]/.test(s));
@@ -212,27 +211,47 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
   return status;
 }
 
+type SupplierDetails = Pick<typeof tallySupplierVouchers.$inferInsert,
+  "status" | "issue" | "voucherNo" | "supplierReference" | "voucherDate" | "supplier" | "invoicePaise" | "items">;
+
+/** What changed on a saved supplier voucher, for the activity log. Items list only the lines and fields that changed. */
+function supplierChanges(old: SupplierDetails, next: SupplierDetails) {
+  const header = ({ status, issue, voucherNo, supplierReference, voucherDate, supplier, invoicePaise }: SupplierDetails) =>
+    ({ status, issue, voucherNo, supplierReference, voucherDate, supplier, invoicePaise });
+  // Fields are picked by name: jsonb doesn't keep the order they were saved in.
+  const line = (item?: SupplierDetails["items"][number]) => ({
+    name: item?.name, quantity: item?.quantity, ratePaise: item?.ratePaise, amountPaise: item?.amountPaise, imeis: item?.imeis,
+  });
+  const changes = diff(header(old), header(next)) ?? { before: {}, after: {} };
+  const lines = Array.from({ length: Math.max(old.items.length, next.items.length) }, (_, i) => ({
+    line: i + 1, change: diff(line(old.items[i]), line(next.items[i])),
+  })).filter((l) => l.change);
+  if (lines.length) {
+    changes.before.items = lines.map((l) => ({ line: l.line, ...l.change!.before }));
+    changes.after.items = lines.map((l) => ({ line: l.line, ...l.change!.after }));
+  }
+  return changes;
+}
+
+/**
+ * Tally is the source and one PC reads it, so the latest read wins even when Tally kept the same
+ * revision. Only an older revision is ignored. The activity log keeps what changed.
+ */
 async function acceptSupplierVoucher(tx: Tx, sourceId: number, v: z.infer<typeof supplierVoucher>) {
   const [old] = await tx.select().from(tallySupplierVouchers).where(and(
     eq(tallySupplierVouchers.sourceId, sourceId), eq(tallySupplierVouchers.guid, v.guid),
   ));
   const digest = hash(JSON.stringify(v));
-  if (old && (old.revision > v.revision || (old.digest === digest
-    && (old.status !== "review" || old.issue === supplierConflict)))) return "unchanged";
-  const conflict = old && old.revision === v.revision && old.digest !== digest;
+  if (old && (old.revision > v.revision || (old.digest === digest && old.status !== "review"))) return "unchanged";
   let issue: string | null = null;
-  if (conflict) issue = supplierConflict;
-  else if (!v.cancelled && (!v.voucherNo || !v.supplier || v.gross === null)) {
+  if (!v.cancelled && (!v.voucherNo || !v.supplier || v.gross === null)) {
     issue = "Check supplier, voucher number and total in Tally.";
   } else if (!v.cancelled && (!v.items.length || v.items.some((item) => !item.name || !item.quantity || item.value === null))) {
     issue = "Check item names, quantities and values in Tally.";
   }
   const status = issue ? "review" : v.cancelled ? "cancelled" : "saved";
   const paise = (rupees: number | null) => rupees === null ? null : Math.round(rupees * 100);
-  const snapshot = conflict ? {
-    digest: old.digest, voucherNo: old.voucherNo, supplierReference: old.supplierReference,
-    voucherDate: old.voucherDate, supplier: old.supplier, invoicePaise: old.invoicePaise, items: old.items,
-  } : {
+  const snapshot = {
     digest,
     voucherNo: v.voucherNo || (v.cancelled ? old?.voucherNo ?? "" : ""),
     supplierReference: v.supplierReference || (v.cancelled ? old?.supplierReference ?? null : null),
@@ -249,8 +268,10 @@ async function acceptSupplierVoucher(tx: Tx, sourceId: number, v: z.infer<typeof
     .onConflictDoUpdate({
       target: [tallySupplierVouchers.sourceId, tallySupplierVouchers.guid], set: { ...values, updatedAt: new Date() },
     }).returning();
+  const changes = old && supplierChanges(old, values);
   await audit(tx, SYSTEM_ACTOR, { action: "tally.purchase." + status, entity: "tally_supplier_voucher", entityId: row!.id,
-    after: { sourceId, revision: v.revision, status } });
+    before: old ? { revision: old.revision, ...changes?.before } : null,
+    after: { sourceId, revision: v.revision, status, ...changes?.after } });
   return status;
 }
 

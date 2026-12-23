@@ -1,7 +1,7 @@
-import { count } from "drizzle-orm";
+import { count, desc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { POST } from "@/app/api/tally/sync/route";
-import { customers, emiPlans, purchases } from "@/server/db/schema";
+import { auditLog, customers, emiPlans, purchases, tallySupplierVouchers } from "@/server/db/schema";
 import { reportBrands, reportFilter, reportSale, reportSupplierVoucher, salesReport, supplierReport } from "@/server/services/reports";
 import { pairCompany } from "@/server/tally/sync";
 import { freshDatabase, type TestContext } from "../support/db";
@@ -10,7 +10,7 @@ const date = "2026-11-06";
 const company = "Report Store";
 const stock = {
   guid: "purchase-712", revision: 1, date, voucherNo: "P/712", supplierReference: "SUP/712",
-  supplier: "Test Supplier", cancelled: false, gross: 23600,
+  supplier: "Test Supplier", cancelled: false, gross: 23600 as number | null,
   items: [{ name: "Vivo Y21", quantity: 2, rate: 10000, value: 20000, imeis: [] as string[] }],
 };
 
@@ -50,14 +50,53 @@ it("reconciles supplier vouchers separately from sales and updates reports on ne
   expect(await supplierSync(stock)).toMatchObject({ unchanged: 1 });
   expect((await supplierReport(ctx.db, f, brandList)).vouchers).toMatchObject([{ id, invoicePaise: 2400000 }]);
 
-  expect(await supplierSync({ ...stock, revision: 2, gross: 25000 })).toMatchObject({ review: 1 });
-  expect(await supplierSync({ ...stock, revision: 2, gross: 24000 })).toMatchObject({ unchanged: 1 });
-  expect((await supplierReport(ctx.db, f, brandList)).groups).toHaveLength(0);
+  // The latest read wins when Tally keeps the same revision.
+  expect(await supplierSync({ ...stock, revision: 2, gross: 25000 })).toMatchObject({ saved: 1 });
+  expect((await supplierReport(ctx.db, f, brandList)).vouchers).toMatchObject([{ id, invoicePaise: 2500000, status: "saved" }]);
+  expect(await supplierSync({ ...stock, revision: 1, gross: 26000 })).toMatchObject({ unchanged: 1 });
+  expect((await supplierReport(ctx.db, f, brandList)).vouchers).toMatchObject([{ id, invoicePaise: 2500000 }]);
 
   expect(await supplierSync({ ...stock, revision: 3, cancelled: true, supplier: "", items: [] })).toMatchObject({ cancelled: 1 });
   const cancelled = await supplierReport(ctx.db, f, brandList);
   expect(cancelled.groups).toHaveLength(0);
   expect(cancelled.vouchers).toMatchObject([{ id, supplier: "Test Supplier", status: "cancelled" }]);
+});
+
+it("logs what changed on a supplier voucher re-read at the same revision", async () => {
+  const voucher = { ...stock, guid: "same-revision", items: [
+    { name: "Vivo Y21", quantity: 1, rate: 10000, value: 10000, imeis: ["352099005000014"] },
+    { name: "Vivo Y21", quantity: 1, rate: 10000, value: 10000, imeis: ["352099005000022"] },
+  ] };
+  await supplierSync(voucher);
+  const reread = { ...voucher, voucherNo: "P/713", items: [voucher.items[0]!, { ...voucher.items[1]!, rate: 9999 }] };
+  expect(await supplierSync(reread)).toMatchObject({ saved: 1 });
+  expect(await supplierSync(reread)).toMatchObject({ unchanged: 1 });
+  const [entry] = await ctx.db.select().from(auditLog).where(eq(auditLog.entity, "tally_supplier_voucher"))
+    .orderBy(desc(auditLog.id)).limit(1);
+  expect(entry!.before).toEqual({ revision: 1, voucherNo: "P/712", items: [{ line: 2, ratePaise: 1000000 }] });
+  expect(entry!.after).toEqual({ sourceId: expect.any(Number), revision: 1, status: "saved",
+    voucherNo: "P/713", items: [{ line: 2, ratePaise: 999900 }] });
+});
+
+it("clears supplier vouchers held as conflicting before the latest read won, and still holds incomplete ones", async () => {
+  const held = async (guid: string) => {
+    await supplierSync({ ...stock, guid });
+    const row = eq(tallySupplierVouchers.guid, guid);
+    await ctx.db.update(tallySupplierVouchers).set({ status: "review",
+      issue: "Conflicting versions. Re-save the purchase voucher in Tally." }).where(row);
+    return async () => (await ctx.db.select().from(tallySupplierVouchers).where(row))[0];
+  };
+  const same = await held("held-same");
+  expect(await supplierSync({ ...stock, guid: "held-same" })).toMatchObject({ saved: 1 });
+  expect(await same()).toMatchObject({ status: "saved", issue: null, voucherNo: "P/712" });
+
+  const different = await held("held-different");
+  expect(await supplierSync({ ...stock, guid: "held-different", voucherNo: "P/900" })).toMatchObject({ saved: 1 });
+  expect(await different()).toMatchObject({ status: "saved", issue: null, voucherNo: "P/900" });
+
+  expect(await supplierSync({ ...stock, guid: "held-different", gross: null })).toMatchObject({ review: 1 });
+  expect(await different()).toMatchObject({ status: "review", issue: "Check supplier, voucher number and total in Tally." });
+  expect(await supplierSync({ ...stock, guid: "held-different" })).toMatchObject({ saved: 1 });
 });
 
 it("reports recorded phone sales and saved down payments with customer and invoice drill-down", async () => {
