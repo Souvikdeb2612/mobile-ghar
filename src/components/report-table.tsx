@@ -32,5 +32,5 @@ export function Unavailable() {
 /** A profit, or a loss shown with a minus sign in the destructive colour. */
 export function ProfitAmount({ paise }: { paise: number }) {
   if (paise >= 0) return <>{formatPaise(paise)}</>;
-  return <span className="text-destructive">−{formatPaise(-paise)}<span className="sr-only"> loss</span></span>;
+  return <span className="whitespace-nowrap text-destructive">−{formatPaise(-paise)}<span className="sr-only"> loss</span></span>;
 }
