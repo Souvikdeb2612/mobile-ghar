@@ -154,6 +154,10 @@ test("admin pairs billing PC, sees contact, revokes key without a PC browser ses
   await vouchers.getByRole("link", { name: "P/712" }).click();
   await expect(page.getByRole("table", { name: "Supplier voucher items" }).getByText("Vivo Y21")).toBeVisible();
   await page.goto("/imports/tally");
+  await page.getByLabel("Read supplier purchases from").fill("2025-01-15");
+  await page.getByRole("button", { name: "Save start date" }).click();
+  await expect(page.getByText(/Supplier purchases from 15 Jan 2025/)).toBeVisible();
+  expect(await (await request.get(url, { headers })).json()).toMatchObject({ startDate: "2025-01-15" });
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(page.getByText(/Disconnected/)).toBeVisible();

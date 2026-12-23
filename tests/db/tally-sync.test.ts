@@ -2,11 +2,11 @@ import { execFileSync } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET, POST } from "@/app/api/tally/sync/route";
-import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources } from "@/server/db/schema";
+import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers } from "@/server/db/schema";
 import { journalFinanceReport } from "@/server/services/finance-report";
 import { customerPayments } from "@/server/services/payments";
 import { reportFilter } from "@/server/services/reports";
-import { changeKey, pairCompany } from "@/server/tally/sync";
+import { changeKey, pairCompany, setPurchaseStart } from "@/server/tally/sync";
 import { freshDatabase, type TestContext } from "../support/db";
 import { fakeImei } from "../support/tally";
 
@@ -44,12 +44,50 @@ describe("Tally connector", () => {
     await expect(pairCompany(t.db, t.staff, "Other", start)).rejects.toThrow();
     await expect(pairCompany(t.db, t.admin, "demo", start)).rejects.toThrow();
     expect((await GET(request("bad"))).status).toBe(401);
-    expect(await (await GET(request(token))).json()).toMatchObject({ company, startDate: start });
+    expect(await (await GET(request(token))).json()).toMatchObject({ company, startDate: "2026-04-01" });
     expect((await POST(request(token, { company: "Other", sales: [] }))).status).toBe(400);
     expect((await POST(request(token, { company, sales: [{}] }))).status).toBe(400);
-    expect((await POST(request(token, { company, sales: [{ ...invoice, date: "2026-10-31" }] }))).status).toBe(400);
+    expect((await POST(request(token, { company, sales: [{ ...invoice, date: "2026-03-31" }] }))).status).toBe(400);
     expect(JSON.stringify(await t.db.select().from(tallySources))).not.toContain(token);
     expect(JSON.stringify(await t.db.select().from(auditLog))).not.toContain(token);
+  });
+
+  it("reads supplier purchases from an earlier date without saving older sales or journals", async () => {
+    const day = "2026-10-31";
+    const voucher = { guid: "old-stock", revision: 1, date: day, voucherNo: "P/1", supplierReference: "", supplier: "Test Supplier",
+      cancelled: false, gross: 11800, items: [{ name: "Vivo Y19", quantity: 1, rate: 10000, value: 10000, imeis: [fakeImei()] }] };
+    const post = async (body: object) => {
+      const response = await POST(request(token, { company, ...body }));
+      return response.status === 200 ? response.json() : response.status;
+    };
+    // Older sales and journals are counted, so the connector moves on, even if they couldn't be read.
+    expect(await post({ sales: [{ ...invoice, date: day }, { date: day, junk: true }] })).toEqual({ saved: 0, cancelled: 0, review: 0, unchanged: 2 });
+    expect(await post({ journals: [{ ...connectorJournal, date: day }] })).toEqual({ saved: 0, cancelled: 0, review: 0, unchanged: 1 });
+    expect(await t.db.select().from(tallyReceipts)).toEqual([]);
+    expect(await t.db.select().from(tallyJournals)).toEqual([]);
+    expect(await t.db.select().from(customers)).toEqual([]);
+
+    expect(await post({ supplierPurchases: [voucher, { ...voucher, guid: "unreadable", supplier: 5 }] }))
+      .toEqual({ saved: 1, cancelled: 0, review: 1, unchanged: 0 });
+    expect(await t.db.select().from(tallySupplierVouchers)).toMatchObject([{ guid: "old-stock", voucherDate: day, status: "saved" }]);
+    // Current vouchers that can't be read still stop the sync.
+    expect(await post({ supplierPurchases: [{ ...voucher, date: start, supplier: 5 }] })).toBe(400);
+    expect(await post({ supplierPurchases: [{ ...voucher, date: "2026-03-31" }] })).toBe(400);
+  });
+
+  it("lets admins move the supplier purchase date, but not past the sales date", async () => {
+    const [source] = await t.db.select().from(tallySources);
+    const id = source!.id;
+    expect(source).toMatchObject({ startDate: start, purchaseStartDate: "2026-04-01" });
+    await expect(setPurchaseStart(t.db, t.staff, id, "2026-01-01")).rejects.toThrow();
+    for (const bad of ["2026-11-02", "1999-12-31", "not a date"]) {
+      await expect(setPurchaseStart(t.db, t.admin, id, bad)).rejects.toThrow();
+    }
+    await setPurchaseStart(t.db, t.admin, id, "2026-01-01");
+    expect(await (await GET(request(token))).json()).toMatchObject({ startDate: "2026-01-01" });
+    const entries = await t.db.select().from(auditLog).where(eq(auditLog.action, "tally.purchase_start_changed"));
+    expect(entries).toMatchObject([{ before: { purchaseStartDate: "2026-04-01" }, after: { purchaseStartDate: "2026-01-01" } }]);
+    await setPurchaseStart(t.db, t.admin, id, "2026-04-01");
   });
 
   it("imports a real connector payload exactly once, applies corrections, ignores stale replays", async () => {
@@ -253,7 +291,7 @@ describe("Tally payment journals", () => {
     ] };
     expect(await sendJournals(unbalanced)).toMatchObject({ review: 1 });
     expect((await t.db.select().from(tallyJournals).where(eq(tallyJournals.guid, "unbalanced")))[0]?.issue).toMatch(/don't match/);
-    expect((await POST(request(token, { company, journals: [{ ...connectorJournal, guid: "early", date: "2026-10-31" }] }))).status).toBe(400);
+    expect((await POST(request(token, { company, journals: [{ ...connectorJournal, guid: "early", date: "2026-03-31" }] }))).status).toBe(400);
   });
 
   it("hides a ledger shared by several customers and fills in the ledger for bills synced before it was kept", async () => {

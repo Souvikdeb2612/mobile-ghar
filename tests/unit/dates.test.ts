@@ -3,6 +3,7 @@ import {
   addDays,
   addMonthsClamped,
   diffDays,
+  financialYearStart,
   formatDateTime,
   formatPlainDate,
   isPlainDate,
@@ -14,6 +15,13 @@ import {
 } from "@/lib/dates";
 
 describe("plain dates", () => {
+  it("starts the financial year on 1 April", () => {
+    expect(financialYearStart("2026-12-01")).toBe("2026-04-01");
+    expect(financialYearStart("2026-04-01")).toBe("2026-04-01");
+    expect(financialYearStart("2026-03-31")).toBe("2025-04-01");
+  });
+
+
   it("clamps to the month's last day", () => {
     expect(addMonthsClamped("2026-01-31", 1)).toBe("2026-02-28");
     expect(addMonthsClamped("2028-01-31", 1)).toBe("2028-02-29");

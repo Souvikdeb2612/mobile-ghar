@@ -147,7 +147,7 @@ export async function supplierReport(db: Db, f: ReportFilter, brandList: Awaited
   const [vouchers, sources] = await Promise.all([
     db.select().from(tallySupplierVouchers).where(between(tallySupplierVouchers.voucherDate, f.from, f.to))
       .orderBy(desc(tallySupplierVouchers.voucherDate), desc(tallySupplierVouchers.id)),
-    db.select({ company: tallySources.company, start: tallySources.startDate,
+    db.select({ company: tallySources.company, start: tallySources.purchaseStartDate,
       lastSale: tallySources.lastSyncAt, lastPurchase: tallySources.lastPurchaseSyncAt,
       connected: sql<boolean>`${tallySources.tokenHash} is not null`,
     }).from(tallySources).orderBy(tallySources.company),

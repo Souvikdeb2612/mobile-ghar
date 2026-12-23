@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { ActionForm, SubmitButton, TextField } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { manageConnection } from "./actions";
+import { manageConnection, savePurchaseStartAction } from "./actions";
 
 export function ConnectionForm({ id, today, active }: { id?: number; today?: string; active?: boolean }) {
   const [pending, start] = useTransition();
@@ -48,5 +49,16 @@ export function ConnectionForm({ id, today, active }: { id?: number; today?: str
         </div>
       )}
     </form>
+  );
+}
+
+export function PurchaseStartForm({ id, start, latest }: { id: number; start: string; latest: string }) {
+  return (
+    <ActionForm action={savePurchaseStartAction} successToast="Start date saved.">
+      <input type="hidden" name="id" value={id} />
+      <TextField name="purchaseStart" label="Read supplier purchases from" type="date" required min="2000-01-01" max={latest}
+        defaultValue={start} hint="Go back far enough to cover phones still in stock, so their sales show a profit. The billing PC reads one older day every five minutes." />
+      <SubmitButton variant="outline">Save start date</SubmitButton>
+    </ActionForm>
   );
 }

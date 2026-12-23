@@ -677,6 +677,8 @@ export const tallySources = pgTable("tally_sources", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   company: text("company").notNull(),
   startDate: plainDate("start_date").notNull(),
+  // Supplier purchases go back further than sales, to cost phones already in stock. Never after startDate.
+  purchaseStartDate: plainDate("purchase_start_date").notNull(),
   tokenHash: text("token_hash").unique(),
   lastSyncAt: tstz("last_sync_at"),
   lastPurchaseSyncAt: tstz("last_purchase_sync_at"),

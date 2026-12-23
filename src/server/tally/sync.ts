@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { z } from "zod";
-import { todayIST } from "@/lib/dates";
+import { financialYearStart, todayIST } from "@/lib/dates";
 import { ledgerKind } from "@/lib/import-values";
 import { journalIssue, ledgerMatchKey } from "@/lib/payment-split";
 import { normaliseMobile } from "@/lib/phone";
@@ -10,6 +10,7 @@ import { audit, diff } from "../audit";
 import type { Db, Tx } from "../db";
 import { emiPlans, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "../db/schema";
 import { friendlyDbError, UserError } from "../errors";
+import { log } from "../log";
 import { autoMap } from "../imports/fields";
 import { applyConnectedSale, BUYER_MOBILE_REVIEW } from "../imports/process";
 import { flattenTallyBills, parseVariant } from "../imports/tally";
@@ -76,6 +77,40 @@ export const batch = z.union([
   z.strictObject({ company: companyName, supplierPurchases: z.array(supplierVoucher).max(25) }),
   z.strictObject({ company: companyName, journals: z.array(journal).max(25) }),
 ]);
+
+const datedRow = z.looseObject({ date: z.iso.date() });
+
+/**
+ * The connector has one start date for everything it reads, so it gets the supplier purchase date and
+ * also sends sales and journals from before the sales date. Those are dropped here, unread and unsaved.
+ * An old supplier voucher that can't be read is passed over too: refusing it would stop the connector
+ * at that day and hold up current journals.
+ */
+export function dropBackfill(source: Pick<Source, "id" | "startDate" | "purchaseStartDate">, payload: unknown) {
+  const skipped = { unchanged: 0, review: 0 };
+  if (typeof payload !== "object" || payload === null) return { payload, skipped };
+  const out: Record<string, unknown> = { ...payload };
+  const old = (row: unknown) => {
+    const dated = datedRow.safeParse(row);
+    return dated.success && dated.data.date >= source.purchaseStartDate && dated.data.date < source.startDate;
+  };
+  for (const kind of ["sales", "journals"]) {
+    const rows = out[kind];
+    if (!Array.isArray(rows)) continue;
+    const kept = rows.filter((row) => !old(row));
+    skipped.unchanged += rows.length - kept.length;
+    out[kind] = kept;
+  }
+  if (Array.isArray(out.supplierPurchases)) {
+    const rows = out.supplierPurchases;
+    const kept = rows.filter((row) => !old(row) || supplierVoucher.safeParse(row).success);
+    skipped.review = rows.length - kept.length;
+    out.supplierPurchases = kept;
+    if (skipped.review) log.warn("Old supplier vouchers couldn't be read", { sourceId: source.id, count: skipped.review });
+  }
+  return { payload: out, skipped };
+}
+
 type Sale = z.infer<typeof sale>;
 type Voucher = Omit<Sale, "partyMobile" | "partyIsDebtor">;
 type Receipt = typeof tallyReceipts.$inferSelect;
@@ -89,12 +124,29 @@ export async function pairCompany(db: Db, actor: Actor, company: string, startDa
   }
   const token = randomBytes(32).toString("hex");
   await db.transaction(async (tx) => {
-    const [row] = await tx.insert(tallySources).values({ company: name.data, startDate, tokenHash: hash(token) })
+    const purchaseStartDate = financialYearStart(startDate);
+    const [row] = await tx.insert(tallySources).values({ company: name.data, startDate, purchaseStartDate, tokenHash: hash(token) })
       .onConflictDoNothing().returning();
     if (!row) throw new UserError("Already connected. Use Replace key for that company.");
-    await audit(tx, actor, { action: "tally.paired", entity: "tally_source", entityId: row.id, after: { company: row.company, startDate } });
+    await audit(tx, actor, { action: "tally.paired", entity: "tally_source", entityId: row.id, after: { company: row.company, startDate, purchaseStartDate } });
   });
   return token;
+}
+
+export async function setPurchaseStart(db: Db, actor: Actor, id: number, date: string) {
+  assertCan(actor, "runImports");
+  if (!z.iso.date().safeParse(date).success || date < "2000-01-01") throw new UserError("Enter a valid date.", "purchaseStart");
+  await db.transaction(async (tx) => {
+    const [row] = await tx.select().from(tallySources).where(eq(tallySources.id, id)).for("update");
+    if (!row) throw new UserError("Unknown company.");
+    if (date > row.startDate) {
+      throw new UserError("Choose the date sales start from, or an earlier one.", "purchaseStart");
+    }
+    if (date === row.purchaseStartDate) return;
+    await tx.update(tallySources).set({ purchaseStartDate: date }).where(eq(tallySources.id, id));
+    await audit(tx, actor, { action: "tally.purchase_start_changed", entity: "tally_source", entityId: id,
+      before: { purchaseStartDate: row.purchaseStartDate }, after: { purchaseStartDate: date } });
+  });
 }
 
 export async function changeKey(db: Db, actor: Actor, id: number, revoke: boolean) {
@@ -316,7 +368,8 @@ export async function receive(db: Db, source: Source, payload: z.infer<typeof ba
     if (!current?.tokenHash || current.tokenHash !== source.tokenHash) return null;
     const today = todayIST();
     const vouchers = "sales" in payload ? payload.sales : "journals" in payload ? payload.journals : payload.supplierPurchases;
-    if (payload.company !== current.company || vouchers.some((v) => v.date < current.startDate || v.date > today)) {
+    const start = "supplierPurchases" in payload ? current.purchaseStartDate : current.startDate;
+    if (payload.company !== current.company || vouchers.some((v) => v.date < start || v.date > today)) {
       throw new UserError("Wrong company or date range.");
     }
     const counts = { saved: 0, cancelled: 0, review: 0, unchanged: 0 };

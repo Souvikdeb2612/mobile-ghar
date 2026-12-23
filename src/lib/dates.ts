@@ -58,6 +58,12 @@ export function addDays(date: PlainDate, days: number): PlainDate {
   return t.toISOString().slice(0, 10);
 }
 
+/** The first day (1 April) of the Indian financial year a date falls in. */
+export function financialYearStart(date: PlainDate): PlainDate {
+  const { y, m } = mustParse(date);
+  return makePlainDate(m >= 4 ? y : y - 1, 4, 1);
+}
+
 /** Whole days from a to b (b − a). */
 export function diffDays(a: PlainDate, b: PlainDate): number {
   const pa = mustParse(a);

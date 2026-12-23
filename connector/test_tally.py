@@ -160,6 +160,24 @@ class ConnectorTests(unittest.TestCase):
         self.assertEqual(progress["next"], "2026-11-05")
         self.assertEqual(progress["recheck"], "2026-11-04")
 
+    @patch("tally.dashboard", return_value={
+        "company": "Demo", "startDate": "2026-04-01", "today": "2026-12-23",
+        "purchaseVouchers": True, "journalVouchers": True,
+    })
+    @patch("tally.check_company")
+    @patch("tally.send_range")
+    @patch("tally.send_purchase_range")
+    @patch("tally.send_journal_range")
+    def test_earlier_start_date_is_read_by_a_connector_already_caught_up(self, journals, purchases, sales, check, config):
+        # The dashboard can move the start date back without an update on the billing PC.
+        caught_up = {"next": "2026-12-22", "recheck": "2026-12-10"}
+        progress = {**caught_up, "purchases": dict(caught_up), "journals": dict(caught_up)}
+        first, recent = date(2026, 4, 1), date(2026, 12, 22)
+        for _ in range((recent - first).days + (recent - date(2026, 12, 10)).days):
+            tally.sync("test", progress, lambda _: None)
+        read = {call.args[2] for call in purchases.call_args_list}
+        self.assertEqual({first + tally.DAY * n for n in range((recent - first).days + 1)} - read, set())
+
     def test_fail_closed(self):
         for data in (b"<ENVELOPE/>", b"<!DOCTYPE foo><ENVELOPE/>", b"<ENVELOPE><LINEERROR>oops</LINEERROR><COLLECTION/></ENVELOPE>"):
             with self.assertRaises(tally.Problem):

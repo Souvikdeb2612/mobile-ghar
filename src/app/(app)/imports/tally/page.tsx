@@ -3,11 +3,11 @@ import Link from "next/link";
 import { PageHeader } from "@/components/page";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDateTime, todayIST } from "@/lib/dates";
+import { formatDateTime, formatPlainDate, todayIST } from "@/lib/dates";
 import { getDb } from "@/server/db";
 import { tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers } from "@/server/db/schema";
 import { requirePermission } from "@/server/session";
-import { ConnectionForm } from "./form";
+import { ConnectionForm, PurchaseStartForm } from "./form";
 
 export const metadata = { title: "Tally sync" };
 
@@ -16,6 +16,7 @@ export default async function TallyPage() {
   const db = getDb();
   const sources = await db.select({
     id: tallySources.id, company: tallySources.company, start: tallySources.startDate,
+    purchaseStart: tallySources.purchaseStartDate,
     lastSync: tallySources.lastSyncAt, lastPurchaseSync: tallySources.lastPurchaseSyncAt,
     lastJournalSync: tallySources.lastJournalSyncAt, active: isNotNull(tallySources.tokenHash),
   }).from(tallySources).orderBy(tallySources.company);
@@ -60,7 +61,7 @@ export default async function TallyPage() {
           <CardHeader>
             <CardTitle>{c.company}</CardTitle>
             <CardDescription>
-              {!c.active ? "Disconnected" : c.lastSync ? "Last contact " + formatDateTime(c.lastSync) : "Waiting for billing PC"} · Sales from {c.start}
+              {!c.active ? "Disconnected" : c.lastSync ? "Last contact " + formatDateTime(c.lastSync) : "Waiting for billing PC"} · Sales from {formatPlainDate(c.start)} · Supplier purchases from {formatPlainDate(c.purchaseStart)}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -97,6 +98,7 @@ export default async function TallyPage() {
                 <li key={i.id} className="py-2">{i.date} · <strong>Journal {i.number || "without a number"}</strong> · {i.issue}</li>
               ))}</ul>
             </details>}
+            <PurchaseStartForm id={c.id} start={c.purchaseStart} latest={c.start} />
             <ConnectionForm id={c.id} active={Boolean(c.active)} />
           </CardContent>
         </Card>

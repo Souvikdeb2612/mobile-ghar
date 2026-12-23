@@ -85,6 +85,13 @@
       "when": 1797927797851,
       "tag": "0011_tally_journals",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798035367839,
+      "tag": "0012_tally_purchase_start",
+      "breakpoints": true
     }
   ]
 }
