@@ -10,14 +10,34 @@
  * reported by their own date.
  */
 import { and, between, desc, eq, sql } from "drizzle-orm";
-import { isCustomerLedger, ledgerMatchKey, lenderLookup, splitJournal } from "@/lib/payment-split";
+import { isCustomerLedger, ledgerMatchKey, lenderLookup, splitJournal, sumSplits, type JournalSplit } from "@/lib/payment-split";
 import type { Db } from "../db";
 import { lenders, tallyJournals } from "../db/schema";
 import type { ReportFilter } from "./reports";
 
 const PAGE_SIZE = 20;
 
-export type FinanceSettlement = {
+export type FinancePayments = {
+  cashPaise: number;
+  upiPaise: number;
+  pineLabsPaise: number;
+  paidPaise: number;
+};
+
+const emptyPayments: FinancePayments = { cashPaise: 0, upiPaise: 0, pineLabsPaise: 0, paidPaise: 0 };
+
+function settlementPayments(split: JournalSplit): FinancePayments {
+  const { paidBy, paidPaise } = sumSplits([split]);
+  const amounts = { ...emptyPayments, paidPaise };
+  for (const { kind, amountPaise } of paidBy) {
+    if (kind === "cash") amounts.cashPaise += amountPaise;
+    if (kind === "upi") amounts.upiPaise += amountPaise;
+    if (kind === "pine_labs") amounts.pineLabsPaise += amountPaise;
+  }
+  return amounts;
+}
+
+export type FinanceSettlement = FinancePayments & {
   journalId: number;
   date: string;
   voucherNo: string;
@@ -28,10 +48,9 @@ export type FinanceSettlement = {
   /** Lender lines; lenderId is null for a finance company missing from the lender list. */
   lenders: Array<{ lenderId: number | null; name: string; amountPaise: number }>;
   lenderPaise: number;
-  paidPaise: number;
 };
 
-export type FinanceGroup = { lenderId: number | null; lender: string; settlements: number; lenderPaise: number; paidPaise: number };
+export type FinanceGroup = FinancePayments & { lenderId: number | null; lender: string; settlements: number; lenderPaise: number };
 
 type LedgerBill = { purchaseId: number; billNo: string; date: string; brandId: number | null; archived: boolean };
 type LedgerOwner = { customerIds: Set<number>; customerId: number; customer: string; mobile: string; bills: LedgerBill[] };
@@ -102,7 +121,7 @@ export async function journalFinanceReport(db: Db, f: ReportFilter) {
       journalId: j.id, date: j.date, voucherNo: j.voucherNo, customerId: owner.customerId, customer: owner.customer, mobile: owner.mobile,
       bill: { purchaseId: bill.purchaseId, billNo: bill.billNo }, lenders: lines,
       lenderPaise: lines.reduce((n, l) => n + l.amountPaise, 0),
-      paidPaise: split.lines.filter((l) => l.kind === "cash" || l.kind === "bank" || l.kind === "other").reduce((n, l) => n + l.amountPaise, 0),
+      ...settlementPayments(split),
     });
   }
 
@@ -110,11 +129,16 @@ export async function journalFinanceReport(db: Db, f: ReportFilter) {
   for (const s of settlements) {
     s.lenders.forEach((l, i) => {
       const key = l.lenderId === null ? "unknown" : String(l.lenderId);
-      const group = groups.get(key) ?? { lenderId: l.lenderId, lender: l.lenderId === null ? "Not in the lender list" : l.name, settlements: 0, lenderPaise: 0, paidPaise: 0 };
+      const group = groups.get(key) ?? { lenderId: l.lenderId, lender: l.lenderId === null ? "Not in the lender list" : l.name, settlements: 0, lenderPaise: 0, ...emptyPayments };
       group.settlements++;
       group.lenderPaise += l.amountPaise;
       // The customer's part counts once, with the journal's first lender.
-      if (i === 0) group.paidPaise += s.paidPaise;
+      if (i === 0) {
+        group.cashPaise += s.cashPaise;
+        group.upiPaise += s.upiPaise;
+        group.pineLabsPaise += s.pineLabsPaise;
+        group.paidPaise += s.paidPaise;
+      }
       groups.set(key, group);
     });
   }

@@ -259,7 +259,10 @@ describe("Tally payment journals", () => {
   it("reports lender contributions from settlement journals in the Finance report", async () => {
     const day = connectorJournal.date as string;
     const report = await journalFinanceReport(t.db, reportFilter({ from: day, to: day }, day));
-    expect(report.groups).toEqual([{ lenderId: t.lenderId, lender: "Bajaj Finance", settlements: 1, lenderPaise: 2400000, paidPaise: 700000 }]);
+    expect(report.groups).toEqual([{
+      lenderId: t.lenderId, lender: "Bajaj Finance", settlements: 1, lenderPaise: 2400000,
+      paidPaise: 700000, cashPaise: 500000, upiPaise: 200000, pineLabsPaise: 0,
+    }]);
     expect(report.settlements).toMatchObject([{
       voucherNo: "J/901", bill: { billNo: "MG/JOURNAL-1" }, lenderPaise: 2400000, paidPaise: 700000,
       lenders: [{ lenderId: t.lenderId, name: "Bajaj Finance" }],
@@ -317,5 +320,40 @@ describe("Tally payment journals", () => {
       { ledger: "Cash", debit: true, amount: 100 }, { ledger: "Sales", debit: false, amount: 100 },
     ] })).toMatchObject({ saved: 1 });
     expect(await paymentsFor(cash.billNo)).toBeNull();
+  });
+
+  it("breaks down Finance report payments and nets reversals in provider totals", async () => {
+    const ledger = "Mixed Payment Buyer";
+    const lender = "BAJAJ FINANCE LIMITED (DEBTOR)";
+    const sale = customerSale("mixed-payment", ledger, "9000070015");
+    expect(await send(sale)).toMatchObject({ saved: 1 });
+    expect(await sendJournals({ ...connectorJournal, guid: "mixed-settlement", voucherNo: "J/MIXED", entries: [
+      { ledger: "Cash", debit: true, amount: 5000 },
+      { ledger: "UPI Debtor", debit: true, amount: 2000 },
+      { ledger: "PINLAB PAYMENT DEBTOR", debit: true, amount: 1250 },
+      { ledger: "Pine Labs Pvt Ltd", debit: true, amount: 250 },
+      { ledger: "CARD PAYMENT DEBTOR", debit: true, amount: 750 },
+      { ledger: "Discount allowed", debit: true, amount: 100 },
+      { ledger: lender, debit: true, amount: 24000 },
+      { ledger, debit: false, amount: 33350 },
+    ] }, { ...connectorJournal, guid: "mixed-reversal", voucherNo: "J/REVERSAL", entries: [
+      { ledger: "Pine Labs", debit: false, amount: 500 },
+      { ledger: lender, debit: false, amount: 1000 },
+      { ledger, debit: true, amount: 1500 },
+    ] })).toMatchObject({ saved: 2 });
+
+    const day = connectorJournal.date as string;
+    const report = await journalFinanceReport(t.db, reportFilter({ from: day, to: day, q: ledger }, day));
+    expect(report.settlements).toHaveLength(2);
+    expect(report.settlements.find((row) => row.voucherNo === "J/MIXED")).toMatchObject({
+      cashPaise: 500000, upiPaise: 200000, pineLabsPaise: 150000, paidPaise: 925000, lenderPaise: 2400000,
+    });
+    expect(report.settlements.find((row) => row.voucherNo === "J/REVERSAL")).toMatchObject({
+      cashPaise: 0, upiPaise: 0, pineLabsPaise: -50000, paidPaise: -50000, lenderPaise: -100000,
+    });
+    expect(report.groups).toMatchObject([{
+      lenderId: t.lenderId, settlements: 2, cashPaise: 500000, upiPaise: 200000, pineLabsPaise: 100000,
+      paidPaise: 875000, lenderPaise: 2300000,
+    }]);
   });
 });

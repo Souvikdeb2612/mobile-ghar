@@ -6,7 +6,7 @@ import { Input, Label, NativeSelect } from "@/components/ui/input";
 import { formatDateTime, formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { getDb } from "@/server/db";
-import { journalFinanceReport } from "@/server/services/finance-report";
+import { journalFinanceReport, type FinancePayments } from "@/server/services/finance-report";
 import { reportBrands, reportFilter, salesReport, supplierReport, type ReportFilter } from "@/server/services/reports";
 import { requirePermission } from "@/server/session";
 
@@ -15,6 +15,19 @@ export const metadata = { title: "Business reports" };
 const number = (label: string) => ({ label, number: true as const });
 const pieces = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 3 });
 const linkStyle = "font-semibold text-primary underline-offset-4 hover:underline";
+
+const paymentColumns = [
+  { label: "Cash", key: "cashPaise" },
+  { label: "UPI", key: "upiPaise" },
+  { label: "Pine Labs", key: "pineLabsPaise" },
+  { label: "Paid by customer", key: "paidPaise" },
+] as const;
+const providerColumns = ["Provider", number("Sales financed"), number("Lender contribution"), ...paymentColumns.map(({ label }) => number(label))];
+const settlementColumns = ["Date", "Journal", "Customer", "Bill", "Provider", number("Lender contribution"), ...paymentColumns.map(({ label }) => number(label))];
+
+function FinancePaymentCells({ payments }: { payments: FinancePayments }) {
+  return paymentColumns.map(({ key }) => <td key={key} data-number className="whitespace-nowrap">{formatPaise(payments[key])}</td>);
+}
 
 const views = [
   { key: "sales", label: "Sales data" },
@@ -128,9 +141,9 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         {view === "finance" && sales && journals && <section id="finance" aria-labelledby="finance-heading" className="scroll-mt-20 space-y-4">
           <div>
             <h2 id="finance-heading" className="text-xl font-semibold tracking-tight">Finance</h2>
-            <p className="text-sm text-muted-foreground">From the Tally journals that settle each customer&apos;s ledger, by journal date. The lender&apos;s line is its contribution; cash, UPI and card lines are what the customer paid.</p>
+            <p className="text-sm text-muted-foreground">From Tally settlement journals, by journal date. The customer total includes all payment methods.</p>
           </div>
-          <ReportTable caption="Finance by provider" columns={["Provider", number("Sales financed"), number("Lender contribution"), number("Paid by customer")]}>
+          <ReportTable caption="Finance by provider" columns={providerColumns}>
             {journals.groups.map((group) => <tr key={group.lenderId ?? "unknown"}>
               <td>{group.lenderId ? <Link className={linkStyle} href={reportUrl(filter, "finance", { lender: group.lenderId, journalPage: 1 }, "finance-transactions")}>
                 {group.lender}
@@ -138,9 +151,9 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
                 <span className="block text-xs text-muted-foreground">{journals.unknownLedgers.join(", ")}. Add each as another name of its lender in Settings.</span></>}</td>
               <td data-number>{pieces.format(group.settlements)}</td>
               <td data-number>{formatPaise(group.lenderPaise)}</td>
-              <td data-number>{formatPaise(group.paidPaise)}</td>
+              <FinancePaymentCells payments={group} />
             </tr>)}
-            {journals.groups.length === 0 && <tr><td colSpan={4} className="text-muted-foreground">
+            {journals.groups.length === 0 && <tr><td colSpan={providerColumns.length} className="text-muted-foreground">
               No finance settlements in Tally journals for these dates. Journals come through the Windows connector on the billing PC; check Tally sync status if you expected some.
             </td></tr>}
           </ReportTable>
@@ -149,7 +162,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
               <h3 className="font-semibold">{financeLabel ? financeLabel + " settlements" : "Finance settlements"}</h3>
               {filter.lender && <Link href={reportUrl(filter, "finance", { lender: null, journalPage: 1, financePage: 1 }, "finance-transactions")} className={linkStyle}>All providers</Link>}
             </div>
-            <ReportTable caption="Finance settlements" columns={["Date", "Journal", "Customer", "Bill", "Provider", number("Lender contribution"), number("Paid by customer")]}>
+            <ReportTable caption="Finance settlements" columns={settlementColumns}>
               {journals.settlements.map((s) => <tr key={s.journalId}>
                 <td className="whitespace-nowrap">{formatPlainDate(s.date)}</td>
                 <td className="whitespace-nowrap">{s.voucherNo}</td>
@@ -158,9 +171,9 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
                 <td>{s.bill ? <Link className={linkStyle} href={"/reports/sales/" + s.bill.purchaseId}>{s.bill.billNo}</Link> : <Unavailable />}</td>
                 <td>{s.lenders.map((l) => l.name).join(", ")}</td>
                 <td data-number>{formatPaise(s.lenderPaise)}</td>
-                <td data-number>{formatPaise(s.paidPaise)}</td>
+                <FinancePaymentCells payments={s} />
               </tr>)}
-              {journals.settlements.length === 0 && <tr><td colSpan={7} className="text-muted-foreground">No finance settlements in this view.</td></tr>}
+              {journals.settlements.length === 0 && <tr><td colSpan={settlementColumns.length} className="text-muted-foreground">No finance settlements in this view.</td></tr>}
             </ReportTable>
             <Pagination {...journals.window} href={(page) => reportUrl(filter, "finance", { journalPage: page }, "finance-transactions")} />
           </div>

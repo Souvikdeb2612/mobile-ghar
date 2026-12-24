@@ -14,12 +14,12 @@ import { lenderKey, nameIndex, type ListEntryNames } from "./list-match";
 export type JournalLine = { ledger: string; debit: boolean; amountPaise: number };
 
 /**
- * finance: a lender in the list. cash: the Cash ledger. bank: UPI, card or a
- * bank account. discount: discount or round off. unknown_finance: looks like a
- * finance company that isn't in the lender list. other: anything else the
- * customer paid through, such as a card machine company's ledger.
+ * finance: a lender in the list. cash, upi and pine_labs: named payment methods.
+ * bank: other bank, card or wallet ledgers. discount: discount or round off.
+ * unknown_finance: a possible lender missing from the list. other: anything else
+ * the customer paid through, such as a card machine company's ledger.
  */
-export type PaymentKind = "finance" | "cash" | "bank" | "discount" | "unknown_finance" | "other";
+export type PaymentKind = "finance" | "cash" | "upi" | "pine_labs" | "bank" | "discount" | "unknown_finance" | "other";
 
 export type LenderLookup = {
   names: Map<string, number>;
@@ -58,7 +58,9 @@ export function paymentKind(ledger: string, lookup: LenderLookup): { kind: Payme
   const s = ledger.toLowerCase();
   if (/\bcash\b/.test(s)) return { kind: "cash", lenderId: null };
   if (/\bdiscount\b|\bround(?:ing)?[\s-]?off\b/.test(s)) return { kind: "discount", lenderId: null };
-  // Before finance words: the shop names these "UPI Debtor" and "CARD PAYMENT DEBTOR".
+  // Payment ledgers can carry a debtor label. Pine Labs can also process UPI.
+  if (/\bpine?[\s.-]*labs?\b/.test(s)) return { kind: "pine_labs", lenderId: null };
+  if (/\bupi\b/.test(s)) return { kind: "upi", lenderId: null };
   if (isPaymentLedger(ledger)) return { kind: "bank", lenderId: null };
   if (ledgerKind(ledger) === "finance") return { kind: "unknown_finance", lenderId: null };
   return { kind: "other", lenderId: null };

@@ -24,13 +24,15 @@ describe("paymentKind", () => {
     ["IDFC FIRST BANK (DEBTOR)", "finance", 3],
     ["IDFC FIRST BANK A/C", "bank", null],
     ["Cash", "cash", null],
-    ["UPI Debtor", "bank", null],
+    ["UPI Debtor", "upi", null],
     ["CARD PAYMENT DEBTOR", "bank", null],
     ["SBI CURRENT A/C 30012345678", "bank", null],
     ["DISCOUNT ALLOWED", "discount", null],
     ["Round Off", "discount", null],
     ["NEW EASY FINANCE (DEBTOR)", "unknown_finance", null],
-    ["PINE LABS PVT LTD", "other", null],
+    ["PINE LABS PVT LTD", "pine_labs", null],
+    ["PINLAB PAYMENT DEBTOR", "pine_labs", null],
+    ["Pine Labs UPI", "pine_labs", null],
     ["Test Customer A", "other", null],
   ])("reads %s as %s", (ledger, kind, lenderId) => {
     expect(paymentKind(ledger, lookup)).toEqual({ kind, lenderId });
@@ -52,7 +54,7 @@ describe("splitJournal", () => {
       split: true,
       lines: [
         { ledger: "Cash", kind: "cash", lenderId: null, amountPaise: 500000 },
-        { ledger: "UPI Debtor", kind: "bank", lenderId: null, amountPaise: 200000 },
+        { ledger: "UPI Debtor", kind: "upi", lenderId: null, amountPaise: 200000 },
         { ledger: "BAJAJ FINANCE LIMITED (DEBTOR)", kind: "finance", lenderId: 1, amountPaise: 2400000 },
       ],
     });
@@ -97,7 +99,7 @@ describe("sumSplits", () => {
       byLender: [{ lenderId: 1, amountPaise: 2000000 }],
       paidBy: [
         { ledger: "Cash", kind: "cash", amountPaise: 600000 },
-        { ledger: "PINE LABS PVT LTD", kind: "other", amountPaise: 350000 },
+        { ledger: "PINE LABS PVT LTD", kind: "pine_labs", amountPaise: 350000 },
       ],
       unknownLedgers: ["NEW EASY FINANCE (DEBTOR)"],
     });
