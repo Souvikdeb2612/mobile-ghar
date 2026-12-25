@@ -8,7 +8,8 @@ export function ReportTable({ caption, columns, children }: {
   children: ReactNode;
 }) {
   return (
-    <div className="panel overflow-x-auto">
+    // relative keeps the screen-reader text, which is absolutely positioned, inside the scroll area.
+    <div className="panel relative overflow-x-auto">
       <table className="w-full min-w-[36rem] text-left text-sm [&_td]:px-4 [&_td]:py-3 [&_td[data-number]]:text-right [&_td[data-number]]:tabular-nums [&_tr+tr]:border-t">
         <caption className="sr-only">{caption}</caption>
         <thead className="border-b bg-muted/60 text-xs font-semibold text-muted-foreground">

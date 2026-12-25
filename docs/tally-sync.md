@@ -14,7 +14,7 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 
 - Admins can open **Dashboard → Business reports**. The shared date and search filters apply to Sales, Finance and Purchases. Select a brand or finance provider to drill down, then select an invoice to see its details.
 - After installing the matching Windows connector, supplier purchase vouchers start catching up from 1 April of the financial year of the company's **Sync from** date, so phones already in stock have a purchase cost. To change it, use **Imports → Tally sync → Read supplier purchases from**; nothing needs installing on the billing PC. Sales and journals from before **Sync from** are never saved. **Imports → Tally sync** shows supplier purchase contact, saved vouchers and review reasons separately. Verify a known supplier voucher by comparing its supplier reference, item quantities, item values and invoice total against Tally.
-- Sales shows recorded sale amounts and counts recorded phones. A sold phone's purchase cost is its share of the supplier purchase invoice in Tally with the same IMEI, GST included, and profit / loss counts only those phones; the brand table says how many pieces have a cost. A phone gets a cost only if its IMEI is on the supplier purchase voucher in Tally (as a batch or serial number) and that voucher was synced. Finance reads the Tally journals that settle customers' ledgers, by journal date: each lender's contribution and what the customer paid, with the journal, customer and bill. Sales whose bill names a lender are listed below it with their EMI down payments. Supplier item values and invoice totals are shown separately.
+- Sales shows recorded sale amounts and counts recorded phones. A sold phone's purchase cost is its share of the supplier purchase invoice in Tally with the same IMEI, GST included, and profit / loss counts only those phones; the brand table says how many pieces have a cost. A phone gets a cost only if its IMEI is on the supplier purchase voucher in Tally (as a batch or serial number) and that voucher was synced. Each sale also shows its payment type and the finance, Cash, UPI and Pine Labs amounts for the whole bill (see below). Finance reads the Tally journals that settle customers' ledgers, by journal date: each lender's contribution and what the customer paid, with the journal, customer and bill. Sales whose bill names a lender are listed below it with their EMI down payments. Supplier item values and invoice totals are shown separately.
 - If a supplier voucher reads differently from Tally without a new Tally revision, the app keeps the latest read, and **Activity** shows what changed. **Supplier vouchers to review** lists only vouchers with missing details; correct those in Tally.
 
 ## Finance and cash on customer pages
@@ -22,6 +22,22 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 - The connector also reads **Journal** vouchers. The shop clears a customer's ledger with one (Dr Cash, UPI Debtor, CARD PAYMENT DEBTOR or the lender; Cr the customer), so the customer page's **Finance and cash** card shows how much the lender financed and how much the customer paid. It needs the connector from this release; **Imports → Tally sync** shows payment journal contact, counts and journals to review.
 - Journals link to a customer through the bill's Party A/c, in the same company. Bills made out to Cash or a lender, or to a ledger shared by several customers, show no split. Bills synced before this release get their Party A/c when the connector next re-reads their day (older days rotate one per pass).
 - Verify with a known journal: open the customer of the bill it settles and compare the finance, cash and UPI amounts with the journal in Tally. A finance company's ledger that the card says isn't counted needs adding as another name of the lender under Settings → Lenders and brands.
+
+## Payment on each sale
+
+Sales data reads each bill's payment from Tally:
+
+| The bill's Party A/c | What the sale shows |
+| --- | --- |
+| Cash, UPI, Pine Labs, a card or a bank account | The whole bill under that method |
+| The customer's own ledger | The finance, Cash, UPI and Pine Labs amounts from the journals that settle it, whatever their date |
+| A lender | Finance and the lender's name, without amounts, because the bill doesn't say how much was the down payment |
+
+- A bill made out directly to a ledger marked "Debtor" that isn't a lender, such as UPI Debtor, isn't imported. It waits under **Bills to review**, because the import reads "Debtor" as a finance company.
+- **No payment journal found** — the journal hasn't been entered in Tally or hasn't synced, it was reversed, or it went to a later bill on the same ledger.
+- **Unclear in Tally** — the ledger is used by several customers, a journal settles two customers at once, the journals add up to more than the bill, or the customer has several bills and the payments don't add up to this one.
+- **Cash, UPI or card** — the sale was typed in or imported from a file, or was synced before its Party A/c was kept, so only cash or finance is known.
+- To verify, open a known sale and compare its amounts with the journal in Tally. They add up to the bill, counting any card or bank payment, discount and unsettled part named beside the type.
 
 ## Recovery
 

@@ -1,0 +1,78 @@
+/**
+ * How the sales in a report were paid, from the Tally bill's Party A/c and the
+ * journals that settle it (src/lib/sale-payment.ts). Journals are matched to
+ * bills by the Finance report's rule, so the two reports agree, and whatever
+ * their date: a sale is often settled after the reported dates.
+ */
+import { and, arrayOverlaps, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { isCustomerLedger, ledgerMatchKey, lenderLookup, splitJournal, type JournalSplit } from "@/lib/payment-split";
+import { salePayment, type SalePayment } from "@/lib/sale-payment";
+import type { Db } from "../db";
+import { lenders, purchases, tallyJournals, tallyReceipts } from "../db/schema";
+import { ledgerOwners, ownerKey, settledBill, settledLedgers } from "./finance-report";
+
+/** billItems: how many of the bill's items are in the app. The amounts cover all of them. */
+export type SaleRowPayment = SalePayment & { billItems: number };
+
+/** By purchase id. Purchases that didn't come through Tally sync are left out. */
+export async function salePayments(db: Db, purchaseIds: number[]): Promise<Map<number, SaleRowPayment>> {
+  const result = new Map<number, SaleRowPayment>();
+  if (!purchaseIds.length) return result;
+  const [receipts, lenderRows] = await Promise.all([
+    db.select({ id: tallyReceipts.id, sourceId: tallyReceipts.sourceId, ledger: tallyReceipts.partyLedger, links: tallyReceipts.links })
+      .from(tallyReceipts)
+      .where(and(
+        eq(tallyReceipts.status, "saved"),
+        // One containment test per purchase, so the links index is used.
+        or(...purchaseIds.map((id) => sql`${tallyReceipts.links} @> ${JSON.stringify([{ id }])}::jsonb`)),
+      ))
+      .orderBy(desc(tallyReceipts.id)),
+    db.select({ id: lenders.id, name: lenders.name, aliases: lenders.aliases }).from(lenders).orderBy(lenders.id),
+  ]);
+  if (!receipts.length) return result;
+  const lookup = lenderLookup(lenderRows);
+
+  const lines = new Map((await db
+    .select({ id: purchases.id, amountPaise: purchases.amountPaise, archivedAt: purchases.archivedAt })
+    .from(purchases)
+    .where(inArray(purchases.id, [...new Set(receipts.flatMap((r) => r.links.map((l) => l.id)))])))
+    .map((p) => [p.id, p]));
+
+  const customerLedgers = [...new Set(receipts.flatMap((r) => (r.ledger && isCustomerLedger(r.ledger, lookup) ? [ledgerMatchKey(r.ledger)] : [])))];
+  const journals = customerLedgers.length
+    ? await db.select({ sourceId: tallyJournals.sourceId, date: tallyJournals.voucherDate, entries: tallyJournals.entries, ledgers: tallyJournals.ledgers })
+        .from(tallyJournals)
+        .where(and(eq(tallyJournals.status, "saved"), arrayOverlaps(tallyJournals.ledgers, customerLedgers)))
+    : [];
+  // Every ledger in those journals, so one that settles two customers at once is recognised.
+  const owners = await ledgerOwners(db, [...new Set([...customerLedgers, ...journals.flatMap((j) => j.ledgers)])]);
+
+  const splits = new Map<number, JournalSplit[]>();
+  for (const j of journals) {
+    const matched = settledLedgers(j, owners, lookup);
+    for (const { ledger, owner } of matched) {
+      const bill = settledBill(owner.bills, j.date);
+      const split = splitJournal(j.entries, ledger, lookup);
+      if (!bill || !split) continue;
+      const list = splits.get(bill.receiptId) ?? [];
+      list.push(matched.length === 1 ? split : { ...split, split: false, lines: [] });
+      splits.set(bill.receiptId, list);
+    }
+  }
+
+  const wanted = new Set(purchaseIds);
+  for (const r of receipts) {
+    const items = r.links.flatMap((l) => lines.get(l.id) ?? []);
+    const owner = r.ledger ? owners.get(ownerKey(r.sourceId, r.ledger)) : undefined;
+    const payment = salePayment({
+      partyLedger: r.ledger,
+      totalPaise: items.reduce((n, p) => n + p.amountPaise, 0),
+      onlyBill: new Set(owner?.bills.filter((b) => !b.archived).map((b) => b.receiptId)).size <= 1,
+      shared: (owner?.customerIds.size ?? 0) > 1,
+      splits: splits.get(r.id) ?? [],
+    }, lookup);
+    const billItems = items.filter((p) => !p.archivedAt).length;
+    for (const p of items) if (wanted.has(p.id) && !result.has(p.id)) result.set(p.id, { ...payment, billItems });
+  }
+  return result;
+}

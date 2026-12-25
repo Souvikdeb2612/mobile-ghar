@@ -5,9 +5,11 @@ import { buttonVariants } from "@/components/ui/button";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
 import { formatDateTime, formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
+import { paymentNotes, paymentTypeLabel } from "@/lib/sale-payment";
 import { getDb } from "@/server/db";
 import { journalFinanceReport, type FinancePayments } from "@/server/services/finance-report";
 import { reportBrands, reportFilter, salesReport, supplierReport, type ReportFilter } from "@/server/services/reports";
+import { salePayments, type SaleRowPayment } from "@/server/services/sale-payments";
 import { requirePermission } from "@/server/session";
 
 export const metadata = { title: "Business reports" };
@@ -27,6 +29,26 @@ const settlementColumns = ["Date", "Journal", "Customer", "Bill", "Provider", nu
 
 function FinancePaymentCells({ payments }: { payments: FinancePayments }) {
   return paymentColumns.map(({ key }) => <td key={key} data-number className="whitespace-nowrap">{formatPaise(payments[key])}</td>);
+}
+
+const salePaymentColumns = [
+  { label: "Finance", key: "financePaise" },
+  { label: "Cash", key: "cashPaise" },
+  { label: "UPI", key: "upiPaise" },
+  { label: "Pine Labs", key: "pineLabsPaise" },
+] as const;
+const saleColumns = ["Date", "Invoice", "Customer", "Item", "IMEI", number("Recorded line amount"), "Payment type",
+  ...salePaymentColumns.map(({ label }) => number(label)), number("Purchase cost incl. GST"), number("Profit / loss")];
+
+function SalePaymentCells({ sale, payment }: { sale: { payment: "cash" | "finance"; lender: string | null }; payment: SaleRowPayment | undefined }) {
+  const split = payment?.status === "split" ? payment : null;
+  return <>
+    <td className="min-w-36">{paymentTypeLabel(sale, payment ?? { status: "recorded" })}
+      {payment && paymentNotes(payment).map((note) => <span key={note.label} className="block text-xs text-muted-foreground">
+        {note.label} <span className="whitespace-nowrap">{formatPaise(note.amountPaise)}</span></span>)}
+      {split && split.billItems > 1 && <span className="block text-xs text-muted-foreground">Whole bill, {split.billItems} items</span>}</td>
+    {salePaymentColumns.map(({ key }) => <td key={key} data-number className="whitespace-nowrap">{split ? formatPaise(split[key]) : <Unavailable />}</td>)}
+  </>;
 }
 
 const views = [
@@ -66,6 +88,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         view === "finance" ? journalFinanceReport(db, filter) : null,
       ])
     : [null, null, null];
+  const payments = view === "sales" && sales ? await salePayments(db, sales.sales.map((sale) => sale.id)) : null;
   const financeLabel = journals?.lenderName ?? sales?.financeGroups.find((row) => row.lenderId === filter.lender)?.lender;
 
   return (
@@ -119,20 +142,22 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           </ReportTable>
 
           <div id="sales-transactions" className="scroll-mt-20">
-            <h3 className="mb-2 font-semibold">Sales transactions</h3>
-            <ReportTable caption="Sales transactions" columns={["Date", "Invoice", "Customer", "Item", "IMEI", number("Recorded line amount"), number("Purchase cost incl. GST"), number("Profit / loss")]}>
+            <h3 className="font-semibold">Sales transactions</h3>
+            <p className="mb-2 text-sm text-muted-foreground">Payment amounts come from Tally and are for the whole bill. A dash means Tally doesn&apos;t show the split for that bill.</p>
+            <ReportTable caption="Sales transactions" columns={saleColumns}>
               {sales.sales.map((sale) => <tr key={sale.id}>
                 <td className="whitespace-nowrap">{formatPlainDate(sale.date)}</td>
                 <td><Link className={linkStyle} href={"/reports/sales/" + sale.id}>{sale.billNo}</Link></td>
                 <td><Link href={"/customers/" + sale.customerId} className={linkStyle}>{sale.customer}</Link>
                   <span className="block whitespace-nowrap text-xs text-muted-foreground">{sale.mobile}</span></td>
-                <td>{[sale.brand, sale.model, sale.variant].filter(Boolean).join(" · ") || <Unavailable />}</td>
+                <td className="min-w-32">{[sale.brand, sale.model, sale.variant].filter(Boolean).join(" · ") || <Unavailable />}</td>
                 <td className="whitespace-nowrap font-mono text-xs">{sale.imei1 || <Unavailable />}</td>
                 <td data-number>{formatPaise(sale.amountPaise)}</td>
+                <SalePaymentCells sale={sale} payment={payments?.get(sale.id)} />
                 <td data-number>{sale.costPaise === null ? <Unavailable /> : formatPaise(sale.costPaise)}</td>
                 <td data-number>{sale.costPaise === null ? <Unavailable /> : <ProfitAmount paise={sale.amountPaise - sale.costPaise} />}</td>
               </tr>)}
-              {sales.sales.length === 0 && <tr><td colSpan={8} className="text-muted-foreground">No customer sales in this view.</td></tr>}
+              {sales.sales.length === 0 && <tr><td colSpan={saleColumns.length} className="text-muted-foreground">No customer sales in this view.</td></tr>}
             </ReportTable>
             <Pagination {...sales.salesWindow} href={(page) => reportUrl(filter, "sales", { salesPage: page }, "sales-transactions")} />
           </div>

@@ -6,6 +6,7 @@ import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, 
 import { journalFinanceReport } from "@/server/services/finance-report";
 import { customerPayments } from "@/server/services/payments";
 import { reportFilter } from "@/server/services/reports";
+import { salePayments } from "@/server/services/sale-payments";
 import { cancelVoucher, issueVoucher, redeemVoucher } from "@/server/services/vouchers";
 import { changeKey, pairCompany, setPurchaseStart } from "@/server/tally/sync";
 import { freshDatabase, type TestContext } from "../support/db";
@@ -392,5 +393,84 @@ describe("Tally payment journals", () => {
       lenderId: t.lenderId, settlements: 2, cashPaise: 500000, upiPaise: 200000, pineLabsPaise: 100000,
       paidPaise: 875000, lenderPaise: 2300000,
     }]);
+  });
+
+  describe("payments on each sale", () => {
+    const LENDER = "BAJAJ FINANCE LIMITED (DEBTOR)";
+    const dr = (ledger: string, amount: number) => ({ ledger, debit: true, amount });
+    const cr = (ledger: string, amount: number) => ({ ledger, debit: false, amount });
+    const journal = (guid: string, entries: object[], extra: object = {}) =>
+      ({ ...connectorJournal, guid, voucherNo: "J/" + guid, entries, ...extra });
+    async function paymentsByBill(...billNos: string[]) {
+      const rows = (await Promise.all(billNos.map(purchasesByBill))).flat();
+      const payments = await salePayments(t.db, rows.map((p) => p.id));
+      return rows.map((p) => payments.get(p.id));
+    }
+
+    it("splits a sale recorded as cash from a journal dated after it, and repeats it on each item of the bill", async () => {
+      const ledger = "Split Sale Buyer";
+      const sale = customerSale("split-sale", ledger, "9000070021");
+      const twoItems = { ...sale, items: [...sale.items, { ...sale.items[0], imeis: [fakeImei()] }] };
+      expect(await send(twoItems)).toMatchObject({ saved: 1 });
+      expect(await paymentsByBill(sale.billNo)).toEqual([{ status: "waiting", billItems: 2 }, { status: "waiting", billItems: 2 }]);
+
+      expect(await sendJournals(journal("split-later", [
+        dr("Cash", 1500), dr("UPI Debtor", 1000), dr("Pine Labs", 2000), dr(LENDER, 14000), cr("split  SALE buyer", 18500),
+      ], { date: "2026-11-20" }))).toMatchObject({ saved: 1 });
+      const expected = {
+        status: "split", billItems: 2, financePaise: 1400000, cashPaise: 150000, upiPaise: 100000, pineLabsPaise: 200000,
+        otherPaise: 0, discountPaise: 0, unsettledPaise: 0, lenders: ["Bajaj Finance"],
+      };
+      expect(await paymentsByBill(sale.billNo)).toEqual([expected, expected]);
+      expect((await purchasesByBill(sale.billNo))[0]?.paymentType).toBe("cash");
+    });
+
+    it("reads bills made out to a payment ledger without a journal, and leaves lenders' bills to the recorded type", async () => {
+      const direct = (guid: string, ledger: string, mobile: string) => ({
+        ...invoice, guid, billNo: "MG/" + guid.toUpperCase(), buyer: "Direct Buyer", ledger, address: "MOB-" + mobile,
+        items: [{ ...invoice.items[0], imeis: [fakeImei()] }],
+      });
+      expect(await send(direct("direct-cash", "Cash", "9000070022"), direct("direct-lender", "Bajaj Finance", "9000070023")))
+        .toMatchObject({ saved: 2 });
+      expect(await paymentsByBill("MG/DIRECT-CASH", "MG/DIRECT-LENDER")).toMatchObject([
+        { status: "split", cashPaise: 1850000, financePaise: 0, billItems: 1 }, { status: "recorded" },
+      ]);
+    });
+
+    it("keeps a repeat customer's bills apart, and shows nothing when the amounts don't fit", async () => {
+      const ledger = "Repeat Sale Buyer";
+      const first = customerSale("repeat-1", ledger, "9000070024", { date: "2026-11-08" });
+      const second = customerSale("repeat-2", ledger, "9000070024", { date: "2026-11-12", gross: 20000 });
+      expect(await send(first, second)).toMatchObject({ saved: 2 });
+      expect(await sendJournals(
+        journal("repeat-j1", [dr("Cash", 18500), cr(ledger, 18500)], { date: "2026-11-08" }),
+        journal("repeat-j2", [dr("UPI Debtor", 5000), cr(ledger, 5000)], { date: "2026-11-12" }),
+      )).toMatchObject({ saved: 2 });
+      // The part payment could be for either bill until the rest arrives.
+      expect(await paymentsByBill(first.billNo, second.billNo)).toMatchObject([{ status: "split", cashPaise: 1850000 }, { status: "unclear" }]);
+      expect(await sendJournals(journal("repeat-j3", [dr(LENDER, 15000), cr(ledger, 15000)], { date: "2026-11-14" }))).toMatchObject({ saved: 1 });
+      expect(await paymentsByBill(second.billNo)).toMatchObject([{ status: "split", upiPaise: 500000, financePaise: 1500000, cashPaise: 0 }]);
+    });
+
+    it("doesn't split shared ledgers or journals that settle two customers", async () => {
+      expect(await paymentsByBill("MG/SHARED-1", "MG/SHARED-2")).toMatchObject([{ status: "unclear" }, { status: "unclear" }]);
+      const a = customerSale("pair-a", "Pair Buyer A", "9000070025");
+      const b = customerSale("pair-b", "Pair Buyer B", "9000070026");
+      expect(await send(a, b)).toMatchObject({ saved: 2 });
+      expect(await sendJournals(journal("pair", [dr("Cash", 37000), cr("Pair Buyer A", 18500), cr("Pair Buyer B", 18500)]))).toMatchObject({ saved: 1 });
+      expect(await paymentsByBill(a.billNo, b.billNo)).toMatchObject([{ status: "unclear" }, { status: "unclear" }]);
+      // Even with only one of them on the page, moving money between two customers' ledgers isn't a payment.
+      expect(await sendJournals(journal("pair", [dr("Pair Buyer B", 18500), cr("Pair Buyer A", 18500)], { revision: connectorJournal.revision + 1 })))
+        .toMatchObject({ saved: 1 });
+      expect(await paymentsByBill(a.billNo)).toMatchObject([{ status: "unclear" }]);
+    });
+
+    it("leaves out purchases that didn't come from Tally sync", async () => {
+      const [buyer] = await t.db.insert(customers).values({ name: "Counter Buyer", mobile: "+919000070027" }).returning();
+      const [typed] = await t.db.insert(purchases).values({ customerId: buyer!.id, purchaseDate: "2026-11-09", amountPaise: 900000,
+        isPhone: false, billNo: "TYPED/1", paymentType: "cash" }).returning();
+      expect((await salePayments(t.db, [typed!.id])).size).toBe(0);
+      expect((await salePayments(t.db, [])).size).toBe(0);
+    });
   });
 });

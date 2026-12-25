@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { shopWorkbook } from "../support/shop-sheet";
 import { registerWorkbook } from "../support/tally";
-import { ADMIN, newImei, newMobile, signIn, STAFF } from "./helpers";
+import { ADMIN, newImei, newMobile, noHorizontalScroll, signIn, STAFF } from "./helpers";
 
 test("staff can't open admin pages, even by typing the address", async ({ page }) => {
   await signIn(page, STAFF);
@@ -153,6 +153,34 @@ test("admin pairs billing PC, sees contact, revokes key without a PC browser ses
   await expect(vouchers.getByText("Test Stock Supplier")).toBeVisible();
   await vouchers.getByRole("link", { name: "P/712" }).click();
   await expect(page.getByRole("table", { name: "Supplier voucher items" }).getByText("Vivo Y21")).toBeVisible();
+
+  const bill = { revision: 1, date: today, cancelled: false, narration: "" };
+  const sale = await request.post(url, { headers, data: { company, sales: [{
+    ...bill, guid: "reports-e2e-sale", billNo: "E2E/PAID-1", buyer: "", ledger: "Split Payment Buyer", address: "Test Road",
+    gross: 18500, items: [{ name: "Vivo Y21", quantity: 1, value: 15677.97, imeis: [newImei()] }],
+    partyMobile: newMobile(), partyIsDebtor: true,
+  }] } });
+  expect(await sale.json()).toMatchObject({ saved: 1 });
+  const journal = await request.post(url, { headers, data: { company, journals: [{ ...bill, guid: "reports-e2e-journal", voucherNo: "J/1", entries: [
+    { ledger: "Cash", debit: true, amount: 1500 },
+    { ledger: "UPI Debtor", debit: true, amount: 1000 },
+    { ledger: "Pine Labs", debit: true, amount: 2000 },
+    { ledger: "BAJAJ FINANCE LIMITED (DEBTOR)", debit: true, amount: 14000 },
+    { ledger: "Split Payment Buyer", debit: false, amount: 18500 },
+  ] }] } });
+  expect(await journal.json()).toMatchObject({ saved: 1 });
+  await page.goto("/reports?q=E2E/PAID-1");
+  const row = page.getByRole("table", { name: "Sales transactions" }).getByRole("row").filter({ hasText: "E2E/PAID-1" });
+  for (const text of ["Finance · Bajaj Finance", "₹14,000", "₹1,500", "₹1,000", "₹2,000"]) {
+    await expect(row.getByRole("cell", { name: text, exact: true })).toBeVisible();
+  }
+  await noHorizontalScroll(page);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await noHorizontalScroll(page);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await row.getByRole("link", { name: "E2E/PAID-1" }).click();
+  await expect(page.getByText("Finance · Bajaj Finance")).toBeVisible();
+
   await page.goto("/imports/tally");
   await page.getByLabel("Read supplier purchases from").fill("2025-01-15");
   await page.getByRole("button", { name: "Save start date" }).click();

@@ -163,3 +163,11 @@ export function sumSplits(splits: JournalSplit[]): SplitTotals {
   totals.unknownLedgers = [...unknown];
   return totals;
 }
+
+export type PaidByMethod = { cashPaise: number; upiPaise: number; pineLabsPaise: number; paidPaise: number };
+
+/** What the customer paid, by named method. paidPaise also counts card, bank and other ledgers. */
+export function paidByMethod({ paidBy, paidPaise }: Pick<SplitTotals, "paidBy" | "paidPaise">): PaidByMethod {
+  const sum = (kind: PaymentKind) => paidBy.reduce((n, p) => n + (p.kind === kind ? p.amountPaise : 0), 0);
+  return { cashPaise: sum("cash"), upiPaise: sum("upi"), pineLabsPaise: sum("pine_labs"), paidPaise };
+}
