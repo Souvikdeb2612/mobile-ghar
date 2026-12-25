@@ -345,3 +345,10 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 - **Up to 5% over the bill is shown**, with "Over the bill by" and the amount. Before, more than a rupee over gave no amounts. A larger excess still gives none, because it probably settles another bill too.
 - **Amount before date.** When a journal pays exactly one of the customer's bills in full, by the same 5% allowance, it settles that bill. Otherwise the earlier rule applies: the latest bill dated on or before the journal. The Finance report uses the same rule, so the bill it shows can change for a customer with several bills.
 *Why:* On the live data for 11 to 25 December 2026, 53 of 155 sales read "Unclear in Tally". Nearly all were settled for more than the bill, by up to 3.6%, mostly finance sales where the lender's amount and the down payment came to a few hundred rupees over the price. What the extra is for hasn't been confirmed with the shop. The date rule also gave a phone's journal to a smaller bill made out later the same day.
+
+**2026-12-25: Business reports get Cash, UPI and Pine Labs tabs (SPEC §3.2).** Asked for by the client, as three separate tabs beside Sales data, Finance and Purchases. Each lists the bills paid that way with that part of the amount, and the total for the selected dates.
+- **By sale date**, like Sales data, so a sale is in the same dates in every tab. It isn't a cash book: money received today for last week's sale counts under last week.
+- **One row per bill**, because the amounts are for the bill. A brand filter keeps bills with an item of that brand, and still shows the bill's whole amount.
+- **Held bills count when matching.** A bill in the app that Tally sync is holding for review still takes its own payment, in every report. Before, that payment could be added to the customer's other bill, as happened to one bill on the live site.
+- **Bills not counted.** Each tab gives the number of bills whose payment Tally doesn't show, so its total isn't taken as complete.
+*Why:* The client wants to check each kind of payment directly, without reading across the Sales data table.

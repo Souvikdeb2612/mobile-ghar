@@ -38,6 +38,7 @@ Sales data reads each bill's payment from Tally:
 - **No payment journal found** — no Journal voucher for that customer has reached the app: it hasn't been entered in Tally, it was entered as another voucher type such as Receipt, it hasn't synced yet, or it was reversed. The connector reads today and yesterday every five minutes, and one older day per pass, starting from the supplier purchase date. A journal dated two or more days ago can therefore take about 22 hours of the billing PC being on to arrive.
 - **Unclear in Tally** — the ledger is used by several customers, a journal settles two customers at once, the journals add up to over 5% more than the bill, or the customer has several bills and the payments don't add up to this one.
 - **Cash, UPI or card** — the sale was typed in or imported from a file, or was synced before its Party A/c was kept, so only cash or finance is known.
+- **Cash**, **UPI** and **Pine Labs** tabs list the bills paid that way, by sale date, with the total. They use the amounts above, so a bill whose payment isn't known is counted under **Bills not counted**, not in the total. The total is for sales made in those dates, not for money received in them: compare it with Tally bill by bill, not with a day's Cash ledger.
 - To verify, open a known sale and compare its amounts with the journal in Tally. They add up to the bill, counting any card or bank payment, discount, unsettled part and amount over the bill named beside the type.
 
 ## Recovery

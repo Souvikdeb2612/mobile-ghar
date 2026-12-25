@@ -43,7 +43,10 @@ export type LedgerOwner = { customerIds: Set<number>; customerId: number; custom
 
 export const ownerKey = (sourceId: number, ledger: string) => sourceId + "\u0000" + ledgerMatchKey(ledger);
 
-/** Whose bills use each ledger as their Party A/c, by ownerKey. Ledgers are given as ledgerMatchKey values. */
+/**
+ * Whose bills use each ledger as their Party A/c, by ownerKey. Ledgers are given as ledgerMatchKey values.
+ * A bill held for review counts once it's in the app, so its payment isn't taken for another bill's.
+ */
 export async function ledgerOwners(db: Db, ledgers: string[]): Promise<Map<string, LedgerOwner>> {
   const owners = new Map<string, LedgerOwner>();
   if (!ledgers.length) return owners;
@@ -58,8 +61,8 @@ export async function ledgerOwners(db: Db, ledgers: string[]): Promise<Map<strin
     cross join lateral jsonb_array_elements(r.links) link
     join purchases p on p.id = (link->>'id')::int
     join customers c on c.id = p.customer_id
-    where r.status = 'saved' and r.party_ledger is not null
-      and lower(regexp_replace(btrim(r.party_ledger), '\\s+', ' ', 'g')) in (${sql.join(ledgers.map((k) => sql`${k}`), sql`, `)})`);
+    where r.status <> 'cancelled' and r.party_ledger is not null
+      and lower(regexp_replace(btrim(r.party_ledger), '\\s+', ' ', 'g')) = any(${sql.param(ledgers)}::text[])`);
   for (const row of rows.rows) {
     const key = ownerKey(Number(row.source_id), row.ledger_key);
     const owner = owners.get(key) ?? { customerIds: new Set(), customerId: Number(row.customer_id), customer: row.name, mobile: row.mobile, bills: [] };

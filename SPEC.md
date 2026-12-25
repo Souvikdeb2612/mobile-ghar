@@ -77,6 +77,8 @@ Every figure links to the list it was counted from.
 
 **Payment on each sale** (Business reports → Sales data, admin only): each sale's payment type, and how much of its bill was finance, Cash, UPI and Pine Labs, as recorded in Tally. A bill made out to Cash, UPI, Pine Labs or a bank counts in full; a bill made out to the customer's own ledger is read from the journals that settle it. The amounts are for the whole bill, and card or bank payments, discounts, any unsettled part and anything settled above the bill (up to 5%) are named beside the type. When Tally doesn't show the split, or the journals don't fit the bill, the report says so and gives no amounts. The recorded payment type isn't changed.
 
+**Cash, UPI and Pine Labs** (Business reports, a tab each, admin only): the bills in the selected dates paid fully or partly that way, how much of each, and the total. Dates are the sale's. The amounts are the ones Sales data shows, so a bill paid two ways is in both tabs with its own part in each. Each tab says how many bills aren't counted because Tally doesn't show how they were paid.
+
 **Repeat purchases**: adding a purchase for an existing mobile number attaches it to that customer.
 
 **List filters**: brand, lender, cash or finance, purchase date range, EMI due date range.

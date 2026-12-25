@@ -8,6 +8,7 @@ import { formatPaise } from "@/lib/money";
 import { paymentNotes, paymentTypeLabel } from "@/lib/sale-payment";
 import { getDb } from "@/server/db";
 import { journalFinanceReport, type FinancePayments } from "@/server/services/finance-report";
+import { paymentReport, type PaymentMethod } from "@/server/services/payment-report";
 import { reportBrands, reportFilter, salesReport, supplierReport, type ReportFilter } from "@/server/services/reports";
 import { salePayments, type SaleRowPayment } from "@/server/services/sale-payments";
 import { requirePermission } from "@/server/session";
@@ -54,8 +55,13 @@ function SalePaymentCells({ sale, payment }: { sale: { payment: "cash" | "financ
 const views = [
   { key: "sales", label: "Sales data" },
   { key: "finance", label: "Finance" },
+  { key: "cash", label: "Cash" },
+  { key: "upi", label: "UPI" },
+  { key: "pine-labs", label: "Pine Labs" },
   { key: "purchases", label: "Purchases" },
 ] as const;
+const methodLabels: Record<PaymentMethod, string> = { cash: "Cash", upi: "UPI", "pine-labs": "Pine Labs" };
+const isMethod = (view: string): view is PaymentMethod => view in methodLabels;
 type ReportView = (typeof views)[number]["key"];
 
 function reportView(value: string | string[] | undefined): ReportView {
@@ -81,20 +87,21 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
   const db = getDb();
   const brandList = await reportBrands(db);
   const validDates = filter.from <= filter.to;
-  const [sales, supplier, journals] = validDates
+  const [sales, supplier, journals, methodReport] = validDates
     ? await Promise.all([
-        view === "purchases" ? null : salesReport(db, filter),
+        view === "sales" || view === "finance" ? salesReport(db, filter) : null,
         view === "purchases" ? supplierReport(db, filter, brandList) : null,
         view === "finance" ? journalFinanceReport(db, filter) : null,
+        isMethod(view) ? paymentReport(db, filter, view) : null,
       ])
-    : [null, null, null];
+    : [null, null, null, null];
   const payments = view === "sales" && sales ? await salePayments(db, sales.sales.map((sale) => sale.id)) : null;
   const financeLabel = journals?.lenderName ?? sales?.financeGroups.find((row) => row.lenderId === filter.lender)?.lender;
 
   return (
     <div className="space-y-8">
       <PageHeader title="Business reports" back={{ href: "/", label: "Dashboard" }}
-        description="Sales, finance and supplier purchases for the selected dates."
+        description="Sales, finance, payments and supplier purchases for the selected dates."
         actions={<Link href="/imports/tally" className={buttonVariants({ variant: "outline" })}>Tally sync status</Link>} />
 
       <form action="/reports" className="panel grid items-end gap-3 p-4 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1.3fr_2fr_auto]">
@@ -121,7 +128,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
 
       {validDates ? <div>
         <LinkTabs label="Report sections" current={view}
-          tabs={views.map((v) => ({ key: v.key, label: v.label, href: reportUrl(filter, v.key, { salesPage: 1, financePage: 1, purchasePage: 1, journalPage: 1 }) }))} />
+          tabs={views.map((v) => ({ key: v.key, label: v.label, href: reportUrl(filter, v.key, { salesPage: 1, financePage: 1, purchasePage: 1, journalPage: 1, paymentPage: 1 }) }))} />
 
         {view === "sales" && sales && <section id="sales" aria-labelledby="sales-heading" className="scroll-mt-20 space-y-4">
           <div>
@@ -219,6 +226,40 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             </ReportTable>
             <Pagination {...sales.financeWindow} href={(page) => reportUrl(filter, "finance", { financePage: page }, "recorded-finance")} />
           </div>}
+        </section>}
+
+        {isMethod(view) && methodReport && <section id="payments" aria-labelledby="payments-heading" className="scroll-mt-20 space-y-4">
+          <div>
+            <h2 id="payments-heading" className="text-xl font-semibold tracking-tight">{methodLabels[view]}</h2>
+            <p className="text-sm text-muted-foreground">Bills paid fully or partly by {view === "cash" ? "cash" : methodLabels[view]}, from Tally, by sale date.</p>
+          </div>
+          <dl className="panel grid gap-4 p-4 sm:grid-cols-3">
+            <div><dt className="text-xs text-muted-foreground">Total {view === "cash" ? "cash" : methodLabels[view]}</dt>
+              <dd className="text-2xl font-semibold tabular-nums">{formatPaise(methodReport.totalPaise)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Bills</dt>
+              <dd className="text-2xl font-semibold tabular-nums">{pieces.format(methodReport.window.total)}</dd></div>
+            <div><dt className="text-xs text-muted-foreground">Bills not counted</dt>
+              <dd className="text-2xl font-semibold tabular-nums">{pieces.format(methodReport.unknownBills)}</dd>
+              {methodReport.unknownBills > 0 && <dd className="text-xs text-muted-foreground">Tally doesn&apos;t show how they were paid. Sales data says why for each.</dd>}</div>
+          </dl>
+          <div id="payment-bills" className="scroll-mt-20">
+            <ReportTable caption={methodLabels[view] + " payments"} columns={["Date", "Invoice", "Customer", "Item", "Payment type", number("Bill total"), number(methodLabels[view] + " amount")]}>
+              {methodReport.bills.map((bill) => <tr key={bill.purchaseId}>
+                <td className="whitespace-nowrap">{formatPlainDate(bill.date)}</td>
+                <td><Link className={linkStyle} href={"/reports/sales/" + bill.purchaseId}>{bill.billNo}</Link></td>
+                <td><Link className={linkStyle} href={"/customers/" + bill.customerId}>{bill.customer}</Link>
+                  <span className="block whitespace-nowrap text-xs text-muted-foreground">{bill.mobile}</span></td>
+                <td className="min-w-32">{bill.items.length ? bill.items.map((item, i) => <span key={i} className="block">{item}</span>) : <Unavailable />}</td>
+                <td className="min-w-32">{bill.paymentType}</td>
+                <td data-number className="whitespace-nowrap">{formatPaise(bill.billPaise)}</td>
+                <td data-number className="whitespace-nowrap font-semibold">{formatPaise(bill.amountPaise)}</td>
+              </tr>)}
+              {methodReport.bills.length === 0 && <tr><td colSpan={7} className="text-muted-foreground">
+                No {view === "cash" ? "cash" : methodLabels[view]} payments for these dates and filters.
+              </td></tr>}
+            </ReportTable>
+            <Pagination {...methodReport.window} href={(page) => reportUrl(filter, view, { paymentPage: page }, "payment-bills")} />
+          </div>
         </section>}
 
         {view === "purchases" && supplier && <section id="purchases" aria-labelledby="purchases-heading" className="scroll-mt-20 space-y-4">

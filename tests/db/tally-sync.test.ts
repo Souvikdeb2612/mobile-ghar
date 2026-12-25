@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET, POST } from "@/app/api/tally/sync/route";
 import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "@/server/db/schema";
 import { journalFinanceReport } from "@/server/services/finance-report";
+import { paymentReport } from "@/server/services/payment-report";
 import { customerPayments } from "@/server/services/payments";
 import { reportFilter } from "@/server/services/reports";
 import { salePayments } from "@/server/services/sale-payments";
@@ -412,13 +413,13 @@ describe("Tally payment journals", () => {
       const sale = customerSale("split-sale", ledger, "9000070021");
       const twoItems = { ...sale, items: [...sale.items, { ...sale.items[0], imeis: [fakeImei()] }] };
       expect(await send(twoItems)).toMatchObject({ saved: 1 });
-      expect(await paymentsByBill(sale.billNo)).toEqual([{ status: "waiting", billItems: 2 }, { status: "waiting", billItems: 2 }]);
+      expect(await paymentsByBill(sale.billNo)).toMatchObject([{ status: "waiting", billItems: 2 }, { status: "waiting", billItems: 2 }]);
 
       expect(await sendJournals(journal("split-later", [
         dr("Cash", 1500), dr("UPI Debtor", 1000), dr("Pine Labs", 2000), dr(LENDER, 14000), cr("split  SALE buyer", 18500),
       ], { date: "2026-11-20" }))).toMatchObject({ saved: 1 });
       const expected = {
-        status: "split", billItems: 2, financePaise: 1400000, cashPaise: 150000, upiPaise: 100000, pineLabsPaise: 200000,
+        status: "split", receiptId: expect.any(Number), billPaise: 1850000, billItems: 2, financePaise: 1400000, cashPaise: 150000, upiPaise: 100000, pineLabsPaise: 200000,
         otherPaise: 0, discountPaise: 0, unsettledPaise: 0, extraPaise: 0, lenders: ["Bajaj Finance"],
       };
       expect(await paymentsByBill(sale.billNo)).toEqual([expected, expected]);
@@ -488,12 +489,56 @@ describe("Tally payment journals", () => {
       expect(await paymentsByBill(a.billNo)).toMatchObject([{ status: "unclear" }]);
     });
 
+    it("keeps a held bill's payment apart from the customer's other bill", async () => {
+      const ledger = "Held Bill Buyer";
+      const phone = customerSale("held-phone", ledger, "9000070034", { date: "2026-11-22", gross: 89999 });
+      const small = customerSale("held-small", ledger, "9000070034", { date: "2026-11-23", gross: 3499 });
+      expect(await send(phone, small)).toMatchObject({ saved: 2 });
+      expect(await send({ ...small, narration: "different copy" })).toMatchObject({ review: 1 });
+      expect(await sendJournals(
+        journal("held-j1", [dr("Cash", 33500), dr(LENDER, 57035), cr(ledger, 90535)], { date: "2026-11-22" }),
+        journal("held-j2", [dr("UPI Debtor", 3499), cr(ledger, 3499)], { date: "2026-11-23" }),
+      )).toMatchObject({ saved: 2 });
+      expect(await paymentsByBill(phone.billNo, small.billNo)).toMatchObject([
+        { status: "split", financePaise: 5703500, cashPaise: 3350000, upiPaise: 0, extraPaise: 53600 },
+        { status: "split", upiPaise: 349900, cashPaise: 0, extraPaise: 0 },
+      ]);
+    });
+
+    it("lists each payment method's bills once, with only that method's amount", async () => {
+      const names = ["Tabs Buyer Mixed", "Tabs Buyer Machine", "Tabs Buyer Waiting"] as const;
+      const mixed = customerSale("tabs-mixed", names[0], "9000070031", { date: "2026-11-21" });
+      const twoItems = { ...mixed, items: [...mixed.items, { ...mixed.items[0], imeis: [fakeImei()] }] };
+      const machine = customerSale("tabs-card", names[1], "9000070032", { date: "2026-11-22" });
+      const waiting = customerSale("tabs-waiting", names[2], "9000070033", { date: "2026-11-22" });
+      expect(await send(twoItems, machine, waiting)).toMatchObject({ saved: 3 });
+      // Settled after the reported dates: the report goes by the sale's date.
+      expect(await sendJournals(
+        journal("tabs-j1", [dr("Cash", 3500), dr("UPI Debtor", 1000), dr(LENDER, 14000), cr(names[0], 18500)], { date: "2026-11-25" }),
+        journal("tabs-j2", [dr("Pine Labs", 18000), dr("Cash", 500), cr(names[1], 18500)], { date: "2026-11-25" }),
+      )).toMatchObject({ saved: 2 });
+
+      const filter = (extra: object = {}) => reportFilter({ from: "2026-11-21", to: "2026-11-22", q: "Tabs Buyer", ...extra }, "2026-11-25");
+      const cash = await paymentReport(t.db, filter(), "cash");
+      expect(cash).toMatchObject({ totalPaise: 400000, unknownBills: 1, window: { total: 2 }, bills: [
+        { billNo: machine.billNo, amountPaise: 50000, billPaise: 1850000, paymentType: "Cash + Pine Labs" },
+        { billNo: mixed.billNo, amountPaise: 350000, billPaise: 1850000, paymentType: "Finance · Bajaj Finance" },
+      ] });
+      expect(cash.bills[1]!.items).toHaveLength(2);
+      expect(await paymentReport(t.db, filter(), "upi")).toMatchObject({ totalPaise: 100000, unknownBills: 1, bills: [{ billNo: mixed.billNo }] });
+      expect(await paymentReport(t.db, filter(), "pine-labs")).toMatchObject({ totalPaise: 1800000, bills: [{ billNo: machine.billNo, amountPaise: 1800000 }] });
+      expect(await paymentReport(t.db, filter({ to: "2026-11-21" }), "pine-labs")).toMatchObject({ totalPaise: 0, unknownBills: 0, bills: [] });
+      expect(await paymentReport(t.db, filter({ q: "nobody" }), "cash")).toMatchObject({ totalPaise: 0, unknownBills: 0, bills: [] });
+    });
+
     it("leaves out purchases that didn't come from Tally sync", async () => {
       const [buyer] = await t.db.insert(customers).values({ name: "Counter Buyer", mobile: "+919000070027" }).returning();
       const [typed] = await t.db.insert(purchases).values({ customerId: buyer!.id, purchaseDate: "2026-11-09", amountPaise: 900000,
         isPhone: false, billNo: "TYPED/1", paymentType: "cash" }).returning();
       expect((await salePayments(t.db, [typed!.id])).size).toBe(0);
       expect((await salePayments(t.db, [])).size).toBe(0);
+      const typedOnly = await paymentReport(t.db, reportFilter({ from: "2026-11-09", to: "2026-11-09", q: "TYPED/1" }, "2026-11-25"), "cash");
+      expect(typedOnly).toMatchObject({ totalPaise: 0, unknownBills: 1, bills: [] });
     });
   });
 });

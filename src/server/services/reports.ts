@@ -17,6 +17,7 @@ export type ReportFilter = {
   financePage: number;
   purchasePage: number;
   journalPage: number;
+  paymentPage: number;
 };
 
 function positiveInteger(raw: unknown): number | null {
@@ -36,15 +37,16 @@ export function reportFilter(params: Record<string, string | string[] | undefine
     financePage: positiveInteger(params.financePage) ?? 1,
     purchasePage: positiveInteger(params.purchasePage) ?? 1,
     journalPage: positiveInteger(params.journalPage) ?? 1,
+    paymentPage: positiveInteger(params.paymentPage) ?? 1,
   };
 }
 
-function windowFor(total: number, requested: number) {
+export function windowFor(total: number, requested: number) {
   const page = Math.min(requested, Math.max(1, Math.ceil(total / PAGE_SIZE)));
   return { total, page, pageSize: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
 }
 
-function salesFrom(db: Db) {
+export function salesFrom(db: Db) {
   return db.select({
     id: purchases.id, date: purchases.purchaseDate, billNo: purchases.billNo, brand: brands.name,
     model: purchases.model, variant: purchases.variant, colour: purchases.colour,
@@ -73,11 +75,15 @@ function withCost<T extends { date: string; imei1: string | null; imei2: string 
   return rows.map((row) => ({ ...row, costPaise: saleCost(row, costs)?.costPaise ?? null }));
 }
 
-export async function salesReport(db: Db, f: ReportFilter) {
+/** Newest first. */
+export const salesOrder = [desc(purchases.purchaseDate), desc(purchases.id)];
+
+/** The sales a report's dates, brand and search select. */
+export function salesWhere(f: ReportFilter) {
   const pattern = "%" + f.q.replace(/[\\%_]/g, "\\$&") + "%";
   const digits = f.q.replace(/[+\s().-]/g, "");
   const mobilePattern = digits.length && /^\d+$/.test(digits) ? "%" + digits + "%" : null;
-  const where = and(
+  return and(
     isNull(purchases.archivedAt), isNull(customers.archivedAt), between(purchases.purchaseDate, f.from, f.to),
     f.brand === "unknown" ? isNull(purchases.brandId) : f.brand ? eq(purchases.brandId, f.brand) : undefined,
     f.q ? or(
@@ -86,6 +92,10 @@ export async function salesReport(db: Db, f: ReportFilter) {
         ilike(purchases.imei1, mobilePattern), ilike(purchases.imei2, mobilePattern)) : undefined,
     ) : undefined,
   );
+}
+
+export async function salesReport(db: Db, f: ReportFilter) {
+  const where = salesWhere(f);
   const financeFilter = and(where, eq(purchases.paymentType, "finance"));
   const financeWhere = and(financeFilter, f.lender ? eq(purchases.lenderId, f.lender) : undefined);
   const [rawGroups, [{ total } = { total: 0 }], financeGroups, [{ total: financeTotal } = { total: 0 }], costs, imeiSales] = await Promise.all([
@@ -121,9 +131,9 @@ export async function salesReport(db: Db, f: ReportFilter) {
   const salesWindow = windowFor(total, f.salesPage);
   const financeWindow = windowFor(financeTotal, f.financePage);
   const [sales, finance] = await Promise.all([
-    salesFrom(db).where(where).orderBy(desc(purchases.purchaseDate), desc(purchases.id))
+    salesFrom(db).where(where).orderBy(...salesOrder)
       .limit(salesWindow.pageSize).offset(salesWindow.offset),
-    salesFrom(db).where(financeWhere).orderBy(desc(purchases.purchaseDate), desc(purchases.id))
+    salesFrom(db).where(financeWhere).orderBy(...salesOrder)
       .limit(financeWindow.pageSize).offset(financeWindow.offset),
   ]);
   return { groups, sales: withCost(sales, costs), salesWindow, financeGroups, finance, financeWindow };

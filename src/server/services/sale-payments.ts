@@ -4,15 +4,15 @@
  * bills by the Finance report's rule, so the two reports agree, and whatever
  * their date: a sale is often settled after the reported dates.
  */
-import { and, arrayOverlaps, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, arrayOverlaps, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { isCustomerLedger, ledgerMatchKey, lenderLookup, splitJournal, type JournalSplit } from "@/lib/payment-split";
 import { salePayment, type SalePayment } from "@/lib/sale-payment";
 import type { Db } from "../db";
 import { lenders, purchases, tallyJournals, tallyReceipts } from "../db/schema";
 import { ledgerOwners, ownerKey, settledBill, settledLedgers } from "./finance-report";
 
-/** billItems: how many of the bill's items are in the app. The amounts cover all of them. */
-export type SaleRowPayment = SalePayment & { billItems: number };
+/** The Tally bill, its total, and how many of its items are in the app. The amounts cover all of them. */
+export type SaleRowPayment = SalePayment & { receiptId: number; billPaise: number; billItems: number };
 
 /** By purchase id. Purchases that didn't come through Tally sync are left out. */
 export async function salePayments(db: Db, purchaseIds: number[]): Promise<Map<number, SaleRowPayment>> {
@@ -22,9 +22,10 @@ export async function salePayments(db: Db, purchaseIds: number[]): Promise<Map<n
     db.select({ id: tallyReceipts.id, sourceId: tallyReceipts.sourceId, ledger: tallyReceipts.partyLedger, links: tallyReceipts.links })
       .from(tallyReceipts)
       .where(and(
-        eq(tallyReceipts.status, "saved"),
-        // One containment test per purchase, so the links index is used.
-        or(...purchaseIds.map((id) => sql`${tallyReceipts.links} @> ${JSON.stringify([{ id }])}::jsonb`)),
+        // A bill held for review keeps the version that was saved.
+        ne(tallyReceipts.status, "cancelled"),
+        // One pass over the bills: a report can ask about every sale in a year.
+        sql`exists (select 1 from jsonb_array_elements(${tallyReceipts.links}) link where (link->>'id')::int = any(${sql.param(purchaseIds)}::int[]))`,
       ))
       .orderBy(desc(tallyReceipts.id)),
     db.select({ id: lenders.id, name: lenders.name, aliases: lenders.aliases }).from(lenders).orderBy(lenders.id),
@@ -64,15 +65,16 @@ export async function salePayments(db: Db, purchaseIds: number[]): Promise<Map<n
   for (const r of receipts) {
     const items = r.links.flatMap((l) => lines.get(l.id) ?? []);
     const owner = r.ledger ? owners.get(ownerKey(r.sourceId, r.ledger)) : undefined;
+    const billPaise = items.reduce((n, p) => n + p.amountPaise, 0);
     const payment = salePayment({
       partyLedger: r.ledger,
-      totalPaise: items.reduce((n, p) => n + p.amountPaise, 0),
+      totalPaise: billPaise,
       onlyBill: new Set(owner?.bills.filter((b) => !b.archived).map((b) => b.receiptId)).size <= 1,
       shared: (owner?.customerIds.size ?? 0) > 1,
       splits: splits.get(r.id) ?? [],
     }, lookup);
     const billItems = items.filter((p) => !p.archivedAt).length;
-    for (const p of items) if (wanted.has(p.id) && !result.has(p.id)) result.set(p.id, { ...payment, billItems });
+    for (const p of items) if (wanted.has(p.id) && !result.has(p.id)) result.set(p.id, { ...payment, receiptId: r.id, billPaise, billItems });
   }
   return result;
 }

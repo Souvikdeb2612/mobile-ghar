@@ -178,7 +178,16 @@ test("admin pairs billing PC, sees contact, revokes key without a PC browser ses
   await page.setViewportSize({ width: 360, height: 780 });
   await noHorizontalScroll(page);
   await page.setViewportSize({ width: 1280, height: 860 });
-  await row.getByRole("link", { name: "E2E/PAID-1" }).click();
+  for (const [tab, amount] of [["Cash", "₹1,500"], ["UPI", "₹1,000"], ["Pine Labs", "₹2,000"]] as const) {
+    await page.getByRole("navigation", { name: "Report sections" }).getByRole("link", { name: tab, exact: true }).click();
+    await expect(page.getByRole("heading", { name: tab, exact: true })).toBeVisible();
+    const bill = page.getByRole("table", { name: tab + " payments" }).getByRole("row").filter({ hasText: "E2E/PAID-1" });
+    await expect(bill.getByRole("cell", { name: amount, exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 360, height: 780 });
+    await noHorizontalScroll(page);
+    await page.setViewportSize({ width: 1280, height: 860 });
+  }
+  await page.getByRole("link", { name: "E2E/PAID-1" }).click();
   await expect(page.getByText("Finance · Bajaj Finance")).toBeVisible();
 
   await page.goto("/imports/tally");
