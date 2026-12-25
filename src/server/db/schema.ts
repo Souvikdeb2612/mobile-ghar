@@ -239,7 +239,8 @@ export const customers = pgTable(
   "customers",
   {
     id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
-    name: text("name").notNull(),
+    /** Null when a Tally bill had a mobile number but no buyer name (SPEC §3.2). Shown with customerLabel. */
+    name: text("name"),
     mobile: text("mobile").notNull().unique(),
     altMobile: text("alt_mobile"),
     address: text("address"),

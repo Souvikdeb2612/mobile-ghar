@@ -6,6 +6,7 @@ import { DueBadge, MessageStatus } from "@/components/status";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { customerLabel } from "@/lib/customer-name";
 import { formatDateTime, formatPlainDate, formatRelativeDay, istDateOf, todayIST } from "@/lib/dates";
 import { balancePaise, emiSchedule, instalmentsPaid, totalPayablePaise } from "@/lib/emi";
 import { formatPaise } from "@/lib/money";
@@ -33,18 +34,18 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
   const today = todayIST();
   const isAdmin = can(user.role, "archive");
   const archived = Boolean(plan.archivedAt || purchase.archivedAt || customer.archivedAt);
-  const canRemind = plan.status === "active" && !archived && !customer.optedOutAt && customer.remindersOptIn;
+  const canRemind = plan.status === "active" && !archived && !customer.optedOutAt && customer.remindersOptIn && Boolean(customer.name);
 
   return (
     <div className="space-y-5">
       <PageHeader
         title={`EMI plan · ${describePurchase({ brandName: detail.brandName, model: purchase.model, variant: purchase.variant })}`}
-        back={{ href: `/customers/${customer.id}#purchase-${purchase.id}`, label: customer.name }}
+        back={{ href: `/customers/${customer.id}#purchase-${purchase.id}`, label: customerLabel(customer.name) }}
         description={
           <span className="flex flex-wrap items-center gap-2">
             <span>
               <Link href={`/customers/${customer.id}#purchase-${purchase.id}`} className="font-medium text-primary underline-offset-4 hover:underline">
-                {customer.name}
+                {customerLabel(customer.name)}
               </Link>{" "}
               · {formatMobile(customer.mobile)} · {detail.lenderName}
             </span>
@@ -70,6 +71,14 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
             Record their agreement
           </Link>{" "}
           once they agree.
+        </Alert>
+      )}
+      {!customer.name && !customer.optedOutAt && plan.status === "active" && !archived && (
+        <Alert tone="warning">
+          This customer&apos;s name isn&apos;t added yet, so no reminders are sent.{" "}
+          <Link href={`/customers/${customer.id}/edit`} className="font-medium underline underline-offset-4">
+            Add the name
+          </Link>
         </Alert>
       )}
       {plan.status === "closed" && (
@@ -142,6 +151,8 @@ export default async function EmiPlanPage({ params }: PageProps<"/emis/[id]">) {
                 ? "No reminders: the customer opted out."
                 : !customer.remindersOptIn
                   ? "No reminders yet. None go out until the customer agrees to them."
+                  : !customer.name
+                    ? "No reminders yet. None go out until the customer's name is added."
                   : "No reminders yet. They go out automatically before each due date."}
             </p>
           ) : (

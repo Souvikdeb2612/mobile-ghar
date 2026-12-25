@@ -6,6 +6,7 @@ import { VoucherStatus } from "@/components/status";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { customerLabel } from "@/lib/customer-name";
 import { formatDateTime, formatPlainDate, istDateOf, todayIST } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -52,7 +53,7 @@ export default async function VoucherPage({ params, searchParams }: PageProps<"/
           )}
           <DefinitionList
             items={[
-              ["Customer", <Link key="c" href={`/customers/${v.customerId}`} className="underline">{d.customerName} · {formatMobile(d.customerMobile)}</Link>],
+              ["Customer", <Link key="c" href={`/customers/${v.customerId}`} className="underline">{customerLabel(d.customerName)} · {formatMobile(d.customerMobile)}</Link>],
               ["Given with bill", `${v.issueBillNo} (${formatPaise(d.issuePurchaseAmountPaise)})`],
               ["Issued", `${issuedAt}${d.issuedByName ? ` by ${d.issuedByName}` : ""}`],
               ["Valid until", formatPlainDate(v.expiresOn)],

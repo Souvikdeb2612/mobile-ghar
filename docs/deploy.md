@@ -117,7 +117,7 @@ It deploys only commits on `origin/main`. Without `--to` it stops after step 3, 
 
 To roll back, on the server: `docker image ls mobile-ghar` lists the versions there, then run `./deploy.sh mobile-ghar:sha-<older>`. Old versions stay on the server for this; remove ones you no longer need with `docker image rm` if the disk fills.
 
-Either way, migrations only move forward, so roll back only to a version with the same schema, or restore a backup.
+Either way, migrations only move forward, so roll back only to a version with the same schema, or restore a backup. A version from before migration 0014 can fail on pages that show a customer without a name.
 
 ## 6. WhatsApp through Gupshup
 

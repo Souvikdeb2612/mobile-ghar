@@ -195,6 +195,52 @@ test("admin pairs billing PC, sees contact, revokes key without a PC browser ses
   await page.getByRole("button", { name: "Save start date" }).click();
   await expect(page.getByText(/Supplier purchases from 15 Jan 2025/)).toBeVisible();
   expect(await (await request.get(url, { headers })).json()).toMatchObject({ startDate: "2025-01-15" });
+
+  // An earlier sales date brings in older bills, with or without a buyer name.
+  const phone = newMobile();
+  const older = (guid: string, date: string, address: string) => ({
+    revision: 1, date, cancelled: false, narration: "", guid, billNo: "E2E/" + guid.toUpperCase(), buyer: "", ledger: "Cash", address,
+    gross: 9000, items: [{ name: "Vivo Y21", quantity: 1, value: 7627.12, imeis: [newImei()] }],
+  });
+  const sendOlder = async () => (await request.post(url, { headers, data: { company, sales: [
+    older("old-1", "2025-02-10", "Camp Road, MOB-" + phone), older("old-2", "2025-02-11", "Camp Road"), older("old-3", "2025-03-12", "Camp Road"),
+  ] } })).json();
+  expect(await sendOlder()).toMatchObject({ saved: 0, review: 0, unchanged: 3 });
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByLabel("Read sales from").fill("2025-02-01");
+  await page.getByRole("button", { name: "Save sales date" }).click();
+  await expect(page.getByText(/Sales from 1 Feb 2025/)).toHaveCount(0);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Save sales date" }).click();
+  await expect(page.getByText(/Sales from 1 Feb 2025/)).toBeVisible();
+  expect(await sendOlder()).toMatchObject({ saved: 1, review: 2 });
+
+  await page.reload();
+  await expect(page.getByText("2 need review")).toBeVisible();
+  await page.getByText("Bills to review", { exact: true }).click();
+  await expect(page.getByText("Check buyer mobile in Tally.")).toBeVisible();
+  await page.getByRole("link", { name: "Feb 2025 (1)" }).click();
+  await expect(page.getByText("E2E/OLD-2")).toBeVisible();
+  await expect(page.getByText("E2E/OLD-3")).toHaveCount(0);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await noHorizontalScroll(page);
+
+  await page.goto("/customers");
+  await page.getByText("More filters").click();
+  await page.getByLabel("Name missing").check();
+  await page.getByRole("button", { name: "Apply filters" }).click();
+  await expect(page.getByText("1 customer found")).toBeVisible();
+  await noHorizontalScroll(page);
+  await page.getByRole("link", { name: /Name not added/ }).click();
+  await expect(page.getByRole("heading", { name: "Name not added" })).toBeVisible();
+  await noHorizontalScroll(page);
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.getByRole("link", { name: "Add the name" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("Test Added Later");
+  await page.getByRole("button", { name: "Save changes" }).click();
+  await expect(page.getByRole("heading", { name: "Test Added Later" })).toBeVisible();
+
+  await page.goto("/imports/tally");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();
   await expect(page.getByText(/Disconnected/)).toBeVisible();

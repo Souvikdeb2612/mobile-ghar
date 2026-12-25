@@ -18,7 +18,7 @@ export type MethodBill = {
   date: string;
   billNo: string;
   customerId: number;
-  customer: string;
+  customer: string | null;
   mobile: string;
   /** The bill's items that match the filters. */
   items: string[];

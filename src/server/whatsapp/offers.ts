@@ -5,6 +5,7 @@
  */
 import { and, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
+import { customerLabel } from "@/lib/customer-name";
 import { isPlainDate } from "@/lib/dates";
 import { checkMonthlyCap, estimateCostPaise, formatPaise } from "@/lib/money";
 import { LANGUAGE_CODES, type Language } from "@/lib/schemas";
@@ -62,12 +63,14 @@ export function audienceConditions(f: CampaignFilters): SQL[] {
   return conds;
 }
 
-const eligible = sql`(${customers.optedOutAt} is null and ${customers.offersOptIn})`;
+const agreed = sql`(${customers.optedOutAt} is null and ${customers.offersOptIn})`;
+/** Nobody gets a message until the app has their name. */
+const eligible = sql`(${agreed} and ${customers.name} is not null)`;
 
 export type AudienceSummary = {
   matched: number;
   recipients: number;
-  excluded: { optedOut: number; notOptedIn: number; noTemplate: number };
+  excluded: { optedOut: number; notOptedIn: number; noName: number; noTemplate: number };
   byLanguage: Record<Language, number>;
 };
 
@@ -82,6 +85,7 @@ export async function audienceSummary(
       matched: sql<number>`count(*)::int`,
       optedOut: sql<number>`count(*) filter (where ${customers.optedOutAt} is not null)::int`,
       notOptedIn: sql<number>`count(*) filter (where ${customers.optedOutAt} is null and not ${customers.offersOptIn})::int`,
+      noName: sql<number>`count(*) filter (where ${agreed} and ${customers.name} is null)::int`,
       en: sql<number>`count(*) filter (where ${eligible} and ${customers.language} = 'en')::int`,
       hi: sql<number>`count(*) filter (where ${eligible} and ${customers.language} = 'hi')::int`,
       bn: sql<number>`count(*) filter (where ${eligible} and ${customers.language} = 'bn')::int`,
@@ -101,7 +105,7 @@ export async function audienceSummary(
   return {
     matched: c?.matched ?? 0,
     recipients: total - noTemplate,
-    excluded: { optedOut: c?.optedOut ?? 0, notOptedIn: c?.notOptedIn ?? 0, noTemplate },
+    excluded: { optedOut: c?.optedOut ?? 0, notOptedIn: c?.notOptedIn ?? 0, noName: c?.noName ?? 0, noTemplate },
     byLanguage,
   };
 }
@@ -156,7 +160,7 @@ export function versionProblems(base: Template, versions: Template[]): string[] 
 export function offerParams(template: Template, r: Pick<OfferRecipient, "name" | "latestPhone">, labelText: Record<string, string>): string[] {
   return template.variables.map((v) => {
     const values: Record<TemplateVariableSource, string> = {
-      customer_name: r.name,
+      customer_name: customerLabel(r.name),
       phone_model: r.latestPhone || "phone",
       text: labelText[v.label] ?? "",
       emi_amount: "",

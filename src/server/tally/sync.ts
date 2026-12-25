@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, inArray, ne, or } from "drizzle-orm";
 import { z } from "zod";
-import { financialYearStart, todayIST } from "@/lib/dates";
+import { addDays, financialYearStart, todayIST, type PlainDate } from "@/lib/dates";
 import { ledgerKind } from "@/lib/import-values";
 import { journalIssue, ledgerMatchKey } from "@/lib/payment-split";
 import { normaliseMobile } from "@/lib/phone";
@@ -83,30 +83,38 @@ const datedRow = z.looseObject({ date: z.iso.date() });
 /**
  * The connector has one start date for everything it reads, so it gets the supplier purchase date and
  * also sends sales and journals from before the sales date. Those are dropped here, unread and unsaved.
- * An old supplier voucher that can't be read is passed over too: refusing it would stop the connector
- * at that day and hold up current journals.
+ *
+ * It reads today and yesterday first, then one older day at a time. A voucher from an older day that
+ * can't be read is passed over: refusing it would stop the connector at that day on every pass, and hold
+ * up the purchases and journals it reads after it. One from today or yesterday is still refused, so the
+ * connector's status on the billing PC shows the problem.
  */
-export function dropBackfill(source: Pick<Source, "id" | "startDate" | "purchaseStartDate">, payload: unknown) {
+export function dropBackfill(source: Pick<Source, "id" | "startDate" | "purchaseStartDate">, payload: unknown, today: PlainDate = todayIST()) {
   const skipped = { unchanged: 0, review: 0 };
   if (typeof payload !== "object" || payload === null) return { payload, skipped };
   const out: Record<string, unknown> = { ...payload };
-  const old = (row: unknown) => {
+  const recent = addDays(today, -1);
+  const dateOf = (row: unknown) => {
     const dated = datedRow.safeParse(row);
-    return dated.success && dated.data.date >= source.purchaseStartDate && dated.data.date < source.startDate;
+    return dated.success && dated.data.date >= source.purchaseStartDate ? dated.data.date : null;
   };
-  for (const kind of ["sales", "journals"]) {
+  for (const [kind, shape] of [["sales", sale], ["journals", journal], ["supplierPurchases", supplierVoucher]] as const) {
     const rows = out[kind];
     if (!Array.isArray(rows)) continue;
-    const kept = rows.filter((row) => !old(row));
-    skipped.unchanged += rows.length - kept.length;
-    out[kind] = kept;
-  }
-  if (Array.isArray(out.supplierPurchases)) {
-    const rows = out.supplierPurchases;
-    const kept = rows.filter((row) => !old(row) || supplierVoucher.safeParse(row).success);
-    skipped.review = rows.length - kept.length;
-    out.supplierPurchases = kept;
-    if (skipped.review) log.warn("Old supplier vouchers couldn't be read", { sourceId: source.id, count: skipped.review });
+    const wanted = kind === "supplierPurchases" ? rows : rows.filter((row) => {
+      const date = dateOf(row);
+      return date === null || date >= source.startDate;
+    });
+    skipped.unchanged += rows.length - wanted.length;
+    const unreadable: string[] = [];
+    out[kind] = wanted.filter((row) => {
+      const date = dateOf(row);
+      if (date === null || date >= recent || shape.safeParse(row).success) return true;
+      unreadable.push(date);
+      return false;
+    });
+    skipped.review += unreadable.length;
+    if (unreadable.length) log.warn("Older Tally vouchers couldn't be read", { sourceId: source.id, kind, dates: unreadable.join(", ") });
   }
   return { payload: out, skipped };
 }
@@ -131,6 +139,29 @@ export async function pairCompany(db: Db, actor: Actor, company: string, startDa
     await audit(tx, actor, { action: "tally.paired", entity: "tally_source", entityId: row.id, after: { company: row.company, startDate, purchaseStartDate } });
   });
   return token;
+}
+
+/**
+ * Where synced sales, and the journals that settle them, start. An earlier date brings older bills in as
+ * the connector's daily rotation reaches them, with nothing to install on the billing PC. A later one
+ * stops reading older bills and keeps the saved ones.
+ */
+export async function setSalesStart(db: Db, actor: Actor, id: number, date: string) {
+  assertCan(actor, "runImports");
+  if (!z.iso.date().safeParse(date).success || date < "2000-01-01") throw new UserError("Enter a valid date.", "salesStart");
+  if (date > todayIST()) throw new UserError("Choose today or an earlier date.", "salesStart");
+  await db.transaction(async (tx) => {
+    const [row] = await tx.select().from(tallySources).where(eq(tallySources.id, id)).for("update");
+    if (!row) throw new UserError("Unknown company.");
+    if (date === row.startDate) return;
+    // Supplier purchases never start after sales.
+    const purchaseStartDate = date < row.purchaseStartDate ? date : row.purchaseStartDate;
+    await tx.update(tallySources).set({ startDate: date, purchaseStartDate }).where(eq(tallySources.id, id));
+    const moved = purchaseStartDate !== row.purchaseStartDate;
+    await audit(tx, actor, { action: "tally.sales_start_changed", entity: "tally_source", entityId: id,
+      before: { startDate: row.startDate, ...(moved ? { purchaseStartDate: row.purchaseStartDate } : {}) },
+      after: { startDate: date, ...(moved ? { purchaseStartDate } : {}) } });
+  });
 }
 
 export async function setPurchaseStart(db: Db, actor: Actor, id: number, date: string) {

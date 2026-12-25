@@ -6,6 +6,7 @@ import { DueBadge } from "@/components/status";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
+import { customerLabel } from "@/lib/customer-name";
 import { addDays, formatPlainDate, formatRelativeDay, isPlainDate, todayIST } from "@/lib/dates";
 import { balancePaise } from "@/lib/emi";
 import { formatPaise } from "@/lib/money";
@@ -127,7 +128,7 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
               {needsDetails.rows.map((r) => (
                 <ListRow key={r.purchaseId} href={`/purchases/${r.purchaseId}/edit`} columns={MISSING_COLS}>
                   <div className="min-w-0">
-                    <p className="truncate font-medium">{r.customerName}</p>
+                    <p className="truncate font-medium">{customerLabel(r.customerName)}</p>
                     <p className="text-sm text-muted-foreground">{formatMobile(r.mobile)}</p>
                   </div>
                   <div className="min-w-0 text-sm">
@@ -179,7 +180,7 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
                 <ListRow key={r.planId} href={`/emis/${r.planId}`} columns={COLS}>
                   <div className="min-w-0">
                     <p className="truncate font-medium">
-                      {r.customerName} {r.optedOutAt && <Badge tone="warning">Opted out</Badge>}
+                      {customerLabel(r.customerName)} {r.optedOutAt && <Badge tone="warning">Opted out</Badge>}
                       {!r.optedOutAt && !r.remindersOptIn && r.status === "active" && <Badge tone="warning">No consent</Badge>}
                     </p>
                     <p className="text-sm text-muted-foreground">{formatMobile(r.mobile)}</p>

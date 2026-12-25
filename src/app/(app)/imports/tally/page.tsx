@@ -1,18 +1,26 @@
 import { and, count, desc, eq, isNotNull } from "drizzle-orm";
 import Link from "next/link";
-import { PageHeader } from "@/components/page";
+import { PageHeader, Pagination, withParams } from "@/components/page";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { formatDateTime, formatPlainDate, todayIST } from "@/lib/dates";
+import { diffDays, formatDateTime, formatPlainDate, todayIST } from "@/lib/dates";
 import { getDb } from "@/server/db";
 import { tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers } from "@/server/db/schema";
 import { requirePermission } from "@/server/session";
-import { ConnectionForm, PurchaseStartForm } from "./form";
+import { REVIEW_PER_PAGE, reviewBills, reviewGroups } from "@/server/tally/review";
+import { ConnectionForm, PurchaseStartForm, SalesStartForm } from "./form";
 
 export const metadata = { title: "Tally sync" };
 
-export default async function TallyPage() {
+const monthName = (month: string) => formatPlainDate(month + "-01").replace(/^\d+ /, "");
+const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
+
+export default async function TallyPage({ searchParams }: PageProps<"/imports/tally">) {
   await requirePermission("runImports");
+  const sp = await searchParams;
+  const params = { company: str(sp.company), reason: str(sp.reason), month: str(sp.month) };
+  const page = Math.max(1, Math.trunc(Number(sp.page)) || 1);
+  const today = todayIST();
   const db = getDb();
   const sources = await db.select({
     id: tallySources.id, company: tallySources.company, start: tallySources.startDate,
@@ -24,11 +32,11 @@ export default async function TallyPage() {
     const scope = eq(tallyReceipts.sourceId, source.id);
     const purchaseScope = eq(tallySupplierVouchers.sourceId, source.id);
     const journalScope = eq(tallyJournals.sourceId, source.id);
-    const [totals, issues, purchaseTotals, purchaseIssues, journalTotals, journalIssues] = await Promise.all([
+    const forReview = { id: source.id, startDate: source.start };
+    const [totals, groups, purchaseTotals, purchaseIssues, journalTotals, journalIssues] = await Promise.all([
       db.select({ status: tallyReceipts.status, n: count() }).from(tallyReceipts)
         .where(scope).groupBy(tallyReceipts.status),
-      db.select({ id: tallyReceipts.id, bill: tallyReceipts.billNo, issue: tallyReceipts.issue, date: tallyReceipts.saleDate })
-        .from(tallyReceipts).where(and(scope, eq(tallyReceipts.status, "review"))).orderBy(desc(tallyReceipts.updatedAt)),
+      reviewGroups(db, forReview),
       db.select({ status: tallySupplierVouchers.status, n: count() }).from(tallySupplierVouchers)
         .where(purchaseScope).groupBy(tallySupplierVouchers.status),
       db.select({ id: tallySupplierVouchers.id, bill: tallySupplierVouchers.voucherNo, issue: tallySupplierVouchers.issue })
@@ -40,7 +48,14 @@ export default async function TallyPage() {
         .from(tallyJournals).where(and(journalScope, eq(tallyJournals.status, "review")))
         .orderBy(desc(tallyJournals.updatedAt)).limit(25),
     ]);
-    return { ...source, totals: Object.fromEntries(totals.map((t) => [t.status, t.n])), issues, purchaseIssues, journalIssues,
+    // The reason and month opened from this company's list, if they still have bills.
+    const chosen = params.company === String(source.id) ? groups.find((g) => g.reason === params.reason) : undefined;
+    const month = chosen?.months.find((m) => m.month === params.month);
+    const open = chosen && month
+      ? { reason: chosen.reason, ...month, bills: await reviewBills(db, forReview, chosen.reason, month.month, page) }
+      : null;
+    return { ...source, totals: Object.fromEntries(totals.map((t) => [t.status, t.n])), groups, open,
+      held: groups.reduce((n, g) => n + g.total, 0), purchaseIssues, journalIssues,
       purchaseTotals: Object.fromEntries(purchaseTotals.map((t) => [t.status, t.n])),
       journalTotals: Object.fromEntries(journalTotals.map((t) => [t.status, t.n])) };
   }));
@@ -54,7 +69,7 @@ export default async function TallyPage() {
           <CardTitle>Connect a company</CardTitle>
           <CardDescription>Open the company in TallyPrime with its HTTP server on port 9000. Create a key below, open the connector on that PC, paste the key and select Connect. Sales start syncing immediately. Repeat for each company.</CardDescription>
         </CardHeader>
-        <CardContent><ConnectionForm today={todayIST()} /></CardContent>
+        <CardContent><ConnectionForm today={today} /></CardContent>
       </Card>
       {companies.map((c) => (
         <Card key={c.id}>
@@ -65,11 +80,30 @@ export default async function TallyPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm">{c.totals.saved ?? 0} synced · {c.totals.cancelled ?? 0} cancelled · {c.issues.length} need review</p>
-            {c.issues.length > 0 && <details>
+            <p className="text-sm">{c.totals.saved ?? 0} synced · {c.totals.cancelled ?? 0} cancelled · {c.held} need review</p>
+            {c.held > 0 && <details id={"review-" + c.id} open={Boolean(c.open)} className="scroll-mt-20">
               <summary className="cursor-pointer font-medium">Bills to review</summary>
-              <ul className="mt-3 divide-y text-sm">{c.issues.map((i) => (
-                <li key={i.id} className="py-2">{i.date} · <strong>{i.bill}</strong> · {i.issue}</li>
+              <p className="mt-2 text-sm text-muted-foreground">Choose a month to see its bills. A bill clears by itself once it&apos;s corrected and the billing PC reads its day again.</p>
+              <ul className="mt-3 divide-y text-sm">{c.groups.map((g) => (
+                <li key={g.reason} className="space-y-2 py-3">
+                  <p><strong>{g.total.toLocaleString("en-IN")}</strong> · {g.reason}</p>
+                  <div className="flex flex-wrap gap-2">{g.months.map((m) => {
+                    const current = c.open?.reason === g.reason && c.open.month === m.month;
+                    return <Link key={m.month} aria-current={current ? "true" : undefined} scroll={false}
+                      className={buttonVariants({ variant: current ? "secondary" : "outline", size: "sm" })}
+                      href={withParams("/imports/tally", {}, { company: c.id, reason: g.reason, month: m.month })}>
+                      {monthName(m.month)} ({m.n.toLocaleString("en-IN")})
+                    </Link>;
+                  })}</div>
+                  {c.open?.reason === g.reason && <div className="rounded-lg border p-3">
+                    <p className="font-medium">{monthName(c.open.month)}</p>
+                    <ul className="mt-1 divide-y">{c.open.bills.map((b) => (
+                      <li key={b.id} className="flex flex-wrap justify-between gap-x-4 py-2"><strong className="break-all">{b.bill}</strong><span>{formatPlainDate(b.date)}</span></li>
+                    ))}</ul>
+                    <Pagination page={page} pageSize={REVIEW_PER_PAGE} total={c.open.n}
+                      href={(p) => withParams("/imports/tally", params, { page: p }) + "#review-" + c.id} />
+                  </div>}
+                </li>
               ))}</ul>
             </details>}
             <p className="text-sm">
@@ -98,7 +132,11 @@ export default async function TallyPage() {
                 <li key={i.id} className="py-2">{i.date} · <strong>Journal {i.number || "without a number"}</strong> · {i.issue}</li>
               ))}</ul>
             </details>}
-            <PurchaseStartForm id={c.id} start={c.purchaseStart} latest={c.start} />
+            <div className="grid gap-5 border-t pt-4 md:grid-cols-2">
+              <SalesStartForm key={"sales-" + c.start} id={c.id} start={c.start} today={today}
+                hours={Math.max(1, Math.ceil((diffDays(c.purchaseStart, today) * 5) / 60))} />
+              <PurchaseStartForm key={"purchases-" + c.purchaseStart + c.start} id={c.id} start={c.purchaseStart} latest={c.start} />
+            </div>
             <ConnectionForm id={c.id} active={Boolean(c.active)} />
           </CardContent>
         </Card>

@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page";
 import { SearchBox } from "@/components/search-box";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { customerLabel } from "@/lib/customer-name";
 import { addDays, formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -122,7 +123,7 @@ export default async function DashboardPage() {
                   <Link href={`/emis/${emi.id}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/70 focus-visible:outline-offset-[-3px] md:px-5">
                     <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-primary"><CalendarClock className="size-4" aria-hidden /></span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold">{emi.customer}</span>
+                      <span className="block truncate text-sm font-semibold">{customerLabel(emi.customer)}</span>
                       <span className="block truncate text-xs text-muted-foreground">{emi.lender}</span>
                     </span>
                     <span className="shrink-0 text-right">

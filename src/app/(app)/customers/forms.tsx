@@ -4,6 +4,7 @@ import { useState } from "react";
 import { BackLink } from "@/components/back-link";
 import { ActionForm, CheckboxField, SelectField, SubmitButton, TextField, TextareaField, useFormState } from "@/components/form";
 import { buttonVariants } from "@/components/ui/button";
+import { customerLabel } from "@/lib/customer-name";
 import { formatImei } from "@/lib/imei";
 import { paiseToInput } from "@/lib/money";
 import { formatMobile } from "@/lib/phone";
@@ -14,7 +15,7 @@ type Option = { id: number; name: string };
 
 export type CustomerDefaults = {
   id: number;
-  name: string;
+  name: string | null;
   mobile: string;
   altMobile: string | null;
   address: string | null;
@@ -286,7 +287,7 @@ export function EditCustomerForm({ customer, isAdmin }: { customer: CustomerDefa
       <CustomerFields customer={customer} isAdmin={isAdmin} />
       <div className="flex flex-wrap gap-2">
         <SubmitButton size="lg">Save changes</SubmitButton>
-        <BackLink href={`/customers/${customer.id}`} label={customer.name} className={buttonVariants({ variant: "ghost", size: "lg" })}>
+        <BackLink href={`/customers/${customer.id}`} label={customerLabel(customer.name)} className={buttonVariants({ variant: "ghost", size: "lg" })}>
           Cancel
         </BackLink>
       </div>

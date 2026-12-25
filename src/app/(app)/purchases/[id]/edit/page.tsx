@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page";
+import { customerLabel } from "@/lib/customer-name";
 import { todayIST } from "@/lib/dates";
 import { Alert } from "@/components/ui/alert";
 import { getDb } from "@/server/db";
@@ -22,7 +23,7 @@ export default async function EditPurchasePage({ params }: PageProps<"/purchases
   const keep = <T extends { id: number; active: boolean }>(list: T[], current: number | null) => list.filter((e) => e.active || e.id === current);
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader title={`Edit bill ${purchase.billNo}`} back={{ href: `/customers/${purchase.customerId}#purchase-${purchase.id}`, label: row.customerName }} />
+      <PageHeader title={`Edit bill ${purchase.billNo}`} back={{ href: `/customers/${purchase.customerId}#purchase-${purchase.id}`, label: customerLabel(row.customerName) }} />
       {purchase.archivedAt || row.customerArchivedAt ? (
         <Alert tone="warning">This record is archived. Ask the admin to restore it before editing.</Alert>
       ) : (

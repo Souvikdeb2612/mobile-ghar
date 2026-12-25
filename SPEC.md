@@ -1,6 +1,6 @@
 # SPEC: Mobile Ghar Customer, EMI & Rewards Dashboard
 
-Version 1.2, 8 November 2026 (1.1 was 6 November, 1.0 was 4 November 2026). Written by Aestheria Studio. Changes in 1.1 settle details found while building; 1.2 adds reading the client's TallyPrime sales register and importing EMI details. Each change is explained in `docs/decisions.md`.
+Version 1.3, 25 December 2026 (1.2 was 8 November, 1.1 was 6 November, 1.0 was 4 November 2026). Written by Aestheria Studio. Changes in 1.1 settle details found while building; 1.2 adds reading the client's TallyPrime sales register and importing EMI details; 1.3 describes Tally sync, bills without a buyer name and the date sales are read from. Each change is explained in `docs/decisions.md`.
 
 This file is the source of truth for scope and rules. Where it conflicts with the client's original brief (`docs/client-brief/`), this file wins. Section 4 lists what is deliberately out of scope.
 
@@ -44,7 +44,7 @@ Every figure links to the list it was counted from.
 
 | Field | Rules |
 | --- | --- |
-| Name | Required |
+| Name | Required when typed in or imported from a file. A Tally sync bill without a buyer name comes in without one, shown as "Name not added" until it's filled in (3.8) |
 | Mobile | Required, unique, stored as E.164 (`+91XXXXXXXXXX`); the customer's key |
 | Alternate mobile | Optional |
 | Address | Optional |
@@ -69,7 +69,7 @@ Every figure links to the list it was counted from.
 | Payment type | Cash or finance |
 | Lender | Required when payment type is finance |
 
-**Search**: one box. Ten digits or `+91` is treated as a mobile number, 15 digits as an IMEI, other text with digits and no spaces as a bill or voucher (VIP) card number, and anything else as a partial, case-insensitive name. Digits alone also match the number at the end of a bill number, so `1234` finds `MG/SIL/1234`. Results open the customer page.
+**Search**: one box. Ten digits or `+91` is treated as a mobile number, 15 digits as an IMEI, other text with digits and no spaces as a bill or voucher (VIP) card number, and anything else as a partial, case-insensitive name. Digits alone also match the number at the end of a bill number, so `1234` finds `MG/SIL/1234`. Results open the customer page. The Customers page also has a **Name missing** filter.
 
 **Customer page**: profile, purchases, EMIs with schedule, paid amount and balance, vouchers, WhatsApp message history, and recent activity.
 
@@ -118,6 +118,7 @@ Uses the official WhatsApp Cloud API through Gupshup, a Meta Business Solution P
 - Sent automatically a set number of days before each due date: default 3 days, at 10:00 IST. Both are admin settings.
 - An optional second reminder on the due date, off by default.
 - A **Send reminder** button on the customer and EMI pages for manual reminders.
+- No reminder or offer goes to a customer whose name isn't added yet. An offer's preview says how many are left out for that.
 - At most one automatic reminder of each kind per instalment, and per due date. Manual sends are always logged.
 - Only sent to customers who agreed to EMI reminders, because Meta needs opt-in before any template message, reminders included. Staff record it on the customer form (ask at every finance sale), or it comes from a consent column in an import (3.8). The app checks it when a reminder is queued, for a manual send too, and again just before sending.
 - EMIs → **Needs consent** lists active plans whose customer hasn't agreed, so staff can ask them. Customers who withdrew consent aren't listed.
@@ -226,10 +227,16 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 - **The shop's sales sheet** (the client's template, "ENTRY": one sale per row below a title block). Its column names are recognised by both import types, including EMIs paid in advance. It brings the shop's existing records in once, when the shop starts using the app: through the EMI details import, after the Tally registers for the same period have brought in the sales. After that the shop doesn't keep the sheet; staff record sales, EMI details, payments and consent in the app (§9 Q6). A brand of "Others" leaves the brand empty, or takes it from the model name. A finance company of "Other Finance" fails the row, because reminders name the company. The VIP customer ID isn't matched automatically. Its consent columns are read as above. The cost, profit, delivery and follow-up columns aren't imported, and nor is "EMI Paid Through Date". So a plan brought in this way counts only its EMIs paid in advance as paid: an older one shows as overdue, and gets no automatic reminders, until staff record what has been paid.
 - **VIP cards already given out** (third import type): the shop's VIP card sheet, brought in when the shop stops keeping it. After that staff issue and redeem cards in the app.
   - Only cards given out are imported. The sheet lists every pre-printed card; those still in the box are left out, and the page says how many.
-  - A card needs its bill to be in the app already. It's matched by bill number, with the mobile number or the name agreeing. When the bill number is missing, not in the app or another customer's, the card can be matched by mobile number, name and issue date instead, but only if the customer has exactly one bill that day and no other row could mean it. Otherwise the row fails and says why. The report notes every match that wasn't by bill number and mobile number.
+  - A card needs its bill to be in the app already. It's matched by bill number, with the mobile number or the name agreeing. For a customer without a name in the app, the mobile number must agree, and the sheet's name is then added to their record. When the bill number is missing, not in the app or another customer's, the card can be matched by mobile number, name and issue date instead (mobile number and date if the app has no name), but only if the customer has exactly one bill that day and no other row could mean it. Otherwise the row fails and says why. The report notes every match that wasn't by bill number and mobile number.
   - A card keeps its issue date, and its validity runs from then. Cards whose validity has ended expire that night.
   - A card marked as redeemed needs the bill it was used on and the next phone's price. The sheet's own reward, expiry and status columns aren't read.
   - A card already in the app is skipped, and so is one the admin cancelled on that bill. A second card for a bill, or a card already on another customer's bill, fails.
+- **Tally sync** (Imports → Tally sync, admin only). A small Windows program on the billing PC reads sales, supplier purchases and payment journals from TallyPrime and sends them to the app every five minutes. It never writes to Tally. Setup and recovery are in `docs/tally-sync.md`.
+  - **Read sales from**: the first date sales, and the journals that settle them, are saved from. An admin can move it, to today or earlier. An earlier date brings in older bills over the following hours. A later date stops reading older bills and keeps those already saved. Supplier purchases have their own date, never later than this one.
+  - **A bill without a buyer name** is saved if it has a valid mobile number: on the customer who has that number, or on a new customer without a name. The name is filled in by staff, by a corrected or later bill, or by an imported sheet. None of the last three replaces a name that's already there.
+  - **A number that may be the shop's own**: once a customer without a name has five bills, further bills on that number wait for review until the name is added.
+  - **Bills to review**: a bill the app can't save safely is held with its reason, grouped by reason and month. It clears by itself once it's corrected and read again.
+  - **Unreadable vouchers** from before yesterday are passed over with a warning in the server log. One from today or yesterday stops that pass, so the billing PC shows the problem.
 
 ### 3.9 Backups and handover
 
@@ -242,7 +249,7 @@ Both lists can be added to by admin. Each entry can also have **other names** th
 
 ## 4. Out of scope (quote separately if asked)
 
-- Live or automatic sync with TallyPrime, and writing anything to Tally.
+- Writing anything to Tally. (Reading from it automatically was out of scope at first; it was added later, see 3.8 and `docs/decisions.md`.)
 - Stock and inventory, supplier payments and due dates, finance settlement reconciliation, profit reports beyond the IMEI-matched purchase cost and profit in Business reports (`docs/decisions.md`, 2026-12-22).
 - GST billing or invoicing, which stays in TallyPrime.
 - A Hindi, Bengali or Assamese interface (messages can still use those languages).
@@ -261,7 +268,7 @@ users             name, username (unique), email (placeholder), role (admin|staf
                   (Better Auth's table; sessions, accounts and verifications sit beside it,
                   and accounts.password holds the argon2id hash)
 login_attempts    username, ip, success                         (sign-in rate limits)
-customers         name, mobile (unique), alt_mobile, address, dob,
+customers         name (empty until added), mobile (unique), alt_mobile, address, dob,
                   language (en|hi|bn|as), reminders_opt_in, reminders_opt_in_at, reminders_opt_in_source,
                   reminders_withdrawn_at, offers_opt_in, offers_opt_in_at, offers_opt_in_source, offers_withdrawn_at,
                   opted_out_at, opt_out_reason, notes, source (manual|import), import_id, created_by

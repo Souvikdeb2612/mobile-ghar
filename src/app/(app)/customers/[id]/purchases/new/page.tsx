@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page";
+import { customerLabel } from "@/lib/customer-name";
 import { todayIST } from "@/lib/dates";
 import { Alert } from "@/components/ui/alert";
 import { formatMobile } from "@/lib/phone";
@@ -26,11 +27,11 @@ export default async function NewPurchasePage({ params, searchParams }: PageProp
         title="Add purchase"
         description={
           <>
-            {customer.name} · {formatMobile(customer.mobile)}
+            {customerLabel(customer.name)} · {formatMobile(customer.mobile)}
             {redeemCard && <span className="block">After you add it, you&apos;ll go back to redeeming voucher {redeemCard}.</span>}
           </>
         }
-        back={{ href: `/customers/${customer.id}`, label: customer.name }}
+        back={{ href: `/customers/${customer.id}`, label: customerLabel(customer.name) }}
       />
       {customer.archivedAt ? (
         <Alert tone="warning">This customer is archived. Ask the admin to restore the record first.</Alert>

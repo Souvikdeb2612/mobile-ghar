@@ -54,6 +54,35 @@ export async function findCustomerByMobile(db: DbOrTx, mobile: string) {
   return row ?? null;
 }
 
+const numberTaken = (name: string | null) =>
+  name
+    ? `This number already belongs to ${name}.`
+    : "This number is already in the app from a Tally bill, without a name. Search for the number and add the name on that customer's page.";
+
+/**
+ * Gives a customer who came from a Tally bill without a name the one found
+ * later. Never replaces a name: staff may have added it a moment ago.
+ */
+export async function fillCustomerName(
+  tx: DbOrTx,
+  actor: Actor,
+  id: number,
+  name: string,
+  source: { tallySourceId: number } | { importId: number },
+): Promise<boolean> {
+  const [row] = await tx.update(customers).set({ name }).where(and(eq(customers.id, id), isNull(customers.name))).returning({ id: customers.id });
+  if (!row) return false;
+  await audit(tx, actor, {
+    action: "customer.updated",
+    entity: "customer",
+    entityId: id,
+    customerId: id,
+    before: { name: null },
+    after: { name, ...source },
+  });
+  return true;
+}
+
 /**
  * Consent fields to write, given the form input and the current record. On an
  * edit, a box the person didn't change leaves the stored value alone, so an
@@ -171,8 +200,8 @@ export async function createCustomer(db: DbOrTx, actor: Actor, input: CustomerIn
     if (existing) {
       throw new UserError(
         existing.archivedAt
-          ? `This number belongs to ${existing.name}, whose record is archived. Ask the admin to restore it.`
-          : `This number already belongs to ${existing.name}.`,
+          ? `This number belongs to ${existing.name ?? "a customer without a name"}, whose record is archived. Ask the admin to restore it.`
+          : numberTaken(existing.name),
         "mobile",
       );
     }
@@ -209,7 +238,7 @@ export async function updateCustomer(db: Db, actor: Actor, id: number, input: Cu
     if (existing.archivedAt) throw new UserError("This customer is archived. Ask the admin to restore the record first.");
     if (input.mobile !== existing.mobile) {
       const other = await findCustomerByMobile(tx, input.mobile);
-      if (other && other.id !== id) throw new UserError(`This number already belongs to ${other.name}.`, "mobile");
+      if (other && other.id !== id) throw new UserError(numberTaken(other.name), "mobile");
     }
     const now = new Date();
     let next: Partial<Customer> = {
@@ -399,6 +428,8 @@ export type CustomerListFilters = {
   dueFrom?: string;
   dueTo?: string;
   archived?: boolean;
+  /** Only customers from Tally bills that had no buyer name. */
+  nameMissing?: boolean;
   page?: number;
 };
 
@@ -406,6 +437,7 @@ export const CUSTOMERS_PER_PAGE = 50;
 
 export async function listCustomers(db: DbOrTx, f: CustomerListFilters) {
   const conds: SQL[] = [f.archived ? isNotNull(customers.archivedAt) : isNull(customers.archivedAt)];
+  if (f.nameMissing) conds.push(isNull(customers.name));
 
   const q = f.q?.trim();
   if (q) {

@@ -167,6 +167,7 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
               <ul className="space-y-1 text-sm">
                 <li>{summary.excluded.notOptedIn.toLocaleString("en-IN")} excluded: haven&apos;t agreed to offers</li>
                 <li>{summary.excluded.optedOut.toLocaleString("en-IN")} excluded: opted out of WhatsApp messages</li>
+                {summary.excluded.noName > 0 && <li>{summary.excluded.noName.toLocaleString("en-IN")} excluded: no name in the app yet</li>}
                 {group && <li>{summary.excluded.noTemplate.toLocaleString("en-IN")} excluded: no template in their language and no English version</li>}
               </ul>
               <p className="text-xs text-muted-foreground">

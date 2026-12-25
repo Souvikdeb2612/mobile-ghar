@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET, POST } from "@/app/api/tally/sync/route";
+import { todayIST } from "@/lib/dates";
 import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "@/server/db/schema";
 import { journalFinanceReport } from "@/server/services/finance-report";
 import { paymentReport } from "@/server/services/payment-report";
@@ -73,8 +74,8 @@ describe("Tally connector", () => {
     expect(await post({ supplierPurchases: [voucher, { ...voucher, guid: "unreadable", supplier: 5 }] }))
       .toEqual({ saved: 1, cancelled: 0, review: 1, unchanged: 0 });
     expect(await t.db.select().from(tallySupplierVouchers)).toMatchObject([{ guid: "old-stock", voucherDate: day, status: "saved" }]);
-    // Current vouchers that can't be read still stop the sync.
-    expect(await post({ supplierPurchases: [{ ...voucher, date: start, supplier: 5 }] })).toBe(400);
+    // Today's and yesterday's vouchers that can't be read still stop the sync.
+    expect(await post({ supplierPurchases: [{ ...voucher, date: todayIST(), supplier: 5 }] })).toBe(400);
     expect(await post({ supplierPurchases: [{ ...voucher, date: "2026-03-31" }] })).toBe(400);
   });
 

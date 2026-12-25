@@ -6,6 +6,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
+import { customerLabel } from "@/lib/customer-name";
 import { formatPlainDate, istDateOf, todayIST } from "@/lib/dates";
 import { formatPaise, paiseToInput, parseRupeesToPaise } from "@/lib/money";
 import { formatMobile } from "@/lib/phone";
@@ -55,7 +56,7 @@ export default async function RedeemPage({ searchParams }: PageProps<"/rewards/r
     candidates = all
       .map((p) => ({
         id: p.id,
-        label: `Bill ${p.billNo} · ${describePurchase(p)} · ${formatPlainDate(p.purchaseDate)} · ${formatPaise(p.amountPaise)}${"customerName" in p ? ` · ${p.customerName}` : ""}`,
+        label: `Bill ${p.billNo} · ${describePurchase(p)} · ${formatPlainDate(p.purchaseDate)} · ${formatPaise(p.amountPaise)}${"customerName" in p ? ` · ${customerLabel(p.customerName as string | null)}` : ""}`,
         problem:
           redeemProblem(voucherForCheck, { id: p.id, billNo: p.billNo, purchaseDate: p.purchaseDate, isPhone: p.isPhone, archived: Boolean(p.archivedAt) }, today, rewards.redeemOn) ??
           (needsPrice && pricePaise !== null ? redeemPriceProblem(pricePaise, rewardPaise, p.amountPaise) : null),
@@ -83,7 +84,7 @@ export default async function RedeemPage({ searchParams }: PageProps<"/rewards/r
               <div>
                 {live.voucher.amountPaise !== null && <p className="text-3xl font-semibold text-primary">{formatPaise(live.voucher.amountPaise)}</p>}
                 <p className={live.voucher.amountPaise === null ? "font-medium" : "text-sm text-muted-foreground"}>
-                  Card {live.voucher.cardNo} · {live.customerName} · {formatMobile(live.customerMobile)}
+                  Card {live.voucher.cardNo} · {customerLabel(live.customerName)} · {formatMobile(live.customerMobile)}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   From bill {live.voucher.issueBillNo} · valid until {formatPlainDate(live.voucher.expiresOn)}
@@ -157,7 +158,7 @@ export default async function RedeemPage({ searchParams }: PageProps<"/rewards/r
                         href={`/customers/${live.voucher.customerId}/purchases/new?${new URLSearchParams({ redeemCard: live.voucher.cardNo, ...(needsPrice ? { redeemPrice: priceText } : {}) })}`}
                         className="underline"
                       >
-                        add the purchase for {live.customerName}
+                        add the purchase for {live.customerName ?? "this customer"}
                       </Link>
                       .
                     </Alert>

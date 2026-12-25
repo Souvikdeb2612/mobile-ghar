@@ -352,3 +352,19 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 - **Held bills count when matching.** A bill in the app that Tally sync is holding for review still takes its own payment, in every report. Before, that payment could be added to the customer's other bill, as happened to one bill on the live site.
 - **Bills not counted.** Each tab gives the number of bills whose payment Tally doesn't show, so its total isn't taken as complete.
 *Why:* The client wants to check each kind of payment directly, without reading across the Sales data table.
+
+**2026-12-25: A Tally bill without a buyer name is saved, and the name is added later (SPEC §3.2, §3.8).** Asked for by the developer. A bill needs a valid mobile number, which is the customer's key. It goes on the customer who has that number, or on a new one shown as "Name not added".
+- **Filling the name.** Staff type it in, or it comes from a corrected or later Tally bill, a customer sheet or the VIP card sheet. Only an empty name is filled: a bill whose buyer differs from the name in the app is still held.
+- **Everywhere else a name is still required**: the customer form and file imports.
+- **No WhatsApp messages without a name.** Templates start with the customer's name, and a number nobody has put a name to may be wrong.
+- **Five bills at most.** A number typed on many bills without a name is probably the shop's own. After five, more bills on it are held until the name is added.
+- **VIP cards.** Bill number and mobile number are enough to match a card. When the bill number is wrong, mobile number and issue date match only if one bill fits.
+- **Rolling back.** Once customers without a name exist, a version from before this change can fail on pages that show them. Add the names, or restore a backup, before going back to one.
+*Why:* On 25 December 2026, 90 of the 128 bills held on the live site were waiting only for a buyer name, and none of the bills dated 1 to 10 December had come in. Correcting each one in Tally is slow for the shop, the mobile number already identifies the customer, and the VIP card sheet has most of the names.
+
+**2026-12-25: Admins can move the date sales are read from (Imports → Tally sync → Read sales from).** Asked for by the developer. This replaces the choice on 23 December not to bring in older customer bills. The date was fixed when a company was paired; now it can be moved to today or any earlier date. It takes the supplier purchase date with it when it goes below that one. Changes are in the activity log.
+- **No connector update.** The connector already reads and sends the older days; the server stops dropping them. A full round of older days takes about 22 hours with the billing PC on.
+- **A later date keeps what's saved.** Customers can be archived, not deleted, so the form asks for confirmation before an earlier date is saved. Start with one month and check it.
+- **Unreadable vouchers from before yesterday are passed over**, for sales and journals as well as supplier purchases, whatever the start date. Refusing one stopped the connector at that day on every pass, before it reached supplier purchases and journals. Those from today and yesterday are still refused, so a real fault shows on the billing PC.
+- **Bills to review are grouped by reason and month**, 50 to a page, because months of older bills can hold hundreds. Bills from before the sales date aren't listed: they aren't read any more, so they can't clear.
+*Why:* Cards were given on bills, and customers bought phones, before 1 December. Without those bills their cards can't be matched and their history is missing.

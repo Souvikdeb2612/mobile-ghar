@@ -2,7 +2,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addDays, istDateOf, todayIST } from "@/lib/dates";
-import { auditLog, vouchers } from "@/server/db/schema";
+import { auditLog, customers, vouchers } from "@/server/db/schema";
 import { autoMap } from "@/server/imports/fields";
 import { parseImportFile } from "@/server/imports/parse";
 import { confirmImport, createImportJob, executeImportJob, getImportJob, runDryRun } from "@/server/imports/run";
@@ -32,6 +32,14 @@ async function customer(name: string, bills: Array<{ billNo: string; date: strin
   }
   return { id, name, mobile, purchaseIds };
 }
+
+/** A customer from Tally bills without a buyer name. */
+async function nameless(bills: Parameters<typeof customer>[1]) {
+  const c = await customer("Test Nameless", bills);
+  await t.db.update(customers).set({ name: null }).where(eq(customers.id, c.id));
+  return c;
+}
+const nameOf = async (id: number) => (await t.db.select().from(customers).where(eq(customers.id, id)))[0]!.name;
 
 const card = (id: string, values: VipRow): VipRow => ({ "Card ID": id, ...values });
 
@@ -82,6 +90,8 @@ describe("reading the VIP card sheet", () => {
     expect(sameName("Test Das", "Other Das")).toBe(false);
     expect(sameName("Das", "Test Das")).toBe(false);
     expect(sameName("", "Test Das")).toBe(false);
+    expect(sameName(null, "Test Das")).toBe(false);
+    expect(sameName(null, null)).toBe(false);
   });
 });
 
@@ -199,6 +209,43 @@ describe("importing VIP cards", () => {
     expect(istDateOf(rows["TV-0160"]!.redeemedAt!)).toBe("2026-12-10");
     const log = await t.db.select().from(auditLog).where(and(eq(auditLog.entity, "voucher"), eq(auditLog.entityId, String(rows["TV-0160"]!.id))));
     expect(log.map((l) => l.action).sort()).toEqual(["voucher.issued", "voucher.redeemed"]);
+  });
+
+  it("matches a customer without a name by bill and mobile number, or by mobile number and date, and adds the name", async () => {
+    const a = await nameless([{ billNo: "T/SIL/180", date: "2026-12-03" }]);
+    const b = await nameless([{ billNo: "T/SIL/181", date: "2026-12-04" }]);
+    const c = await nameless([{ billNo: "T/SIL/182", date: "2026-12-05" }]);
+    const rows = [
+      card("TV-0180", { "Customer Name": "Test Rina", "Mobile Number": a.mobile, "First Bill No": "T/SIL/180", "Issue Date": "2026-12-03" }),
+      card("TV-0181", { "Customer Name": "Test Sima", "Mobile Number": b.mobile, "First Bill No": "T/SIL/999", "Issue Date": "2026-12-04" }),
+      card("TV-0182", { "Mobile Number": c.mobile, "First Bill No": "T/SIL/182", "Issue Date": "2026-12-05" }),
+    ];
+    const { id, why, job } = await importCards(rows);
+    expect(job.counts).toEqual({ new: 3, updated: 0, skipped: 0, failed: 0 });
+    expect(why["TV-0180"]).toBe("new: The customer had no name in the app, so the sheet's name is added.");
+    expect(why["TV-0181"]).toBe('new: Bill "T/SIL/999" isn\'t in the app. Matched to bill T/SIL/181 by mobile number and date. The customer had no name in the app, so the sheet\'s name is added.');
+    expect(await Promise.all([a, b, c].map((x) => nameOf(x.id)))).toEqual(["Test Rina", "Test Sima", null]);
+    const [entry] = await t.db.select().from(auditLog).where(and(eq(auditLog.action, "customer.updated"), eq(auditLog.customerId, a.id)));
+    expect(entry).toMatchObject({ actorId: t.admin.id, before: { name: null }, after: { name: "Test Rina", importId: id } });
+
+    // Uploading again with the name now typed in fills it in, for a card already in the app.
+    const again = await importCards([{ ...rows[0]!, "Customer Name": "Another Name" }, rows[1]!, { ...rows[2]!, "Customer Name": "Test Tara" }]);
+    expect(again.job.counts).toEqual({ new: 0, updated: 1, skipped: 2, failed: 0 });
+    expect(again.why["TV-0182"]).toBe("updated: Already in the app. The customer had no name in the app, so the sheet's name is added.");
+    expect(await Promise.all([a, b, c].map((x) => nameOf(x.id)))).toEqual(["Test Rina", "Test Sima", "Test Tara"]);
+  });
+
+  it("doesn't put a card on a nameless customer's bill when the mobile number is different or two bills fit", async () => {
+    const other = await nameless([{ billNo: "T/SIL/185", date: "2026-12-03" }]);
+    const two = await nameless([{ billNo: "T/SIL/186", date: "2026-12-04" }, { billNo: "T/SIL/187", date: "2026-12-04" }]);
+    const { why } = await importCards([
+      card("TV-0185", { "Customer Name": "Test Uma", "Mobile Number": 9000069997, "First Bill No": "T/SIL/185", "Issue Date": "2026-12-03" }),
+      card("TV-0186", { "Customer Name": "Test Vina", "Mobile Number": two.mobile, "First Bill No": "T/SIL/998", "Issue Date": "2026-12-04" }),
+    ]);
+    expect(why["TV-0185"]).toMatch(/^failed: Bill "T\/SIL\/185" has a different mobile number in the app, and no name to check\./);
+    expect(why["TV-0186"]).toMatch(/^failed: .*2 bills dated 4 Dec 2026/);
+    expect(await nameOf(other.id)).toBeNull();
+    expect(await nameOf(two.id)).toBeNull();
   });
 
   it("explains rows it can't read", async () => {

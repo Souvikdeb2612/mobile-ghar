@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/page";
 import { ProfitAmount, ReportTable, Unavailable } from "@/components/report-table";
 import { buttonVariants } from "@/components/ui/button";
+import { customerLabel } from "@/lib/customer-name";
 import { formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { formatMobile } from "@/lib/phone";
@@ -28,7 +29,7 @@ export default async function ReportSalePage({ params }: PageProps<"/reports/sal
         description={formatPlainDate(sale.date)}
         actions={<Link href={"/customers/" + sale.customerId} className={buttonVariants({ variant: "outline" })}>Customer record</Link>} />
       <dl className="panel grid gap-4 p-4 sm:grid-cols-3">
-        <div><dt className="text-xs text-muted-foreground">Customer</dt><dd>{sale.customer} · {formatMobile(sale.mobile)}</dd></div>
+        <div><dt className="text-xs text-muted-foreground">Customer</dt><dd>{customerLabel(sale.customer)} · {formatMobile(sale.mobile)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Payment</dt><dd>{paymentTypeLabel(sale, payment)}
           {paymentAmounts(payment).map((row) => <span key={row.label} className="block text-sm text-muted-foreground">
             {row.label} <span className="whitespace-nowrap tabular-nums">{formatPaise(row.amountPaise)}</span></span>)}</dd></div>

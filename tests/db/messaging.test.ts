@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { addDays, addMonthsClamped } from "@/lib/dates";
 import { customers, emiPlans, emiReminders, messages, messageTemplates, settings } from "@/server/db/schema";
@@ -10,7 +10,7 @@ import { createPurchase } from "@/server/services/purchases";
 import { SETTING_DEFAULTS } from "@/server/settings";
 import type { Sender } from "@/server/whatsapp/client";
 import { dispatchMessages } from "@/server/whatsapp/dispatcher";
-import { cancelCampaign, createCampaign } from "@/server/whatsapp/offers";
+import { audienceSummary, cancelCampaign, createCampaign } from "@/server/whatsapp/offers";
 import { requestManualReminder } from "@/server/whatsapp/queue";
 import { scheduleReminders } from "@/server/whatsapp/reminders";
 import { GUPSHUP_TEMPLATE_URL, gupshupEvents, gupshupSender } from "@/server/whatsapp/gupshup";
@@ -110,6 +110,21 @@ describe("consent to EMI reminders (SPEC §3.4)", () => {
     await expect(t.db.transaction((tx) => requestManualReminder(tx, t.staff, notAgreed.planId, SETTING_DEFAULTS.messaging))).rejects.toThrow(
       /hasn't agreed to EMI reminders/,
     );
+  });
+
+  it("sends no reminder until the customer's name is added", async () => {
+    const { customerId, planId } = await planDueOn(addDays(TODAY, 3));
+    const dueToday = await planDueOn(TODAY);
+    await t.db.update(customers).set({ name: null }).where(inArray(customers.id, [customerId, dueToday.customerId]));
+    await scheduleReminders(t.db, NOW);
+    expect(await remindersFor(planId)).toHaveLength(0);
+    expect(await remindersFor(dueToday.planId)).toHaveLength(0);
+    await expect(t.db.transaction((tx) => requestManualReminder(tx, t.staff, planId, SETTING_DEFAULTS.messaging))).rejects.toThrow(/name isn't added yet/);
+
+    const [c] = await t.db.select().from(customers).where(eq(customers.id, customerId));
+    await updateCustomer(t.db, t.staff, customerId, customerInput({ name: "Test Added", mobile: c!.mobile }));
+    await scheduleReminders(t.db, NOW);
+    expect(await remindersFor(planId)).toHaveLength(1);
   });
 
   it("doesn't send a waiting reminder once the customer withdraws consent", async () => {
@@ -314,6 +329,9 @@ describe("offers (SPEC §3.4)", () => {
   it("sends only to customers who opted in, and blocks offers over the monthly cap", async () => {
     const yes = await createCustomer(t.db, t.staff, customerInput({ offersOptIn: true, offersOptInSource: "Signed at counter" }));
     await createCustomer(t.db, t.staff, customerInput({ offersOptIn: false }));
+    const noName = await createCustomer(t.db, t.staff, customerInput({ offersOptIn: true, offersOptInSource: "Signed at counter" }));
+    await t.db.update(customers).set({ name: null }).where(eq(customers.id, noName));
+    expect((await audienceSummary(t.db, {}, [])).excluded.noName).toBe(1);
     const input = { name: "Test offer", templateName: "new_model_offer", filters: {}, text: { "2": "Galaxy S26" }, headerMediaUrl: undefined };
 
     await t.db
@@ -326,6 +344,7 @@ describe("offers (SPEC §3.4)", () => {
     const id = await createCampaign(t.db, t.admin, input, NOW);
     const queued = await t.db.select().from(messages).where(eq(messages.campaignId, id));
     expect(queued.map((m) => m.customerId)).toContain(yes);
+    expect(queued.map((m) => m.customerId)).not.toContain(noName);
     expect(queued.every((m) => m.category === "marketing" && m.status === "queued")).toBe(true);
     expect(queued[0]!.params.body).toEqual(["Test Customer", "Galaxy S26"]);
 

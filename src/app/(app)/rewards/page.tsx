@@ -5,6 +5,7 @@ import { EmptyState, LinkTabs, ListRow, ListTable, PageHeader, Pagination, withP
 import { VoucherStatus } from "@/components/status";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { customerLabel } from "@/lib/customer-name";
 import { formatDateTime, formatPlainDate, startOfMonthIST } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { formatMobile } from "@/lib/phone";
@@ -81,7 +82,7 @@ export default async function RewardsPage({ searchParams }: PageProps<"/rewards"
                 <VoucherStatus status={v.status} />
               </div>
               <div className="min-w-0 text-sm">
-                <span className="block truncate">{v.customerName}</span>
+                <span className="block truncate">{customerLabel(v.customerName)}</span>
                 <span className="text-xs text-muted-foreground">{formatMobile(v.customerMobile)}</span>
               </div>
               <div className="text-sm">

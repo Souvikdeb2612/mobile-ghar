@@ -5,6 +5,7 @@ import { EmptyState, LinkTabs, ListRow, ListTable, PageHeader, Pagination, withP
 import { MessageStatus } from "@/components/status";
 import { buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/input";
+import { customerLabel } from "@/lib/customer-name";
 import { formatDateTime } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { can } from "@/lib/permissions";
@@ -123,7 +124,7 @@ export default async function MessagesPage({ searchParams }: PageProps<"/message
             <ListRow key={m.id} columns={COLS}>
               <div className="min-w-0">
                 <Link href={`/customers/${m.customerId}`} className="block truncate font-medium hover:underline">
-                  {m.customerName}
+                  {customerLabel(m.customerName)}
                 </Link>
                 <span className="text-xs text-muted-foreground">{maskMobile(m.toMobile)}</span>
               </div>

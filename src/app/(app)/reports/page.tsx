@@ -3,6 +3,7 @@ import { EmptyState, LinkTabs, PageHeader, Pagination } from "@/components/page"
 import { ProfitAmount, ReportTable, Unavailable } from "@/components/report-table";
 import { buttonVariants } from "@/components/ui/button";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
+import { customerLabel } from "@/lib/customer-name";
 import { formatDateTime, formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { paymentNotes, paymentTypeLabel } from "@/lib/sale-payment";
@@ -155,7 +156,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
               {sales.sales.map((sale) => <tr key={sale.id}>
                 <td className="whitespace-nowrap">{formatPlainDate(sale.date)}</td>
                 <td><Link className={linkStyle} href={"/reports/sales/" + sale.id}>{sale.billNo}</Link></td>
-                <td><Link href={"/customers/" + sale.customerId} className={linkStyle}>{sale.customer}</Link>
+                <td><Link href={"/customers/" + sale.customerId} className={linkStyle}>{customerLabel(sale.customer)}</Link>
                   <span className="block whitespace-nowrap text-xs text-muted-foreground">{sale.mobile}</span></td>
                 <td className="min-w-32">{[sale.brand, sale.model, sale.variant].filter(Boolean).join(" · ") || <Unavailable />}</td>
                 <td className="whitespace-nowrap font-mono text-xs">{sale.imei1 || <Unavailable />}</td>
@@ -198,7 +199,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
               {journals.settlements.map((s) => <tr key={s.journalId}>
                 <td className="whitespace-nowrap">{formatPlainDate(s.date)}</td>
                 <td className="whitespace-nowrap">{s.voucherNo}</td>
-                <td><Link className={linkStyle} href={"/customers/" + s.customerId}>{s.customer}</Link>
+                <td><Link className={linkStyle} href={"/customers/" + s.customerId}>{customerLabel(s.customer)}</Link>
                   <span className="block whitespace-nowrap text-xs text-muted-foreground">{s.mobile}</span></td>
                 <td>{s.bill ? <Link className={linkStyle} href={"/reports/sales/" + s.bill.purchaseId}>{s.bill.billNo}</Link> : <Unavailable />}</td>
                 <td>{s.lenders.map((l) => l.name).join(", ")}</td>
@@ -217,7 +218,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
               {sales.finance.map((sale) => <tr key={sale.id}>
                 <td className="whitespace-nowrap">{formatPlainDate(sale.date)}</td>
                 <td><Link className={linkStyle} href={"/reports/sales/" + sale.id}>{sale.billNo}</Link></td>
-                <td><Link className={linkStyle} href={"/customers/" + sale.customerId}>{sale.customer}</Link></td>
+                <td><Link className={linkStyle} href={"/customers/" + sale.customerId}>{customerLabel(sale.customer)}</Link></td>
                 <td>{sale.lender ?? <Unavailable />}</td><td data-number>{formatPaise(sale.amountPaise)}</td>
                 <td data-number>{sale.downPaymentPaise === null ? <Unavailable /> :
                   <Link href={"/emis/" + sale.planId} className={linkStyle}>{formatPaise(sale.downPaymentPaise)}</Link>}</td>
@@ -247,7 +248,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
               {methodReport.bills.map((bill) => <tr key={bill.purchaseId}>
                 <td className="whitespace-nowrap">{formatPlainDate(bill.date)}</td>
                 <td><Link className={linkStyle} href={"/reports/sales/" + bill.purchaseId}>{bill.billNo}</Link></td>
-                <td><Link className={linkStyle} href={"/customers/" + bill.customerId}>{bill.customer}</Link>
+                <td><Link className={linkStyle} href={"/customers/" + bill.customerId}>{customerLabel(bill.customer)}</Link>
                   <span className="block whitespace-nowrap text-xs text-muted-foreground">{bill.mobile}</span></td>
                 <td className="min-w-32">{bill.items.length ? bill.items.map((item, i) => <span key={i} className="block">{item}</span>) : <Unavailable />}</td>
                 <td className="min-w-32">{bill.paymentType}</td>

@@ -66,7 +66,7 @@ export default async function OfferPage({ params, searchParams }: PageProps<"/me
               ["Status", <Badge key="s" tone={OFFER_STATUS[c.status][1]}>{OFFER_STATUS[c.status][0]}</Badge>],
               ["Estimated cost", formatPaise(c.estCostPaise)],
               ["Delivered or read", (count("delivered") + count("read")).toLocaleString("en-IN")],
-              ["Excluded", `${c.excludedCounts.notOptedIn ?? 0} not opted in, ${c.excludedCounts.optedOut ?? 0} opted out, ${c.excludedCounts.noTemplate ?? 0} without a template in their language`],
+              ["Excluded", `${c.excludedCounts.notOptedIn ?? 0} not opted in, ${c.excludedCounts.optedOut ?? 0} opted out, ${c.excludedCounts.noName ?? 0} without a name, ${c.excludedCounts.noTemplate ?? 0} without a template in their language`],
               ["Selection", describeFilters.length ? describeFilters.join("; ") : "All customers who agreed to offers"],
               ["Finished", c.completedAt ? formatDateTime(c.completedAt) : c.cancelledAt ? `Cancelled ${formatDateTime(c.cancelledAt)}` : "Not yet"],
             ]}

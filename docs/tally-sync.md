@@ -4,7 +4,7 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 
 1. Open that company in TallyPrime. Under **F1 → Help → Settings → Connectivity → Client/Server Configuration**, leave HTTP Server or Both enabled on **9000**. Keep the port private. No internet port forwarding.
 2. On that PC sign in to [Mobile Ghar → Imports → Tally sync](https://mobileghar.aestheria.xyz/imports/tally) as admin. Select **Download Windows connector**. Open **MobileGharSync.exe**.
-3. On the dashboard enter the company name exactly as Tally displays it. Leave **Sync from** on today unless the owner wants older bills. Select **Create key → Copy key**.
+3. On the dashboard enter the company name exactly as Tally displays it. Leave **Sync from** on today unless the owner wants older bills. It can be moved later. Select **Create key → Copy key**.
 4. Paste the key into Mobile Ghar Sync and select **Connect**. Repeat for each additional open company. Keep keys private. Sign out of the dashboard when done.
 5. Leave Tally and the company open. Close the connector window. Staff keep billing as usual. Sync runs at sign-in and every five minutes while that Windows user is signed in.
 
@@ -13,9 +13,24 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 ## Business reports
 
 - Admins can open **Dashboard → Business reports**. The shared date and search filters apply to Sales, Finance and Purchases. Select a brand or finance provider to drill down, then select an invoice to see its details.
-- After installing the matching Windows connector, supplier purchase vouchers start catching up from 1 April of the financial year of the company's **Sync from** date, so phones already in stock have a purchase cost. To change it, use **Imports → Tally sync → Read supplier purchases from**; nothing needs installing on the billing PC. Sales and journals from before **Sync from** are never saved. **Imports → Tally sync** shows supplier purchase contact, saved vouchers and review reasons separately. Verify a known supplier voucher by comparing its supplier reference, item quantities, item values and invoice total against Tally.
+- After installing the matching Windows connector, supplier purchase vouchers start catching up from 1 April of the financial year of the company's **Sync from** date, so phones already in stock have a purchase cost. To change it, use **Imports → Tally sync → Read supplier purchases from**; nothing needs installing on the billing PC. Sales and journals are saved from **Read sales from**, on the same page (see below). **Imports → Tally sync** shows supplier purchase contact, saved vouchers and review reasons separately. Verify a known supplier voucher by comparing its supplier reference, item quantities, item values and invoice total against Tally.
 - Sales shows recorded sale amounts and counts recorded phones. A sold phone's purchase cost is its share of the supplier purchase invoice in Tally with the same IMEI, GST included, and profit / loss counts only those phones; the brand table says how many pieces have a cost. A phone gets a cost only if its IMEI is on the supplier purchase voucher in Tally (as a batch or serial number) and that voucher was synced. Each sale also shows its payment type and the finance, Cash, UPI and Pine Labs amounts for the whole bill (see below). Finance reads the Tally journals that settle customers' ledgers, by journal date: each lender's contribution and what the customer paid, with the journal, customer and bill. Sales whose bill names a lender are listed below it with their EMI down payments. Supplier item values and invoice totals are shown separately.
 - If a supplier voucher reads differently from Tally without a new Tally revision, the app keeps the latest read, and **Activity** shows what changed. **Supplier vouchers to review** lists only vouchers with missing details; correct those in Tally.
+
+## Bringing in older sales
+
+1. Open **Imports → Tally sync** and find the company.
+2. Under **Read sales from**, choose an earlier date. Start with one month back. Select **Save sales date** and confirm.
+3. Leave the billing PC on with Tally and the company open. It reads one older day every five minutes, so a full round takes about as long as the form says. Nothing needs installing on the PC.
+4. Check a few older bills against Tally and look through **Bills to review** before going further back.
+
+A later date stops reading older bills and keeps those already here. Customers brought in this way can be archived, not deleted.
+
+## Bills without a buyer name
+
+A bill with a valid mobile number and no buyer name is saved. If the number belongs to a customer, the bill goes on their record. Otherwise a new customer is added, shown as **Name not added**. Find them with **Customers → More filters → Name missing**. Open one and select **Add the name**. A corrected or later bill in Tally, or the VIP card sheet, also fills in a missing name; none of them changes a name that's there. No WhatsApp messages go to these customers until the name is added.
+
+Once a number without a name has five bills, more bills on it are held, because it may be the shop's own number.
 
 ## Finance and cash on customer pages
 
@@ -45,7 +60,9 @@ Sales data reads each bill's payment from Tally:
 
 - No contact ever — confirm the same company is open, spelling matches, Windows can reach the dashboard and local Tally HTTP is on 9000. Reopen the connector and select **Sync now**. Never give the connector a dashboard password.
 - Wrong company or start date before connecting — disconnect that key. If only the key was lost, use **Replace key** for the existing company. Replacing it invalidates the old key immediately and keeps prior bill links.
-- Invalid mobile, missing buyer, unknown finance company or invalid IMEI — fix the source bill or add the lender alias under Settings. The connector retries. Staff edits, changed item identities, existing purchases, EMI plans and bills a VIP reward was used on require manual reconciliation. A bill that only gave a VIP card can still be corrected in Tally.
+- Invalid or missing mobile, unknown finance company or invalid IMEI — fix the source bill or add the lender alias under Settings. The connector retries. Staff edits, changed item identities, existing purchases, EMI plans and bills a VIP reward was used on require manual reconciliation. A bill that only gave a VIP card can still be corrected in Tally.
+- Many bills to review — they're grouped by reason and month under **Bills to review**. Choose a month to see its bills.
+- "This mobile number is already on 5 bills without a name" — if it's a real customer, add their name in the app. If it's the shop's number, correct the bills in Tally.
 - "Cancel VIP card … under Rewards" — the bill was cancelled in Tally but its card is still active. Cancel the card under Rewards; the connector then archives the bill on its next pass. If the card has already been used, reconcile by hand.
 - Lost PC — **Disconnect** in the dashboard. On a retiring PC, also select **Remove all connections** to remove saved keys and Windows startup. To remove the app, exit the background process and delete `%LOCALAPPDATA%\MobileGharSync`.
 - Windows blocks the unsigned app — use the shop’s IT approval process and verify the SHA-256 against the matching GitHub Actions Windows build. Keep Windows security protections enabled.
@@ -54,6 +71,6 @@ Sales data reads each bill's payment from Tally:
 
 The connector reads Tally sales, supplier purchase and journal vouchers via [Tally XML export](https://help.tallysolutions.com/sample-xml/) and [voucher filtering](https://help.tallysolutions.com/what-are-objects-and-collections-related-functions-in-tdl/). Supplier purchases are reported separately from customer sales. No Tally writes, customer messaging, new consent, automatic EMI schedules or payment sync. A finance sale without complete terms still needs its EMI plan in Mobile Ghar.
 
-Today and yesterday are read first, then up to seven older days per pass. After catch-up, one earlier day rotates per pass to pick up backdated changes. Moving the supplier purchase date back adds its days to that rotation: eight months takes about 20 hours with the billing PC on and Tally open, and a backdated change to an older day can take as long to appear. Once the older purchases are in, moving the date forward again shortens the rotation and keeps the saved vouchers. Tally is the retry source. Keep the original company accessible. No invoice cache on the PC. Cancellation requires Tally to export a cancelled voucher with its original GUID. Deletion or absence never archives a purchase. Unsupported custom fields may require a mapping change.
+Today and yesterday are read first, then up to seven older days per pass. After catch-up, one earlier day rotates per pass to pick up backdated changes. A voucher from before yesterday that can't be read is passed over, with a warning in the server log; one from today or yesterday stops the pass and shows in the connector's status. Moving the supplier purchase date back, or the sales date to before it, adds its days to that rotation: eight months takes about 20 hours with the billing PC on and Tally open, and a backdated change to an older day can take as long to appear. Once the older purchases are in, moving the date forward again shortens the rotation and keeps the saved vouchers. Tally is the retry source. Keep the original company accessible. No invoice cache on the PC. Cancellation requires Tally to export a cancelled voucher with its original GUID. Deletion or absence never archives a purchase. Unsupported custom fields may require a mapping change.
 
 For future releases use the GitHub Actions image. Its Windows runner builds the executable, checks Windows key encryption, and bundles the download into the Linux image. A standalone local Docker build needs the matching Windows artifact in `connector/download/` for the download button to work.

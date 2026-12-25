@@ -4,7 +4,8 @@ import { useState, useTransition } from "react";
 import { ActionForm, SubmitButton, TextField } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { manageConnection, savePurchaseStartAction } from "./actions";
+import { formatPlainDate } from "@/lib/dates";
+import { manageConnection, savePurchaseStartAction, saveSalesStartAction } from "./actions";
 
 export function ConnectionForm({ id, today, active }: { id?: number; today?: string; active?: boolean }) {
   const [pending, start] = useTransition();
@@ -49,6 +50,20 @@ export function ConnectionForm({ id, today, active }: { id?: number; today?: str
         </div>
       )}
     </form>
+  );
+}
+
+export function SalesStartForm({ id, start, today, hours }: { id: number; start: string; today: string; hours: number }) {
+  return (
+    <ActionForm action={saveSalesStartAction} successToast="Start date saved." onSubmit={(event) => {
+      const date = String(new FormData(event.currentTarget).get("salesStart") ?? "");
+      if (date && date < start && !window.confirm(`Bring in sales from ${formatPlainDate(date)}? Their customers can be archived later, but not deleted.`)) event.preventDefault();
+    }}>
+      <input type="hidden" name="id" value={id} />
+      <TextField name="salesStart" label="Read sales from" type="date" required min="2000-01-01" max={today} defaultValue={start}
+        hint={`An earlier date brings in older bills and their payments. The billing PC reads one older day every five minutes, so allow about ${hours} ${hours === 1 ? "hour" : "hours"} with it on. A later date stops reading older bills and keeps the ones already here.`} />
+      <SubmitButton variant="outline">Save sales date</SubmitButton>
+    </ActionForm>
   );
 }
 

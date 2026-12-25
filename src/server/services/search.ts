@@ -11,7 +11,7 @@ import { brands, customers, purchases, vouchers } from "../db/schema";
 
 export type SearchResult = {
   customerId: number;
-  name: string;
+  name: string | null;
   mobile: string;
   matchedOn: string;
   purchaseId?: number;

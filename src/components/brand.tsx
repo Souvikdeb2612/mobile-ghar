@@ -32,8 +32,8 @@ export function DeviceArt({ className }: { className?: string }) {
   );
 }
 
-export function PersonAvatar({ name, className }: { name: string; className?: string }) {
-  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0] ?? "").join("").toLocaleUpperCase("en-IN");
+export function PersonAvatar({ name, className }: { name: string | null; className?: string }) {
+  const initials = (name ?? "").trim().split(/\s+/).slice(0, 2).map((part) => Array.from(part)[0] ?? "").join("").toLocaleUpperCase("en-IN");
   return (
     <span aria-hidden="true" className={cn("grid size-9 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-accent-foreground", className)}>
       {initials || <UserRound className="size-4" />}

@@ -4,6 +4,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
+import { customerLabel } from "@/lib/customer-name";
 import { formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { describeRewards } from "@/lib/slabs";
@@ -48,7 +49,7 @@ export default async function IssueVoucherPage({ searchParams }: PageProps<"/rew
                       Bill {m.billNo} · {describePurchase(m)}
                     </span>
                     <span className="block text-muted-foreground">
-                      {m.customerName} · {formatPlainDate(m.purchaseDate)} · {formatPaise(m.amountPaise)}
+                      {customerLabel(m.customerName)} · {formatPlainDate(m.purchaseDate)} · {formatPaise(m.amountPaise)}
                     </span>
                   </Link>
                 </li>
@@ -64,7 +65,7 @@ export default async function IssueVoucherPage({ searchParams }: PageProps<"/rew
                 Bill {quote.purchase.billNo} · {describePurchase({ brandName: quote.brandName, model: quote.purchase.model, variant: quote.purchase.variant })}
               </p>
               <p className="text-sm text-muted-foreground">
-                {quote.customer.name} · {formatMobile(quote.customer.mobile)} · {formatPlainDate(quote.purchase.purchaseDate)} · {formatPaise(quote.purchase.amountPaise)}
+                {customerLabel(quote.customer.name)} · {formatMobile(quote.customer.mobile)} · {formatPlainDate(quote.purchase.purchaseDate)} · {formatPaise(quote.purchase.amountPaise)}
               </p>
             </div>
             {quote.existingVoucher ? (
@@ -87,7 +88,7 @@ export default async function IssueVoucherPage({ searchParams }: PageProps<"/rew
               </>
             )}
             <Link href={`/customers/${quote.customer.id}#purchase-${quote.purchase.id}`} className={buttonVariants({ variant: "ghost" })}>
-              Back to {quote.customer.name}
+              Back to {quote.customer.name ?? "the customer"}
             </Link>
           </CardContent>
         </Card>

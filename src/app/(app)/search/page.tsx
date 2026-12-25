@@ -5,6 +5,7 @@ import { PersonAvatar } from "@/components/brand";
 import { EmptyState, PageHeader } from "@/components/page";
 import { SearchBox } from "@/components/search-box";
 import { buttonVariants } from "@/components/ui/button";
+import { customerLabel } from "@/lib/customer-name";
 import { formatMobile } from "@/lib/phone";
 import { describeSearch } from "@/lib/search-query";
 import { getDb } from "@/server/db";
@@ -62,7 +63,7 @@ export default async function SearchPage({ searchParams }: PageProps<"/search">)
               >
                 <PersonAvatar name={r.name} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold">{r.name}</p>
+                  <p className="truncate font-semibold">{customerLabel(r.name)}</p>
                   <p className="text-sm text-muted-foreground">{formatMobile(r.mobile)}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">{r.matchedOn}</p>
                 </div>

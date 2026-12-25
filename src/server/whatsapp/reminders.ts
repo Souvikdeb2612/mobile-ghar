@@ -3,10 +3,10 @@
  * date, from the admin's send time (IST), at most one of each kind per
  * instalment and per due date (changing the EMIs paid in advance renumbers
  * instalments, not their dates), and only to customers who agreed to EMI
- * reminders. With more reminders than the daily limit allows, some go out a
+ * reminders and whose name is in the app. With more reminders than the daily limit allows, some go out a
  * few days early (see lib/reminder-plan.ts).
  */
-import { and, asc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { addDays, istDateOf, istMinutesOfDay, parseTimeOfDay, type PlainDate } from "@/lib/dates";
 import { planRemindersForToday } from "@/lib/reminder-plan";
 import { SYSTEM_ACTOR } from "../actor";
@@ -30,6 +30,7 @@ const eligible = (today: PlainDate) => [
   isNull(customers.archivedAt),
   isNull(customers.optedOutAt),
   eq(customers.remindersOptIn, true),
+  isNotNull(customers.name),
   gt(emiPlans.nextDueDate, today),
 ];
 
@@ -174,6 +175,7 @@ export async function scheduleReminders(db: Db, now = new Date()): Promise<Remin
           isNull(customers.archivedAt),
           isNull(customers.optedOutAt),
           eq(customers.remindersOptIn, true),
+          isNotNull(customers.name),
           eq(emiPlans.nextDueDate, today),
           sql`not exists (select 1 from emi_reminders r where r.emi_plan_id = ${ref(emiPlans.id)} and r.kind = 'second' and (r.instalment_no = ${nextInstalmentSql} or r.due_date = ${ref(emiPlans.nextDueDate)}))`,
         ),

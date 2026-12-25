@@ -3,6 +3,7 @@
  * "queued"; the dispatcher sends them, paced within the daily limit.
  */
 import { and, eq, gte, sql } from "drizzle-orm";
+import { customerLabel } from "@/lib/customer-name";
 import { formatPlainDate, type PlainDate } from "@/lib/dates";
 import { nextInstalmentNo } from "@/lib/emi";
 import { estimateCostPaise, formatPaiseNumber } from "@/lib/money";
@@ -42,6 +43,7 @@ export type ReminderContext = NonNullable<Awaited<ReturnType<typeof loadReminder
 export function reminderBlocker(ctx: ReminderContext): string | null {
   if (ctx.customer.optedOutAt) return "This customer has opted out of WhatsApp messages.";
   if (!ctx.customer.remindersOptIn) return "This customer hasn't agreed to EMI reminders on WhatsApp. Tick it on their page once they agree.";
+  if (!ctx.customer.name) return "This customer's name isn't added yet. Add it on their page first.";
   if (ctx.customer.archivedAt || ctx.purchase.archivedAt || ctx.plan.archivedAt) return "This record is archived.";
   if (ctx.plan.status !== "active") return "This EMI plan is closed.";
   if (!ctx.plan.nextDueDate) return "Every instalment is recorded as paid.";
@@ -50,7 +52,7 @@ export function reminderBlocker(ctx: ReminderContext): string | null {
 
 export function reminderParams(template: Template, ctx: ReminderContext, dueDate: PlainDate): string[] {
   const values: Record<TemplateVariableSource, string> = {
-    customer_name: ctx.customer.name,
+    customer_name: customerLabel(ctx.customer.name),
     phone_model: describePurchase({ brandName: ctx.brandName, model: ctx.purchase.model }),
     emi_amount: formatPaiseNumber(ctx.plan.emiAmountPaise),
     due_date: formatPlainDate(dueDate),

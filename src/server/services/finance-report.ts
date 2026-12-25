@@ -27,7 +27,7 @@ export type FinanceSettlement = FinancePayments & {
   date: string;
   voucherNo: string;
   customerId: number;
-  customer: string;
+  customer: string | null;
   mobile: string;
   bill: { purchaseId: number; billNo: string } | null;
   /** Lender lines; lenderId is null for a finance company missing from the lender list. */
@@ -39,7 +39,7 @@ export type FinanceGroup = FinancePayments & { lenderId: number | null; lender: 
 
 /** One item of a bill. A bill with several items has one of these for each. */
 type LedgerBill = { receiptId: number; purchaseId: number; amountPaise: number; billNo: string; date: string; brandId: number | null; archived: boolean };
-export type LedgerOwner = { customerIds: Set<number>; customerId: number; customer: string; mobile: string; bills: LedgerBill[] };
+export type LedgerOwner = { customerIds: Set<number>; customerId: number; customer: string | null; mobile: string; bills: LedgerBill[] };
 
 export const ownerKey = (sourceId: number, ledger: string) => sourceId + "\u0000" + ledgerMatchKey(ledger);
 
@@ -52,7 +52,7 @@ export async function ledgerOwners(db: Db, ledgers: string[]): Promise<Map<strin
   if (!ledgers.length) return owners;
   const rows = await db.execute<{
     receipt_id: number; source_id: number; ledger_key: string; purchase_id: number; amount_paise: number; bill_no: string; purchase_date: string;
-    brand_id: number | null; customer_id: number; name: string; mobile: string; archived: boolean;
+    brand_id: number | null; customer_id: number; name: string | null; mobile: string; archived: boolean;
   }>(sql`
     select r.id as receipt_id, r.source_id, lower(regexp_replace(btrim(r.party_ledger), '\\s+', ' ', 'g')) as ledger_key,
       p.id as purchase_id, p.amount_paise, p.bill_no, p.purchase_date::text as purchase_date, p.brand_id, p.customer_id,
@@ -127,7 +127,7 @@ export async function journalFinanceReport(db: Db, f: ReportFilter) {
     if (!lenderLines.length) continue;
 
     if (f.brand === "unknown" ? bill.brandId !== null : f.brand !== null && bill.brandId !== f.brand) continue;
-    if (needle && ![owner.customer, owner.mobile, j.voucherNo, bill.billNo].some((v) => v.toLowerCase().includes(needle))) continue;
+    if (needle && ![owner.customer, owner.mobile, j.voucherNo, bill.billNo].some((v) => v?.toLowerCase().includes(needle))) continue;
 
     const lines = lenderLines.map((l) => ({ lenderId: l.lenderId, amountPaise: l.amountPaise,
       name: l.lenderId !== null ? lookup.nameById.get(l.lenderId) ?? "Lender" : l.ledger }));

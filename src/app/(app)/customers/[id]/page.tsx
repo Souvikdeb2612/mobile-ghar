@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { describeAction } from "@/lib/activity-labels";
+import { customerLabel } from "@/lib/customer-name";
 import { formatDateTime, formatPlainDate, formatRelativeDay, istDateOf, todayIST } from "@/lib/dates";
 import { balancePaise, instalmentsPaid } from "@/lib/emi";
 import { formatImei } from "@/lib/imei";
@@ -56,7 +57,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   return (
     <div className="space-y-5">
       <PageHeader
-        title={<span className="flex items-center gap-3"><PersonAvatar name={c.name} className="size-11 text-sm" /><span className="min-w-0">{c.name}</span></span>}
+        title={<span className="flex items-center gap-3"><PersonAvatar name={c.name} className="size-11 text-sm" /><span className="min-w-0">{customerLabel(c.name)}</span></span>}
         back={{ href: "/customers", label: "Customers" }}
         description={
           <span className="flex flex-wrap items-center gap-2">
@@ -80,7 +81,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                 <Pencil aria-hidden /> Edit
               </Link>
               {isAdmin && (
-                <ActionButton action={archiveCustomerAction} hidden={{ id: c.id, archive: 1 }} confirm={`Archive ${c.name}? Their record is hidden from lists and search but kept.`} variant="ghost" size="sm">
+                <ActionButton action={archiveCustomerAction} hidden={{ id: c.id, archive: 1 }} confirm={`Archive ${c.name ?? "this customer"}? Their record is hidden from lists and search but kept.`} variant="ghost" size="sm">
                   Archive
                 </ActionButton>
               )}
@@ -96,6 +97,14 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
       />
 
       {sp.saved === "1" && <Alert tone="success">Saved.<ClearParam name="saved" /></Alert>}
+      {!c.name && !archived && (
+        <Alert tone="warning" title="Name not added">
+          The Tally bill had this mobile number but no buyer name. No WhatsApp messages are sent until the name is added.{" "}
+          <Link href={`/customers/${c.id}/edit`} className="font-medium underline underline-offset-4">
+            Add the name
+          </Link>
+        </Alert>
+      )}
       {c.optedOutAt && (
         <Alert tone="warning" title={`Opted out on ${formatDateTime(c.optedOutAt)}`}>
           {c.optOutReason ?? "No reason recorded"}. No WhatsApp messages are sent to this customer.
@@ -229,7 +238,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
                       </p>
                     )}
                     <div className="flex flex-wrap gap-2">
-                      {plan.status === "active" && !plan.archivedAt && !p.archivedAt && !c.optedOutAt && c.remindersOptIn && !archived && (
+                      {plan.status === "active" && !plan.archivedAt && !p.archivedAt && !c.optedOutAt && c.remindersOptIn && c.name && !archived && (
                         <ActionButton action={sendReminderAction} hidden={{ planId: plan.id }} variant="default" size="sm" pendingText="Sending…">
                           Send reminder
                         </ActionButton>

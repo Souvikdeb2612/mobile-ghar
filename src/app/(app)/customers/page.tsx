@@ -6,6 +6,7 @@ import { EmptyState, FilterDisclosure, ListRow, ListTable, PageHeader, Paginatio
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
+import { customerLabel } from "@/lib/customer-name";
 import { formatPlainDate, isPlainDate, todayIST } from "@/lib/dates";
 import { can } from "@/lib/permissions";
 import { formatMobile } from "@/lib/phone";
@@ -33,6 +34,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
     to: date(sp.to),
     dueFrom: date(sp.dueFrom),
     dueTo: date(sp.dueTo),
+    noName: sp.noName === "1" ? "1" : undefined,
     archived: can(user.role, "archive") && sp.archived === "1" ? "1" : undefined,
   };
   const db = getDb();
@@ -48,6 +50,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
       purchasedTo: params.to,
       dueFrom: params.dueFrom,
       dueTo: params.dueTo,
+      nameMissing: params.noName === "1",
       archived: params.archived === "1",
       page: Number(sp.page) || 1,
     }),
@@ -128,6 +131,10 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
               <Label htmlFor="f-due-to">EMI due to</Label>
               <Input id="f-due-to" type="date" name="dueTo" defaultValue={params.dueTo} />
             </div>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm">
+              <input type="checkbox" name="noName" value="1" defaultChecked={params.noName === "1"} className="size-4 accent-[var(--primary)]" />
+              Name missing
+            </label>
             {can(user.role, "archive") && (
               <label className="flex items-center gap-2 self-end pb-2 text-sm">
                 <input type="checkbox" name="archived" value="1" defaultChecked={params.archived === "1"} className="size-4 accent-[var(--primary)]" />
@@ -162,7 +169,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
                 <PersonAvatar name={c.name} />
                 <div className="min-w-0">
                   <p className="font-semibold">
-                    {c.name} {c.optedOutAt && <Badge tone="warning">Opted out</Badge>}
+                    {customerLabel(c.name)} {c.optedOutAt && <Badge tone="warning">Opted out</Badge>}
                   </p>
                   <p className="text-sm text-muted-foreground">{formatMobile(c.mobile)}</p>
                 </div>

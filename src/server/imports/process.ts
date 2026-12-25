@@ -54,7 +54,7 @@ import {
 import { friendlyDbError, UserError } from "../errors";
 import { errorMessage, log } from "../log";
 import { planAuditView, statusAfterChange } from "../services/emis";
-import { linkInboundEvents, withInboundConsent } from "../services/customers";
+import { fillCustomerName, linkInboundEvents, withInboundConsent } from "../services/customers";
 import { purchaseAuditView } from "../services/purchases";
 import type { ImportKind as AnyImportKind } from "./fields";
 import type { ParsedSheet, RowMeta } from "./sheet";
@@ -68,7 +68,8 @@ type ImportKind = Exclude<AnyImportKind, "vip_cards">;
 
 type CustomerState = {
   id: number;
-  name: string;
+  /** Null for a customer from a Tally bill without a buyer name. */
+  name: string | null;
   mobile: string;
   altMobile: string | null;
   address: string | null;
@@ -523,7 +524,7 @@ function consentForCustomer(c: CustomerState | undefined, consent: RowConsent, n
   return { op: { type: "updateCustomer", id: c.id, changes: added.changes }, recorded: `Recorded the customer's consent to ${what}.`, notes };
 }
 
-function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
+function planCustomerRow(r: Record<string, Cell>, state: State, nameOptional = false): RowPlan {
   const errors: string[] = [];
   const notes: string[] = [];
   const ops: Op[] = [];
@@ -532,7 +533,7 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
 
   // --- Customer ---
   const name = cleanText(r.name);
-  if (!name) errors.push("Customer name is missing.");
+  if (!name && !nameOptional) errors.push("Customer name is missing.");
   const mobile = normaliseMobile(r.mobile);
   if (!mobile) errors.push(present(r, "mobile") ? `Mobile "${cellText(r.mobile ?? null)}" isn't a valid Indian mobile number.` : "Mobile is missing.");
   const altMobile = present(r, "altMobile") ? normaliseMobile(r.altMobile) : null;
@@ -549,7 +550,7 @@ function planCustomerRow(r: Record<string, Cell>, state: State): RowPlan {
   const addedConsent = consentToAdd(existing, consent.yes, state.now);
   notes.push(...consent.notes, ...addedConsent.notes);
   const customerValues: CustomerValues = {
-    name: name ?? "",
+    name,
     mobile: mobile ?? "",
     altMobile,
     address: cleanText(r.address),
@@ -1269,9 +1270,15 @@ export async function executeImport(
 
 export const BUYER_MOBILE_REVIEW = "Check buyer mobile in Tally.";
 
+/** With this many bills on a number that has no name yet, it may be the shop's own number. */
+export const MAX_NAMELESS_BILLS = 5;
+
 /**
  * One atomic voucher. A connector may correct only rows it previously created.
  * Never overwrite staff-edited customer details, consent or EMI terms.
+ *
+ * A bill with a mobile number but no buyer name still comes in: on the customer
+ * who has that number, or on a new one whose name is added later (SPEC §3.2).
  */
 export async function applyConnectedSale(
   tx: DbOrTx, actor: Actor, sourceId: number, sheet: SheetRows,
@@ -1290,18 +1297,29 @@ export async function applyConnectedSale(
     const r = fallback ? { ...row, mobile: fallback } : row;
     const meta = sheet.meta?.[index];
     if (meta?.error || meta?.skip) throw new UserError("Check item quantities and IMEIs in Tally.");
-    const plan = planCustomerRow(r, state);
+    const plan = planCustomerRow(r, state, true);
     if (plan.outcome === "failed") {
       const why = plan.reasons.join(" ");
       if (/mobile/i.test(why)) throw new UserError(BUYER_MOBILE_REVIEW);
-      if (/name is missing/i.test(why)) throw new UserError("Add buyer name in Tally.");
       if (/IMEI/i.test(why)) throw new UserError("Check for an invalid or duplicate IMEI.");
       if (/finance company/i.test(why)) throw new UserError("Check lender aliases in Settings → Lenders and brands.");
       throw new UserError("Check sale details and archived records.");
     }
     const { customer, purchase } = context("customers", r, state);
-    if (customer && customer.name.trim().toLowerCase() !== cleanText(r.name)?.toLowerCase()) {
+    const buyer = cleanText(r.name);
+    if (buyer && customer?.name && customer.name.trim().toLowerCase() !== buyer.toLowerCase()) {
       throw new UserError("Buyer name differs from the customer on this mobile.");
+    }
+    if (customer && !customer.name) {
+      const others = new Set((state.purchasesByCustomer.get(customer.id) ?? [])
+        .filter((p) => !p.archived && !previous.includes(p.id)).map((p) => p.billNo));
+      if (!previous.length && others.size >= MAX_NAMELESS_BILLS) {
+        throw new UserError(`This mobile number is already on ${MAX_NAMELESS_BILLS} bills without a name, so it may be the shop's own. Correct it in Tally, or add the customer's name in the app.`);
+      }
+      if (buyer) {
+        await fillCustomerName(tx, actor, customer.id, buyer, { tallySourceId: sourceId });
+        customer.name = buyer;
+      }
     }
     if (!customerId) {
       const create = plan.ops.find((op) => op.type === "createCustomer");

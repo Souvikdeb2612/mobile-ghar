@@ -10,6 +10,9 @@
  * issue date, but only when nothing else could be meant: a card on the wrong
  * bill would give one customer's reward to another.
  *
+ * A customer from a Tally bill without a buyer name gets the sheet's name when
+ * the mobile number agrees. A name already in the app is never changed.
+ *
  * As in ./process.ts, the dry run and the import plan rows the same way, and
  * the import writes each row in its own savepoint.
  */
@@ -19,7 +22,7 @@ import { cellText, parseFlexibleDate, parseYesNo, type Cell } from "@/lib/import
 import { formatPaise, parseRupeesToPaise } from "@/lib/money";
 import { normaliseMobile } from "@/lib/phone";
 import type { Slab } from "@/lib/slabs";
-import { normaliseCode } from "@/lib/utils";
+import { cleanText, normaliseCode } from "@/lib/utils";
 import { redeemReward, voucherExpiryDate } from "@/lib/vouchers";
 import type { Actor } from "../actor";
 import { auditMany } from "../audit";
@@ -27,13 +30,14 @@ import type { Db, DbOrTx } from "../db";
 import { customers, purchases, vouchers, type ImportCounts, type ImportReportRow } from "../db/schema";
 import { friendlyDbError, UserError } from "../errors";
 import { errorMessage, log } from "../log";
+import { fillCustomerName } from "../services/customers";
 import { activeSlabs, normaliseCardNo } from "../services/vouchers";
 import { getSetting } from "../settings";
 import { GIVEN_OUT_FIELDS } from "./fields";
 import { chunk, mapRows, metaFor, report, summarise, type ProcessResult, type SheetRows } from "./process";
 
 type Row = Record<string, Cell>;
-type CustomerRow = { id: number; name: string; mobile: string; altMobile: string | null; archived: boolean };
+type CustomerRow = { id: number; name: string | null; mobile: string; altMobile: string | null; archived: boolean };
 type PurchaseRow = { id: number; customerId: number; billNo: string; purchaseDate: PlainDate; isPhone: boolean; amountPaise: number; archived: boolean };
 /** A card already on a bill, in the app or from an earlier row (`row`) of this sheet. */
 type CardOnBill = { cardNo: string; customerId: number; billNo: string; status: string; row?: number };
@@ -61,7 +65,12 @@ type Card = {
   issuedOn: PlainDate;
   used: { purchase: PurchaseRow; on: PlainDate; pricePaise: number; rewardPaise: number } | null;
 };
-type Plan = { outcome: "new"; reasons: string[]; card: Card } | { outcome: "skipped" | "failed"; reasons: string[] };
+/** The sheet's name for a customer who has none in the app. */
+type AddName = { customer: CustomerRow; name: string };
+type Plan =
+  | { outcome: "new"; reasons: string[]; card: Card; addName?: AddName }
+  | { outcome: "updated"; reasons: string[]; addName: AddName }
+  | { outcome: "skipped" | "failed"; reasons: string[] };
 
 const text = (r: Row, key: string) => cellText(r[key] ?? null);
 const billKey = (customerId: number, billNo: string) => `${customerId}|${billNo}`;
@@ -72,7 +81,8 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => map.set(key, [...(map
 const words = (name: string) => new Set(name.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean));
 
 /** The same name, or one with a middle name or title the other leaves out ("Test Kumar Das", "Test Das"). */
-export function sameName(a: string, b: string): boolean {
+export function sameName(a: string | null, b: string | null): boolean {
+  if (!a || !b) return false;
   const [short, long] = [words(a), words(b)].sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
   if (short.size === 0 || ![...short].every((w) => long.has(w))) return false;
   return short.size === long.size || short.size >= 2;
@@ -198,7 +208,9 @@ function findBill(r: Row, state: State, issuedOn: PlainDate): { purchase: Purcha
       ? `Bill "${typed}" isn't in the app.`
       : onBill.every((p) => p.archived)
         ? `Bill "${typed}" is archived in the app.`
-        : `Bill "${typed}" belongs to another customer in the app.`;
+        : onBill.some((p) => !p.archived && !state.customerById.get(p.customerId)?.name)
+          ? `Bill "${typed}" has a different mobile number in the app, and no name to check.`
+          : `Bill "${typed}" belongs to another customer in the app.`;
   const fix = "Correct the sheet, or add the bill to the app, then upload the sheet again.";
   const customer = mobile ? state.customerByMobile.get(mobile) : undefined;
   if (!customer) return { problem: `${wrong} ${mobile ? "No customer has this mobile number" : "The mobile number isn't valid"}, so the bill can't be found that way either. ${fix}` };
@@ -214,12 +226,21 @@ function findBill(r: Row, state: State, issuedOn: PlainDate): { purchase: Purcha
       ? "the sheet has more than one card for this mobile number on that date"
       : state.billsInSheet.has(only)
         ? "another row has that bill"
-        : !sameName(customer.name, name)
+        : customer.name && !sameName(customer.name, name)
           ? "the name in the app is different"
           : null;
   if (unsure) return { problem: `${wrong} It may be bill ${only}, but ${unsure}. Put the right bill number in the sheet, then upload it again.` };
-  return { purchase: mainItem(sameDay), note: `${wrong} Matched to bill ${only} by mobile number, name and date.` };
+  return { purchase: mainItem(sameDay), note: `${wrong} Matched to bill ${only} by mobile number${customer.name ? ", name" : ""} and date.` };
 }
+
+/** The sheet's name, if this customer has none and the row's mobile number is theirs. */
+function nameToAdd(r: Row, customer: CustomerRow | undefined): AddName | undefined {
+  const name = cleanText(r.name);
+  const mobile = normaliseMobile(r.mobile);
+  if (!customer || customer.name || customer.archived || !name || !/\p{L}/u.test(name) || !mobile) return;
+  return customer.mobile === mobile || customer.altMobile === mobile ? { customer, name } : undefined;
+}
+const NAME_ADDED = "The customer had no name in the app, so the sheet's name is added.";
 
 /** Where a card marked as redeemed was used. */
 function readUse(r: Row, state: State, earned: PurchaseRow, issuedOn: PlainDate): { used: NonNullable<Card["used"]> } | { problems: string[] } {
@@ -269,6 +290,8 @@ function planRow(r: Row, state: State): Plan {
     const same = known.billNo === normaliseCode(r.billNo) || (customer && (customer.mobile === normaliseMobile(r.mobile) || sameName(customer.name, text(r, "name"))));
     if (!same) return failed(`Card ${cardNo} is already in the app for another customer, on bill ${known.billNo}.`);
     const note = redeemed && known.status !== "redeemed" ? ["The sheet says it was redeemed, but the app doesn't. Record that under Rewards → Redeem voucher."] : [];
+    const addName = nameToAdd(r, customer);
+    if (addName) return { outcome: "updated", reasons: ["Already in the app.", NAME_ADDED, ...note], addName };
     return { outcome: "skipped", reasons: ["Already in the app.", ...note] };
   }
 
@@ -298,7 +321,9 @@ function planRow(r: Row, state: State): Plan {
   } else if (text(r, "redeemBillNo")) {
     return failed("There's a redemption bill, but the card isn't marked as redeemed. Correct one of them.");
   }
-  return { outcome: "new", reasons, card: { cardNo, purchase, issuedOn, used } };
+  const addName = nameToAdd(r, state.customerById.get(purchase.customerId));
+  if (addName) reasons.push(NAME_ADDED);
+  return { outcome: "new", reasons, card: { cardNo, purchase, issuedOn, used }, addName };
 }
 
 /** The sheet has dates without times, so noon stands in; the app shows only the date (nobody is recorded as issuing it). */
@@ -337,8 +362,13 @@ async function write(tx: DbOrTx, actor: Actor, importId: number, card: Card, val
   ]);
 }
 
-const keep = (state: State, card: Card, row: number) =>
+/** So later rows see what this one did. */
+function keep(state: State, plan: Exclude<Plan, { outcome: "skipped" | "failed" }>, row: number) {
+  if (plan.addName) plan.addName.customer.name = plan.addName.name;
+  if (plan.outcome !== "new") return;
+  const { card } = plan;
   remember(state, { cardNo: card.cardNo, customerId: card.purchase.customerId, billNo: card.purchase.billNo, status: card.used ? "redeemed" : "active", row });
+}
 
 /** The dry run: nothing is written. */
 export async function dryRunVipCards(db: DbOrTx, sheet: SheetRows, mapping: Record<string, string>): Promise<ProcessResult> {
@@ -347,7 +377,7 @@ export async function dryRunVipCards(db: DbOrTx, sheet: SheetRows, mapping: Reco
   const results = rows.map((r, i): ImportReportRow => {
     const meta = metaFor(sheet, i);
     const plan = planRow(r, state);
-    if (plan.outcome === "new") keep(state, plan.card, meta.row);
+    if (plan.outcome === "new" || plan.outcome === "updated") keep(state, plan, meta.row);
     return report(meta, r, plan.outcome, plan.reasons, normaliseCode(r.cardNo) ?? undefined);
   });
   return { counts: summarise(results), rows: results, ledgers: [] };
@@ -374,14 +404,17 @@ export async function executeVipCards(
         const meta = metaFor(sheet, i);
         const ref = normaliseCode(r.cardNo) ?? undefined;
         const plan = planRow(r, state);
-        if (plan.outcome !== "new") {
+        if (plan.outcome !== "new" && plan.outcome !== "updated") {
           results.push(report(meta, r, plan.outcome, plan.reasons, ref));
           continue;
         }
         try {
-          await tx.transaction((sp) => write(sp, actor, importId, plan.card, state.validityMonths));
-          keep(state, plan.card, meta.row);
-          results.push(report(meta, r, "new", plan.reasons, ref));
+          await tx.transaction(async (sp) => {
+            if (plan.addName) await fillCustomerName(sp, actor, plan.addName.customer.id, plan.addName.name, { importId });
+            if (plan.outcome === "new") await write(sp, actor, importId, plan.card, state.validityMonths);
+          });
+          keep(state, plan, meta.row);
+          results.push(report(meta, r, plan.outcome, plan.reasons, ref));
         } catch (err) {
           // Staff may have issued this card, or one for this bill, since the import started.
           const friendly = err instanceof UserError ? err : friendlyDbError(err);

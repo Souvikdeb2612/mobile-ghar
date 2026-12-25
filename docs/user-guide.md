@@ -30,6 +30,10 @@ Use the search box at the top of every page. You can type:
 5. For every finance sale, ask whether they want EMI reminders on WhatsApp. If they say yes, tick **Customer agreed to get EMI reminders on WhatsApp** and choose how they agreed. Reminders only go to customers who agreed.
 6. Tick **Customer agreed to receive offers on WhatsApp** only if they said yes, and choose how they agreed.
 
+## Customers without a name
+
+If a bill in Tally has a mobile number but no buyer name, the customer shows as **Name not added**. To see them all, open **Customers**, tap **More filters**, tick **Name missing** and tap **Apply filters**. Open one, tap **Add the name**, type it and save. If you add the name to the bill in Tally, it fills in here by itself. These customers get no WhatsApp messages until the name is added.
+
 ## EMIs
 
 The **EMIs** page shows what is due this week, what is overdue, and all active plans.
@@ -74,7 +78,9 @@ Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed
   - **The shop's sales sheet** (the ENTRY sheet of your template): use it once, to bring in your existing records when you start using the app. Upload the whole workbook as *EMI details and paid amounts*, after the Tally registers for the same months. Cash sales, and finance sales whose EMI details aren't filled in yet, are skipped; upload the sheet again once you've filled them in. Write the finance company's name for every finance sale: "Other Finance" can't be imported, because reminders name the company. A Yes in **EMI Reminder Consent** or **Offers Consent** records that consent for the customer with that mobile number, even on a row that is skipped. A No changes nothing, and nor does a Yes for a customer who withdrew consent in the app: the report says so. To change consent, use the customer's page.
     - The app doesn't read **EMI Paid Through Date**. Customers who were already paying EMIs show as *Overdue*, and get no reminders, until you record what they've paid: open each one from EMIs → Overdue and use *Update paid amount*.
     - After that you don't need to keep the sheet. Record new sales, EMI details, payments and consent in the app.
-  - **Your VIP card sheet**: use it once, to bring in the cards you've already given out. Upload the whole workbook as *VIP cards already given out*. Each card needs its bill to be in the app first. Cards still in the box are left out. Read the report before you import: it lists each card it couldn't match and why, such as a missing bill number. Correct those in the sheet and upload it again; cards already imported are skipped. A card marked as redeemed also needs the bill it was used on and that phone's price. After that, issue and redeem cards in the app.
+  - **Your VIP card sheet**: use it once, to bring in the cards you've already given out. Upload the whole workbook as *VIP cards already given out*. Each card needs its bill to be in the app first. Cards still in the box are left out. Read the report before you import: it lists each card it couldn't match and why, such as a missing bill number. Correct those in the sheet and upload it again; cards already imported are skipped. If a customer has no name in the app yet, the sheet's name is added. A card marked as redeemed also needs the bill it was used on and that phone's price. After that, issue and redeem cards in the app.
+- **Older bills from Tally**: Imports → Tally sync → **Read sales from**. Choose an earlier date to bring in older bills. Go back one month first and check it. Keep the billing PC on with Tally open; it takes most of a day or more. These customers can be archived later, but not deleted.
+- **Bills to review** (same page): bills the app couldn't save, by reason and month. Correct them in Tally and they come in by themselves.
 - **Activity**: every change (who, what, when, before and after), every voucher and every message. It can't be edited or deleted.
 - **Settings**: reminder timing, message prices and the monthly cap, opt-out words, reward slabs and voucher validity, templates, finance companies and brands, and users.
   - **Other names** (Settings → Lenders and brands): if an import says a finance company or brand isn't recognised, add the name it shows as another name of the right entry, for example `TVS FINANCE` for TVS Credit, then run the dry run again.

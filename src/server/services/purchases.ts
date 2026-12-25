@@ -1,5 +1,6 @@
 /** Purchases (SPEC §3.2), each with an optional EMI plan for finance sales. */
 import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
+import { customerLabel } from "@/lib/customer-name";
 import { formatImei } from "@/lib/imei";
 import { emiTermsFromPurchase, type PurchaseInput } from "@/lib/schemas";
 import { assertCan, type Actor } from "../actor";
@@ -52,7 +53,7 @@ export async function assertImeisFree(tx: DbOrTx, imeis: Array<string | null>, e
   if (clash[0]) {
     const c = clash[0];
     throw new UserError(
-      `IMEI ${formatImei(c.imei)} is already recorded on bill ${c.billNo} (${c.customerName}).`,
+      `IMEI ${formatImei(c.imei)} is already recorded on bill ${c.billNo} (${customerLabel(c.customerName)}).`,
       c.imei === imeis[0] ? "imei1" : "imei2",
     );
   }

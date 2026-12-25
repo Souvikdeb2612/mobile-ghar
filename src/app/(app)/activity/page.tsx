@@ -4,6 +4,7 @@ import { MessageStatus } from "@/components/status";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input, Label, NativeSelect } from "@/components/ui/input";
 import { describeAction, FIELD_LABELS } from "@/lib/activity-labels";
+import { customerLabel } from "@/lib/customer-name";
 import { formatDateTime, formatPlainDate, isPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
 import { normaliseMobile } from "@/lib/phone";
@@ -28,7 +29,7 @@ function show(key: string, value: unknown): string {
 function Changes({ before, after }: { before: unknown; after: unknown }) {
   const b = (before ?? {}) as Record<string, unknown>;
   const a = (after ?? {}) as Record<string, unknown>;
-  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== "importId");
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => k !== "importId" && k !== "tallySourceId");
   if (keys.length === 0) return null;
   const isCreate = Object.keys(b).length === 0;
   return (
@@ -123,7 +124,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
         <p className="mb-2 text-sm">
           Showing activity for{" "}
           <Link href={`/customers/${customer.id}`} className="font-medium underline">
-            {customer.name}
+            {customerLabel(customer.name)}
           </Link>
         </p>
       )}
@@ -155,7 +156,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
                   <>
                     {" · "}
                     <Link href={`/customers/${r.customerId}`} className="underline">
-                      {r.customerName}
+                      {customerLabel(r.customerName)}
                     </Link>
                   </>
                 )}
