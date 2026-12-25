@@ -145,7 +145,8 @@ export function formatDateTime(value: Date | string | null | undefined): string 
   if (!value) return "";
   const d = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(d.getTime())) return "";
-  return dateTimeFormat.format(d);
+  // Newer Node and browser versions write "AM" for en-IN, older ones "am".
+  return dateTimeFormat.formatToParts(d).map((p) => (p.type === "dayPeriod" ? p.value.toLowerCase() : p.value)).join("");
 }
 
 /** 'today', 'yesterday', '3 days ago', or the date for older times. */

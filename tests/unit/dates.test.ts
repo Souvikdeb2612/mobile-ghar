@@ -59,5 +59,6 @@ describe("Asia/Kolkata", () => {
   it("formats for display", () => {
     expect(formatPlainDate("2026-11-06")).toBe("6 Nov 2026");
     expect(formatDateTime(new Date("2026-11-06T04:30:00Z"))).toBe("6 Nov 2026, 10:00 am");
+    expect(formatDateTime("2026-11-06T13:05:00Z")).toBe("6 Nov 2026, 6:35 pm");
   });
 });
