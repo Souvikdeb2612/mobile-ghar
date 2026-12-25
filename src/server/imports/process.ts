@@ -56,8 +56,11 @@ import { errorMessage, log } from "../log";
 import { planAuditView, statusAfterChange } from "../services/emis";
 import { linkInboundEvents, withInboundConsent } from "../services/customers";
 import { purchaseAuditView } from "../services/purchases";
-import type { ImportKind } from "./fields";
+import type { ImportKind as AnyImportKind } from "./fields";
 import type { ParsedSheet, RowMeta } from "./sheet";
+
+/** VIP cards are read by ./vip-cards.ts. */
+type ImportKind = Exclude<AnyImportKind, "vip_cards">;
 
 // ---------------------------------------------------------------------------
 // State
@@ -149,7 +152,7 @@ type State = {
   nextVirtualId: number;
 };
 
-const chunk = <T>(list: T[], size = 1000): T[][] => {
+export const chunk = <T>(list: T[], size = 1000): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
   return out;
@@ -1120,7 +1123,7 @@ type LedgerSummary = NonNullable<ImportReport["ledgers"]>;
 const ledgerSummary = (state: State): LedgerSummary =>
   [...state.ledgers].map(([ledger, v]) => ({ ledger, reading: v.reading, rows: v.rows })).sort((a, b) => b.rows - a.rows);
 
-function mapRows(rows: Cell[][], headers: string[], mapping: Record<string, string>): Array<Record<string, Cell>> {
+export function mapRows(rows: Cell[][], headers: string[], mapping: Record<string, string>): Array<Record<string, Cell>> {
   const index = new Map(headers.map((h, i) => [h, i]));
   return rows.map((cells) => {
     const out: Record<string, Cell> = {};
@@ -1164,7 +1167,7 @@ function track(state: State, r: Record<string, Cell>, rowNo: number) {
 /** The rows a sheet gives the import: values, and what the file reader knows about each. */
 export type SheetRows = Pick<ParsedSheet, "headers" | "rows" | "meta">;
 
-const metaFor = (sheet: SheetRows, i: number): RowMeta => sheet.meta[i] ?? { row: i + 2 };
+export const metaFor = (sheet: SheetRows, i: number): RowMeta => sheet.meta[i] ?? { row: i + 2 };
 
 /** What a row is about, for the report: its bill (or agreement) number. */
 function refOf(meta: RowMeta, r: Record<string, Cell>, found?: string): { ref?: string } {
@@ -1179,11 +1182,11 @@ function settled(meta: RowMeta, r: Record<string, Cell>): ImportReportRow | null
   return null;
 }
 
-function report(meta: RowMeta, r: Record<string, Cell>, outcome: ImportRowOutcome, reasons: string[], found?: string): ImportReportRow {
+export function report(meta: RowMeta, r: Record<string, Cell>, outcome: ImportRowOutcome, reasons: string[], found?: string): ImportReportRow {
   return { row: meta.row, outcome, reasons: [...reasons, ...(meta.notes ?? [])], ...refOf(meta, r, found) };
 }
 
-function summarise(results: ImportReportRow[]): ImportCounts {
+export function summarise(results: ImportReportRow[]): ImportCounts {
   const counts: ImportCounts = { new: 0, updated: 0, skipped: 0, failed: 0 };
   for (const r of results) counts[r.outcome] += 1;
   return counts;

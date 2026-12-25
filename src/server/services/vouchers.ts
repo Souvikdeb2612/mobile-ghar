@@ -5,10 +5,16 @@
  */
 import { and, asc, count, desc, eq, gte, lt, lte, ne, sql, type SQL } from "drizzle-orm";
 import { addDays, istDateOf, todayIST } from "@/lib/dates";
-import { formatPaise } from "@/lib/money";
-import { findSlab, describeSlab } from "@/lib/slabs";
 import { normaliseCode } from "@/lib/utils";
-import { effectiveVoucherStatus, issueProblem, redeemProblem, voucherExpiryDate, type VoucherStatus } from "@/lib/vouchers";
+import {
+  effectiveVoucherStatus,
+  issueProblem,
+  redeemPriceProblem,
+  redeemProblem,
+  redeemReward,
+  voucherExpiryDate,
+  type VoucherStatus,
+} from "@/lib/vouchers";
 import { assertCan, SYSTEM_ACTOR, type Actor } from "../actor";
 import { audit, auditMany } from "../audit";
 import type { Db, DbOrTx } from "../db";
@@ -33,7 +39,7 @@ export async function activeSlabs(db: DbOrTx) {
   return db.select().from(rewardSlabs).where(eq(rewardSlabs.active, true)).orderBy(asc(rewardSlabs.minPaise));
 }
 
-/** What issuing a voucher for this purchase would do, for the issue page. */
+/** What issuing a VIP card for this purchase would do, for the issue page. */
 export async function voucherQuote(db: DbOrTx, purchaseId: number) {
   const [row] = await db
     .select({ purchase: purchases, customer: customers, brandName: brands.name })
@@ -53,22 +59,14 @@ export async function voucherQuote(db: DbOrTx, purchaseId: number) {
         ne(vouchers.status, "cancelled"),
       ),
     );
-  const slab = findSlab(await activeSlabs(db), row.purchase.amountPaise);
-  const problem =
-    issueProblem(
-      {
-        amountPaise: row.purchase.amountPaise,
-        paymentType: row.purchase.paymentType,
-        archived: Boolean(row.purchase.archivedAt || row.customer.archivedAt),
-      },
-      { financePurchasesEarn: rewards.financePurchasesEarn, billAlreadyHasVoucher: Boolean(existing) },
-    ) ??
-    (slab ? null : `No reward slab covers ${formatPaise(row.purchase.amountPaise)}, so this purchase doesn't earn a voucher.`);
+  const problem = issueProblem(
+    { paymentType: row.purchase.paymentType, archived: Boolean(row.purchase.archivedAt || row.customer.archivedAt) },
+    { financePurchasesEarn: rewards.financePurchasesEarn, billAlreadyHasVoucher: Boolean(existing) },
+  );
   const today = todayIST();
   return {
     ...row,
-    slab,
-    slabLabel: slab ? describeSlab(slab) : null,
+    slabs: await activeSlabs(db),
     existingVoucher: existing ?? null,
     problem,
     expiresOn: voucherExpiryDate(today, rewards.validityMonths),
@@ -96,12 +94,10 @@ export async function issueVoucher(
         and(eq(vouchers.customerId, purchase.customerId), eq(vouchers.issueBillNo, purchase.billNo), ne(vouchers.status, "cancelled")),
       );
     const problem = issueProblem(
-      { amountPaise: purchase.amountPaise, paymentType: purchase.paymentType, archived: Boolean(purchase.archivedAt || customer?.archivedAt) },
+      { paymentType: purchase.paymentType, archived: Boolean(purchase.archivedAt || customer?.archivedAt) },
       { financePurchasesEarn: rewards.financePurchasesEarn, billAlreadyHasVoucher: Boolean(existing) },
     );
     if (problem) throw new UserError(problem);
-    const slab = findSlab(await activeSlabs(tx), purchase.amountPaise);
-    if (!slab) throw new UserError(`No reward slab covers ${formatPaise(purchase.amountPaise)}, so no voucher is issued.`);
 
     const [cardInUse] = await tx
       .select({ id: vouchers.id })
@@ -118,7 +114,6 @@ export async function issueVoucher(
         issuePurchaseId: purchase.id,
         issueBillNo: purchase.billNo,
         cardNo,
-        amountPaise: slab.rewardPaise,
         issuedAt: now,
         expiresOn,
         status: "active",
@@ -132,7 +127,6 @@ export async function issueVoucher(
       customerId: purchase.customerId,
       after: {
         cardNo,
-        amountPaise: slab.rewardPaise,
         billNo: purchase.billNo,
         purchaseAmountPaise: purchase.amountPaise,
         expiresOn,
@@ -161,7 +155,8 @@ export async function findVouchersByCard(db: DbOrTx, rawCard: string) {
 export async function redeemVoucher(
   db: Db,
   actor: Actor,
-  input: { cardNo: string; purchaseId: number },
+  /** `pricePaise`: the new phone's price before the reward. Vouchers issued with an amount don't need it. */
+  input: { cardNo: string; purchaseId: number; pricePaise: number | null },
 ): Promise<number> {
   assertCan(actor, "issueRedeemVouchers");
   const cardNo = normaliseCardNo(input.cardNo);
@@ -200,10 +195,16 @@ export async function redeemVoucher(
       rewards.redeemOn,
     );
     if (problem) throw new UserError(problem);
+    const reward = redeemReward(voucher.amountPaise, input.pricePaise, await activeSlabs(tx));
+    if (reward.problem !== undefined) throw new UserError(reward.problem, "price");
+    const { rewardPaise } = reward;
+    const pricePaise = voucher.amountPaise === null ? input.pricePaise : null;
+    const priceProblem = pricePaise === null ? null : redeemPriceProblem(pricePaise, rewardPaise, purchase.amountPaise);
+    if (priceProblem) throw new UserError(priceProblem, "price");
 
     await tx
       .update(vouchers)
-      .set({ status: "redeemed", redeemedPurchaseId: purchase.id, redeemedAt: now, redeemedBy: actor.id })
+      .set({ status: "redeemed", amountPaise: rewardPaise, redeemPricePaise: pricePaise, redeemedPurchaseId: purchase.id, redeemedAt: now, redeemedBy: actor.id })
       .where(eq(vouchers.id, voucher.id));
     await audit(tx, actor, {
       action: "voucher.redeemed",
@@ -211,7 +212,13 @@ export async function redeemVoucher(
       entityId: voucher.id,
       customerId: voucher.customerId,
       before: { status: voucher.status },
-      after: { status: "redeemed", cardNo, amountPaise: voucher.amountPaise, redeemedBillNo: purchase.billNo },
+      after: {
+        status: "redeemed",
+        cardNo,
+        amountPaise: rewardPaise,
+        ...(pricePaise === null ? {} : { redeemPricePaise: pricePaise }),
+        redeemedBillNo: purchase.billNo,
+      },
     });
     return voucher.id;
   });
@@ -365,6 +372,7 @@ export async function getVoucherDetail(db: DbOrTx, voucherId: number) {
       cancelledByName: sql<string | null>`(select u.name from users u where u.id = ${ref(vouchers.cancelledBy)})`,
       issuePurchaseAmountPaise: sql<number>`(select p.amount_paise from purchases p where p.id = ${ref(vouchers.issuePurchaseId)})`,
       redeemedBillNo: sql<string | null>`(select p.bill_no from purchases p where p.id = ${ref(vouchers.redeemedPurchaseId)})`,
+      redeemedBillAmountPaise: sql<number | null>`(select p.amount_paise from purchases p where p.id = ${ref(vouchers.redeemedPurchaseId)})`,
       redeemedCustomerId: sql<number | null>`(select p.customer_id from purchases p where p.id = ${ref(vouchers.redeemedPurchaseId)})`,
     })
     .from(vouchers)

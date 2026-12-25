@@ -22,6 +22,8 @@ export type ParsedSheet = {
   rows: Cell[][];
   meta: RowMeta[];
   format: SheetFormat;
+  /** For VIP cards: rows left out because the card hasn't been given out. */
+  unusedCards?: number;
   /** For a Tally register: bills read, rows made from their items, bills skipped, and item lines found. */
   summary?: { bills: number; items: number; skipped: number; itemLines: number };
 };

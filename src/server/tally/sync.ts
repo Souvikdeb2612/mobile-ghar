@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { financialYearStart, todayIST } from "@/lib/dates";
 import { ledgerKind } from "@/lib/import-values";
@@ -200,10 +200,19 @@ async function apply(tx: Tx, sourceId: number, v: Voucher, previous: Receipt["li
       throw new UserError("Purchase edited in dashboard. Reconcile manually.");
     }
     const [emi] = await tx.select({ id: emiPlans.id }).from(emiPlans).where(inArray(emiPlans.purchaseId, ids)).limit(1);
-    const [reward] = await tx.select({ id: vouchers.id }).from(vouchers).where(or(
-      inArray(vouchers.issuePurchaseId, ids), inArray(vouchers.redeemedPurchaseId, ids),
-    )).limit(1);
-    if (emi || reward) throw new UserError("Linked EMI or reward. Reconcile manually before changing this bill.");
+    const cards = await tx.select({ cardNo: vouchers.cardNo, status: vouchers.status, usedOn: vouchers.redeemedPurchaseId }).from(vouchers)
+      .where(and(ne(vouchers.status, "cancelled"), or(inArray(vouchers.issuePurchaseId, ids), inArray(vouchers.redeemedPurchaseId, ids))));
+    if (emi || cards.some((c) => c.usedOn !== null && ids.includes(c.usedOn))) {
+      throw new UserError("Linked EMI or reward. Reconcile manually before changing this bill.");
+    }
+    // Nearly every bill gives a VIP card. What the card is worth depends on the next phone, so this bill can
+    // still change, but a cancelled bill's card has to be dealt with first.
+    if (v.cancelled && cards.length) {
+      const card = cards[0]!;
+      throw new UserError(card.status === "redeemed"
+        ? `This bill's VIP card ${card.cardNo} has already been used. Reconcile manually.`
+        : `Cancel VIP card ${card.cardNo} under Rewards. This bill is cancelled in Tally.`);
+    }
   }
   if (v.cancelled) {
     for (const id of ids) await setPurchaseArchived(tx, SYSTEM_ACTOR, id, true);

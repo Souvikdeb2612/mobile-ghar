@@ -22,7 +22,7 @@ export const SETTING_SCHEMAS = {
     validityMonths: z.int().min(1).max(60),
     /** SPEC §9 Q3: finance purchases earn vouchers. */
     financePurchasesEarn: z.boolean(),
-    /** SPEC §9 Q4: where a voucher can be used. */
+    /** Where a voucher can be used (SPEC §9 Q4: the client's offer is for the next phone). */
     redeemOn: z.enum(["any", "phone"]),
   }),
   reminders: z.object({
@@ -54,7 +54,7 @@ export type SettingKey = keyof typeof SETTING_SCHEMAS;
 export type SettingValue<K extends SettingKey> = z.infer<(typeof SETTING_SCHEMAS)[K]>;
 
 export const SETTING_DEFAULTS: { [K in SettingKey]: SettingValue<K> } = {
-  rewards: { validityMonths: 6, financePurchasesEarn: true, redeemOn: "any" },
+  rewards: { validityMonths: 6, financePurchasesEarn: true, redeemOn: "phone" },
   reminders: { daysBefore: 3, sendTime: "10:00", secondOnDueDate: false },
   messaging: {
     dailyLimit: 250,

@@ -7,13 +7,14 @@ import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { assertCan, SYSTEM_ACTOR, type Actor } from "../actor";
 import { audit, auditMany } from "../audit";
 import type { Db, DbOrTx } from "../db";
-import { importJobs, users, type ImportReport } from "../db/schema";
+import { importJobs, users, type ImportCounts, type ImportReport } from "../db/schema";
 import { NotFoundError, UserError } from "../errors";
 import { errorMessage, log } from "../log";
 import { saveImportMapping } from "../settings";
 import { IMPORT_KINDS, mappingProblems, type ImportKind } from "./fields";
 import { parseImportFile } from "./parse";
 import { dryRunImport, executeImport } from "./process";
+import { dryRunVipCards, executeVipCards } from "./vip-cards";
 
 const jobColumns = {
   id: importJobs.id,
@@ -119,7 +120,7 @@ export async function runDryRun(db: Db, actor: Actor, id: number, mapping: Recor
   if (problems.length) throw new UserError(problems[0]!);
 
   const sheet = await parseImportFile(job.fileName, job.fileData, job.kind, { name: job.sheetName });
-  const result = await dryRunImport(db, job.kind, sheet, clean);
+  const result = job.kind === "vip_cards" ? await dryRunVipCards(db, sheet, clean) : await dryRunImport(db, job.kind, sheet, clean);
   await db.transaction(async (tx) => {
     // The admin may have chosen another sheet, or confirmed or cancelled the import, while this ran.
     const [current] = await tx.select({ status: importJobs.status, sheetName: importJobs.sheetName }).from(importJobs).where(eq(importJobs.id, id)).for("update");
@@ -192,9 +193,13 @@ export async function executeImportJob(db: Db, id: number): Promise<void> {
     if (!actor) throw new UserError("The admin who started this import can no longer run imports.");
     if (!job.fileData || !job.mapping) throw new UserError("The file or column mapping is missing.");
     const sheet = await parseImportFile(job.fileName, job.fileData, job.kind, { name: job.sheetName });
-    const result = await executeImport(db, actor, id, job.kind, sheet, job.mapping, async (_done, counts) => {
+    const onProgress = async (_done: number, counts: ImportCounts) => {
       await db.update(importJobs).set({ counts }).where(eq(importJobs.id, id));
-    });
+    };
+    const result =
+      job.kind === "vip_cards"
+        ? await executeVipCards(db, actor, id, sheet, job.mapping, onProgress)
+        : await executeImport(db, actor, id, job.kind, sheet, job.mapping, onProgress);
     await db.transaction(async (tx) => {
       await tx
         .update(importJobs)

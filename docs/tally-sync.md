@@ -27,7 +27,8 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 
 - No contact ever — confirm the same company is open, spelling matches, Windows can reach the dashboard and local Tally HTTP is on 9000. Reopen the connector and select **Sync now**. Never give the connector a dashboard password.
 - Wrong company or start date before connecting — disconnect that key. If only the key was lost, use **Replace key** for the existing company. Replacing it invalidates the old key immediately and keeps prior bill links.
-- Invalid mobile, missing buyer, unknown finance company or invalid IMEI — fix the source bill or add the lender alias under Settings. The connector retries. Staff edits, changed item identities, existing purchases and linked rewards or EMI plans require manual reconciliation.
+- Invalid mobile, missing buyer, unknown finance company or invalid IMEI — fix the source bill or add the lender alias under Settings. The connector retries. Staff edits, changed item identities, existing purchases, EMI plans and bills a VIP reward was used on require manual reconciliation. A bill that only gave a VIP card can still be corrected in Tally.
+- "Cancel VIP card … under Rewards" — the bill was cancelled in Tally but its card is still active. Cancel the card under Rewards; the connector then archives the bill on its next pass. If the card has already been used, reconcile by hand.
 - Lost PC — **Disconnect** in the dashboard. On a retiring PC, also select **Remove all connections** to remove saved keys and Windows startup. To remove the app, exit the background process and delete `%LOCALAPPDATA%\MobileGharSync`.
 - Windows blocks the unsigned app — use the shop’s IT approval process and verify the SHA-256 against the matching GitHub Actions Windows build. Keep Windows security protections enabled.
 

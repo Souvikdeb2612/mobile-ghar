@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
+import { describeRewards } from "@/lib/slabs";
 import { formatMobile } from "@/lib/phone";
 import { getDb } from "@/server/db";
 import { describePurchase, findPurchasesByBillOrImei } from "@/server/services/purchases";
@@ -13,7 +14,7 @@ import { voucherQuote } from "@/server/services/vouchers";
 import { requirePermission } from "@/server/session";
 import { IssueVoucherForm } from "../forms";
 
-export const metadata = { title: "Issue voucher" };
+export const metadata = { title: "Issue VIP card" };
 
 export default async function IssueVoucherPage({ searchParams }: PageProps<"/rewards/issue">) {
   await requirePermission("issueRedeemVouchers");
@@ -26,11 +27,11 @@ export default async function IssueVoucherPage({ searchParams }: PageProps<"/rew
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageHeader title="Issue voucher" back={{ href: "/rewards", label: "Rewards" }} />
+      <PageHeader title="Issue VIP card" back={{ href: "/rewards", label: "Rewards" }} />
       {!quote ? (
         <div className="space-y-4">
           <form className="space-y-3 rounded-xl border bg-card p-4">
-            <p className="text-sm text-muted-foreground">Find the purchase that earns the voucher. You can also start from the purchase on the customer&apos;s page.</p>
+            <p className="text-sm text-muted-foreground">Find the bill the card is given with. You can also start from the purchase on the customer&apos;s page.</p>
             <div className="space-y-1.5">
               <Label htmlFor="bill">Bill number or IMEI</Label>
               <Input id="bill" name="bill" defaultValue={bill} autoFocus />
@@ -67,9 +68,9 @@ export default async function IssueVoucherPage({ searchParams }: PageProps<"/rew
               </p>
             </div>
             {quote.existingVoucher ? (
-              <Alert tone="info" title="This bill already has a voucher">
+              <Alert tone="info" title="This bill already has a VIP card">
                 <Link className="underline" href={`/rewards/${quote.existingVoucher.id}`}>
-                  Open voucher {quote.existingVoucher.cardNo}
+                  Open card {quote.existingVoucher.cardNo}
                 </Link>
               </Alert>
             ) : quote.problem ? (
@@ -77,12 +78,12 @@ export default async function IssueVoucherPage({ searchParams }: PageProps<"/rew
             ) : (
               <>
                 <div className="rounded-lg bg-accent p-4 text-accent-foreground">
-                  <p className="text-3xl font-semibold">{formatPaise(quote.slab!.rewardPaise)}</p>
+                  <p className="font-semibold">Reward on the customer&apos;s next phone</p>
                   <p className="text-sm">
-                    Slab {quote.slabLabel}. Valid for {quote.validityMonths} months, until {formatPlainDate(quote.expiresOn)}. Single use, not on this bill.
+                    {describeRewards(quote.slabs)} Valid for {quote.validityMonths} months, until {formatPlainDate(quote.expiresOn)}. Single use, not on this bill.
                   </p>
                 </div>
-                <IssueVoucherForm purchaseId={quote.purchase.id} amountLabel={formatPaise(quote.slab!.rewardPaise)} />
+                <IssueVoucherForm purchaseId={quote.purchase.id} />
               </>
             )}
             <Link href={`/customers/${quote.customer.id}#purchase-${quote.purchase.id}`} className={buttonVariants({ variant: "ghost" })}>

@@ -37,11 +37,11 @@ export default async function RewardsPage({ searchParams }: PageProps<"/rewards"
     <div>
       <PageHeader
         title="Rewards"
-        description="VIP vouchers issued from purchases, valid for a single use."
+        description="VIP cards given with a bill. Each takes money off the customer’s next phone, once."
         actions={
           <>
             <Link href="/rewards/issue" className={buttonVariants({ variant: "outline" })}>
-              <TicketPlus aria-hidden /> Issue voucher
+              <TicketPlus aria-hidden /> Issue VIP card
             </Link>
             <Link href="/rewards/redeem" className={buttonVariants()}>
               <Ticket aria-hidden /> Redeem voucher
@@ -70,10 +70,10 @@ export default async function RewardsPage({ searchParams }: PageProps<"/rewards"
       </p>
       {list.rows.length === 0 ? (
         <EmptyState title={q ? "No vouchers match your search" : "No vouchers here"}>
-          {q ? "Check the card number, bill number or name." : view === "active" ? "Use Issue voucher to find a purchase by bill number or IMEI, or start from the purchase on the customer's page." : "Choose another voucher status to see more."}
+          {q ? "Check the card number, bill number or name." : view === "active" ? "Use Issue VIP card to find a purchase by bill number or IMEI, or start from the purchase on the customer's page." : "Choose another voucher status to see more."}
         </EmptyState>
       ) : (
-        <ListTable head={["Card", "Customer", "Amount", view === "redeemed" ? "Used" : "Valid until"]} columns={COLS}>
+        <ListTable head={["Card", "Customer", "Reward", view === "redeemed" ? "Used" : "Valid until"]} columns={COLS}>
           {list.rows.map((v) => (
             <ListRow key={v.id} href={`/rewards/${v.id}`} columns={COLS}>
               <div className="flex flex-wrap items-center gap-2">
@@ -84,7 +84,9 @@ export default async function RewardsPage({ searchParams }: PageProps<"/rewards"
                 <span className="block truncate">{v.customerName}</span>
                 <span className="text-xs text-muted-foreground">{formatMobile(v.customerMobile)}</span>
               </div>
-              <div className="text-sm font-medium">{formatPaise(v.amountPaise)}</div>
+              <div className="text-sm">
+                {v.amountPaise === null ? <span className="text-muted-foreground">{v.status === "active" ? "Set by next phone" : "Never used"}</span> : <span className="font-medium">{formatPaise(v.amountPaise)}</span>}
+              </div>
               <div className="text-sm">
                 <span className="text-muted-foreground md:hidden">{view === "redeemed" ? "Used " : "Valid until "}</span>
                 {view === "redeemed" && v.redeemedAt ? formatDateTime(v.redeemedAt) : formatPlainDate(v.expiresOn)}

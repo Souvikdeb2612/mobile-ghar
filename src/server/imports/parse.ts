@@ -10,7 +10,7 @@ import ExcelJS from "exceljs";
 import Papa from "papaparse";
 import type { Cell } from "@/lib/import-values";
 import { UserError } from "../errors";
-import { autoMap, type ImportKind } from "./fields";
+import { autoMap, GIVEN_OUT_FIELDS, type ImportKind } from "./fields";
 import type { ParsedSheet } from "./sheet";
 import { flattenTallySalesRegister, isTallySalesRegister, missingTallyColumns } from "./tally";
 
@@ -93,6 +93,24 @@ function readTable(rows: Cell[][]): ParsedSheet {
   return { headers, rows: result, meta: result.map((_, i) => ({ row: h + 2 + i })), format: "table" };
 }
 
+/**
+ * The VIP card sheet lists every pre-printed card, thousands of them still in
+ * the box with only a number and a status formula. Those rows are left out, so
+ * the import is about the cards given out.
+ */
+function leaveOutUnusedCards(sheet: ParsedSheet): ParsedSheet {
+  const mapping = autoMap("vip_cards", sheet.headers, {});
+  const columns = GIVEN_OUT_FIELDS.flatMap((k) => (mapping[k] ? [sheet.headers.indexOf(mapping[k])] : []));
+  if (columns.length === 0) return sheet;
+  const given = sheet.rows.map((r) => columns.some((c) => filled([r[c] ?? null]).length > 0));
+  return {
+    ...sheet,
+    rows: sheet.rows.filter((_, i) => given[i]),
+    meta: sheet.meta.filter((_, i) => given[i]),
+    unusedCards: sheet.rows.filter((r, i) => !given[i] && filled(r).length > 0).length,
+  };
+}
+
 type Grid = { name: string | null; rows: Cell[][] };
 
 /** The sheets with data, in order: visible ones, or hidden ones if no visible sheet has any. A CSV file is one sheet with no name. */
@@ -115,7 +133,8 @@ async function readGrids(kind: "xlsx" | "csv", data: Buffer): Promise<Grid[]> {
     const rows: Cell[][] = [];
     sheet.eachRow({ includeEmpty: true }, (row, rowNumber) => {
       const values = row.values as ExcelJS.CellValue[]; // 1-based
-      rows[rowNumber - 1] = values.slice(1).map(excelCell);
+      // Array.from also visits the holes ExcelJS leaves for empty cells; map would keep them.
+      rows[rowNumber - 1] = Array.from(values.slice(1), excelCell);
     });
     for (let i = 0; i < rows.length; i++) rows[i] ??= [];
     if (rows.every((r) => filled(r).length === 0)) continue;
@@ -150,7 +169,8 @@ function readSheet(grid: Grid, kind: ImportKind): ParsedSheet {
     if (register.rows.length > MAX_IMPORT_ROWS) tooManyRows(register.rows.length);
     return register;
   }
-  return readTable(rows);
+  const table = readTable(rows);
+  return kind === "vip_cards" ? leaveOutUnusedCards(table) : table;
 }
 
 /**

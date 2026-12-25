@@ -75,7 +75,7 @@ export const messageStatusEnum = pgEnum("message_status", [
   "skipped",
 ]);
 export const sendModeEnum = pgEnum("send_mode", ["dry_run", "allowlist", "live"]);
-export const importKindEnum = pgEnum("import_kind", ["customers", "emi_payments"]);
+export const importKindEnum = pgEnum("import_kind", ["customers", "emi_payments", "vip_cards"]);
 export const importStatusEnum = pgEnum("import_status", [
   "uploaded",
   "checked",
@@ -598,7 +598,11 @@ export const vouchers = pgTable(
     // Bill that earned the voucher (copied from the purchase), for the one-per-bill rule.
     issueBillNo: text("issue_bill_no").notNull(),
     cardNo: text("card_no").notNull(),
-    amountPaise: integer("amount_paise").notNull(),
+    // The reward, worked out from the next phone's price when the card is used; empty until then.
+    // Vouchers issued before 25 December 2026 had their amount from the day they were issued.
+    amountPaise: integer("amount_paise"),
+    // The next phone's price before the reward came off, as typed by staff.
+    redeemPricePaise: integer("redeem_price_paise"),
     issuedAt: tstz("issued_at").notNull().defaultNow(),
     // Last day the voucher can be used (Asia/Kolkata).
     expiresOn: plainDate("expires_on").notNull(),
@@ -632,6 +636,7 @@ export const vouchers = pgTable(
       "vouchers_redeemed_has_purchase",
       sql`${t.status} <> 'redeemed' or ${t.redeemedPurchaseId} is not null`,
     ),
+    check("vouchers_redeemed_has_amount", sql`${t.status} <> 'redeemed' or ${t.amountPaise} is not null`),
     check("vouchers_amount_positive", sql`${t.amountPaise} > 0`),
   ],
 );

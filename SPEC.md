@@ -141,7 +141,7 @@ Uses the official WhatsApp Cloud API through Gupshup, a Meta Business Solution P
 
 Default reward slabs from the client's brief, editable by admin:
 
-| Purchase amount | Voucher |
+| Next phone's price, before the reward | Reward |
 | --- | --- |
 | ₹10,000 – ₹19,999 | ₹500 |
 | ₹20,000 – ₹39,999 | ₹750 |
@@ -152,12 +152,13 @@ Default reward slabs from the client's brief, editable by admin:
 
 Rules:
 
-- **Issue**: from a purchase whose amount falls in a slab (inclusive at both ends). One voucher per bill. Staff enter the physical card number, which must be unique.
+- **Issue**: a VIP card can be given with any bill, whatever its amount. One card per bill. Staff enter the physical card number, which must be unique. The card has no amount yet.
+- **Reward**: the price of the customer's next phone, before the reward comes off, picks the slab (inclusive at both ends). A price no slab covers earns nothing. A voucher issued in the app before 25 December 2026 keeps the amount it was issued with.
 - **Validity**: 6 months from issue (admin setting).
-- **Redeem**: look up the card number, check it's active and in date, and record the redemption against a new purchase and bill. A voucher can be used once, and never on the bill that earned it.
+- **Redeem**: look up the card number, check it's active and in date, type the new phone's price before the reward to see what to take off, and record the redemption against the new bill. The bill can be made with or without the reward taken off, so the typed price has to be between the bill's amount and that amount plus the reward. A voucher can be used once, and never on the bill it was given with. It's for phones; the admin can allow any purchase in Settings.
 - **Statuses**: active, redeemed, expired (set automatically when validity ends), or cancelled (admin only, with a reason).
 - Issuing and redeeming run in a database transaction with a row lock, so a voucher can't be used twice even if two people try at once.
-- Slabs are compared in whole rupees (₹19,999.50 earns the ₹10,000–₹19,999 slab). A slab can have no upper limit.
+- Slabs are compared in whole rupees (₹19,999.50 is in the ₹10,000–₹19,999 slab). A slab can have no upper limit.
 - "One voucher per bill" means per customer and bill number, since bill numbers can repeat across Tally companies. Cancelling a voucher frees its card number and its bill.
 - A voucher is valid through its expiry date, inclusive, and can only be used on a purchase dated on or after the day it was issued.
 - An **Expiring soon** list shows vouchers ending within 30 days.
@@ -219,6 +220,12 @@ Both lists can be added to by admin. Each entry can also have **other names** th
   Cancelled bills, and sales to a business with a GSTIN and no mobile number, are skipped with the reason. The report shows each row's spreadsheet row and bill number. A register needs its Gross Total and Value columns and its item lines.
 - **EMI details and paid amounts** (second import type): adds EMI plans to finance purchases already in the app, or updates their terms and the amount paid. Each row is matched to a purchase by agreement number, IMEI or bill number; the customer's mobile is used only when the row has none of those and the customer has one finance purchase. For lender reports or a sheet typed by staff. Rows for cash sales (when the file has a sale type column), and rows without EMI details yet, are skipped with the reason. A down payment or agreement number alone isn't EMI details, but it updates a plan that exists.
 - **The shop's sales sheet** (the client's template, "ENTRY": one sale per row below a title block). Its column names are recognised by both import types, including EMIs paid in advance. It brings the shop's existing records in once, when the shop starts using the app: through the EMI details import, after the Tally registers for the same period have brought in the sales. After that the shop doesn't keep the sheet; staff record sales, EMI details, payments and consent in the app (§9 Q6). A brand of "Others" leaves the brand empty, or takes it from the model name. A finance company of "Other Finance" fails the row, because reminders name the company. The VIP customer ID isn't matched automatically. Its consent columns are read as above. The cost, profit, delivery and follow-up columns aren't imported, and nor is "EMI Paid Through Date". So a plan brought in this way counts only its EMIs paid in advance as paid: an older one shows as overdue, and gets no automatic reminders, until staff record what has been paid.
+- **VIP cards already given out** (third import type): the shop's VIP card sheet, brought in when the shop stops keeping it. After that staff issue and redeem cards in the app.
+  - Only cards given out are imported. The sheet lists every pre-printed card; those still in the box are left out, and the page says how many.
+  - A card needs its bill to be in the app already. It's matched by bill number, with the mobile number or the name agreeing. When the bill number is missing, not in the app or another customer's, the card can be matched by mobile number, name and issue date instead, but only if the customer has exactly one bill that day and no other row could mean it. Otherwise the row fails and says why. The report notes every match that wasn't by bill number and mobile number.
+  - A card keeps its issue date, and its validity runs from then. Cards whose validity has ended expire that night.
+  - A card marked as redeemed needs the bill it was used on and the next phone's price. The sheet's own reward, expiry and status columns aren't read.
+  - A card already in the app is skipped, and so is one the admin cancelled on that bill. A second card for a bill, or a card already on another customer's bill, fails.
 
 ### 3.9 Backups and handover
 
@@ -268,7 +275,8 @@ emi_plans         purchase_id (unique), lender_id, agreement_no, down_payment_pa
 emi_reminders     emi_plan_id, instalment_no, due_date, kind (first|second|manual), message_id, created_by
                   unique (emi_plan_id, instalment_no, kind) where kind <> 'manual'
 reward_slabs      min_paise, max_paise (null = no upper limit), reward_paise, active
-vouchers          customer_id, issue_purchase_id, issue_bill_no, card_no, amount_paise, issued_at,
+vouchers          customer_id, issue_purchase_id, issue_bill_no, card_no,
+                  amount_paise (null until used), redeem_price_paise, issued_at,
                   expires_on (last valid day), status (active|redeemed|expired|cancelled),
                   redeemed_purchase_id, redeemed_at, expired_at, cancelled_at, cancelled_reason,
                   cancelled_by, issued_by, redeemed_by
@@ -290,7 +298,7 @@ inbound_events    wamid (unique), customer_id (null), from_mobile, received_at, 
 settings          key (unique), value (jsonb), updated_by
 audit_log         actor_id (null = system), action, entity, entity_id, customer_id,
                   before (jsonb), after (jsonb)                   (UPDATE and DELETE are refused)
-import_jobs       kind (customers|emi_payments = EMI details and paid amounts), file_name, file_size, file_data (deleted when
+import_jobs       kind (customers|emi_payments = EMI details and paid amounts|vip_cards), file_name, file_size, file_data (deleted when
                   done), sheet_name, headers, row_count, mapping (jsonb), status, counts (jsonb),
                   report (jsonb), error_message, created_by, checked_at, started_at, finished_at
 ```
@@ -303,7 +311,7 @@ Indexes: `customers.mobile`; a trigram index on `customers.name` (`pg_trgm`) for
 - **IMEI**: exactly 15 digits with a valid Luhn check digit. Display it in groups for readability (`35 209900 176148 1`) but store it without spaces.
 - **Money**: amounts are entered and shown in rupees, stored as integer paise, and displayed with Indian grouping (`₹1,09,999`).
 - **Dates**: business logic and display use `Asia/Kolkata`.
-- **Slab lookup**: the first active slab where min ≤ amount ≤ max. If no slab matches, no voucher is issued.
+- **Slab lookup**: the first active slab where min ≤ the next phone's price ≤ max. If no slab matches, the card takes nothing off that phone and stays active.
 
 ## 7. Screens
 
@@ -342,9 +350,9 @@ Build with the defaults below and keep each one a setting.
 | # | Question | Default until answered |
 | --- | --- | --- |
 | 1 | Is a voucher earned per bill, or on a customer's total purchases? | Per bill |
-| 2 | What happens below ₹10,000 or above ₹2,00,000? | No voucher below ₹10,000; ₹3,000 above ₹2,00,000 |
+| 2 | What happens below ₹10,000 or above ₹2,00,000? | Any bill can get a card. A next phone below ₹10,000 earns nothing, and one above ₹2,00,000 earns ₹3,000. The client's sheet (25 December 2026) stops at ₹2,00,000; whether to drop the last slab is still open, and the admin can remove it in Settings |
 | 3 | Do finance purchases earn vouchers? Is the amount before or after discount? | Yes; after discount |
-| 4 | Can a voucher be redeemed on any purchase, or only on a phone? The client's brief says "next eligible phone purchase"; the latest discussion said anything in the shop. | Any purchase |
+| 4 | Can a voucher be redeemed on any purchase, or only on a phone? The client's brief says "next eligible phone purchase"; the latest discussion said anything in the shop. | Only a phone (25 December 2026), because the reward comes from the next phone's price (Q21). The admin can allow any purchase in Settings |
 | 5 | Are voucher card numbers pre-printed, or generated by the app? Is the VIP card the same card? | Answered. The client's template (11 November 2026) has pre-printed cards numbered like `MG-0001`, with a QR code of the number; staff enter the number. The client (12 November 2026): a phone bought in a price band gets that band's VIP card, and the client sets the bands. These are the reward slabs (3.5), which admin can edit, and each qualifying bill already gets its own card, recorded on its voucher. Customers no longer have a separate VIP card number (removed 12 November 2026): a customer's cards are on their vouchers, and search finds them there |
 | 6 | How will "amount paid so far" be kept up to date: per payment, or by periodic import? | Answered (12 November 2026): staff update it in the app. From go-live the app is the shop's main record and the shop stops keeping its sales sheet, so there's no periodic import. An import still takes an amount paid when a file has one |
 | 7 | Which of the 13 Tally company data sets matter? Which fields do the exports actually contain (IMEI, mobile)? | Partly answered by the first sample (8 November 2026): the Silchar sales register has the IMEI (one per phone) and the mobile, typed into the buyer's address, but no EMI details. Import every company's register in that format, one month per file; which companies is still open |
@@ -361,7 +369,7 @@ Build with the defaults below and keep each one a setting.
 | 18 | Should sales to other shops (a GSTIN and no mobile) be imported? | Skipped, with the reason in the report |
 | 19 | Should accessories sold on a phone's bill be imported? | Yes, as purchases without an IMEI, with their share of the bill |
 | 20 | Which message language should imported customers get? Silchar customers mostly speak Bengali. | English (the 3.2 default); staff change it per customer |
-| 21 | The client's VIP card register works the reward out from the "next phone price". Is a voucher's value based on the phone that earned it, or the next one? | Answered (11 November 2026): the phone that earned it, as 3.5 says |
+| 21 | The client's VIP card register works the reward out from the "next phone price". Is a voucher's value based on the phone that earned it, or the next one? | The next one, as 3.5 says (25 December 2026). The client's answer on 11 November was the phone that earned it, but the VIP sheet the shop has been using since works from the next phone's price, and the developer chose to follow the sheet |
 | 22 | When EMIs are paid in advance, is the number of EMIs the total or only what's left? | Answered (11 November 2026): the total, including those paid in advance (3.3) |
 | 23 | When EMIs are paid in advance, is the "First EMI Due Date" in the shop's sheet the first EMI after those, or the first one they covered? | Answered (12 November 2026): the date of the first EMI the customer pays after those, as 3.3 says |
 | 24 | The shop's sheet records consent to EMI reminders and to offers. Should the app import them, and should reminders need consent? | Answered (12 November 2026): yes to both. Reminders go only to customers who agreed (3.4), recorded on the customer form or imported from the sheet's consent columns (3.8). Existing customers get none until their consent is recorded; EMIs → Needs consent lists them |
@@ -382,7 +390,7 @@ Build with the defaults below and keep each one a setting.
 - [ ] Search by mobile, IMEI, name and bill number each return results in under a second with 30,000 seeded customers.
 - [ ] EMI schedule, next due date and balance are correct, including month-end due dates.
 - [ ] Reminders schedule correctly, and one test reminder reaches an allow-listed number with its status recorded.
-- [ ] Vouchers issue by slab. Expired, used, duplicate and same-bill redemptions are all blocked.
+- [ ] VIP cards issue with any bill, and the next phone's price sets the reward by slab. Expired, used, duplicate and same-bill redemptions are all blocked.
 - [ ] The offer flow shows recipients, exclusions and cost, and the cap blocks overspending.
 - [ ] The activity log shows the changes made during the demo.
 - [ ] Everything works on a 360 px wide phone screen.

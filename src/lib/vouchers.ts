@@ -3,6 +3,8 @@
  * that holds the row lock, so two people can't use the same voucher at once.
  */
 import { addMonthsClamped, formatPlainDate, type PlainDate } from "./dates";
+import { formatPaise } from "./money";
+import { findSlab, type Slab } from "./slabs";
 
 export type VoucherStatus = "active" | "redeemed" | "expired" | "cancelled";
 export type RedeemOn = "any" | "phone";
@@ -55,13 +57,53 @@ export function redeemProblem(
   return null;
 }
 
+/** Paise can go missing when a bill's total is shared between its items, so prices are compared to the nearest rupee. */
+const PRICE_TOLERANCE_PAISE = 100;
+
+/**
+ * What a card takes off the next phone. The price before the reward decides
+ * it, not the bill: ₹40,999 earns ₹1,000, but a bill of ₹39,999 with that
+ * already taken off would earn only ₹750. A voucher that got its amount when
+ * it was issued (before 25 December 2026) keeps it.
+ */
+export function redeemReward(
+  fixedPaise: number | null,
+  pricePaise: number | null,
+  slabs: Slab[],
+): { rewardPaise: number; problem?: undefined } | { rewardPaise?: undefined; problem: string } {
+  if (fixedPaise !== null) return { rewardPaise: fixedPaise };
+  if (pricePaise === null) return { problem: "Enter the phone's price before the reward." };
+  const slab = findSlab(slabs, pricePaise);
+  return slab ? { rewardPaise: slab.rewardPaise } : { problem: `No reward slab covers ${formatPaise(pricePaise)}, so this card takes nothing off it.` };
+}
+
+/**
+ * Why the typed price can't be right for this bill, or null. The bill is made
+ * either before the reward comes off or after it, so the price is between the
+ * bill's amount and that amount plus the reward.
+ */
+export function redeemPriceProblem(pricePaise: number, rewardPaise: number, billAmountPaise: number): string | null {
+  if (pricePaise < billAmountPaise - PRICE_TOLERANCE_PAISE)
+    return `This bill is for ${formatPaise(billAmountPaise)}, more than the price you entered. Check the price.`;
+  if (pricePaise > billAmountPaise + rewardPaise + PRICE_TOLERANCE_PAISE)
+    return `This bill is for ${formatPaise(billAmountPaise)}, so the price before a ${formatPaise(rewardPaise)} reward can't be more than ${formatPaise(billAmountPaise + rewardPaise)}. Check the price.`;
+  return null;
+}
+
+/** Whether the bill's amount already has the reward taken off; null when the price doesn't settle it. */
+export function rewardAlreadyOff(pricePaise: number | null, rewardPaise: number, billAmountPaise: number): boolean | null {
+  if (pricePaise === null) return null;
+  const off = pricePaise - billAmountPaise;
+  if (Math.abs(off - rewardPaise) <= PRICE_TOLERANCE_PAISE) return true;
+  return Math.abs(off) <= PRICE_TOLERANCE_PAISE ? false : null;
+}
+
 export type IssueCheckPurchase = {
-  amountPaise: number;
   paymentType: "cash" | "finance";
   archived: boolean;
 };
 
-/** Why a voucher can't be issued for this purchase (before slab lookup), or null. */
+/** Why a VIP card can't be issued for this purchase, or null. Any amount earns one. */
 export function issueProblem(
   p: IssueCheckPurchase,
   opts: { financePurchasesEarn: boolean; billAlreadyHasVoucher: boolean },

@@ -254,13 +254,13 @@ async function main() {
       });
     }
   }
-  const purchaseRows: Array<{ id: number; customerId: number; billNo: string; purchaseDate: string; amountPaise: number; paymentType: "cash" | "finance"; lenderId: number | null }> = [];
+  const purchaseRows: Array<{ id: number; customerId: number; billNo: string; purchaseDate: string; amountPaise: number; isPhone: boolean; paymentType: "cash" | "finance"; lenderId: number | null }> = [];
   await insertInBatches(purchaseValues, async (batch) => {
     purchaseRows.push(
       ...(await db
         .insert(purchases)
         .values(batch)
-        .returning({ id: purchases.id, customerId: purchases.customerId, billNo: purchases.billNo, purchaseDate: purchases.purchaseDate, amountPaise: purchases.amountPaise, paymentType: purchases.paymentType, lenderId: purchases.lenderId })),
+        .returning({ id: purchases.id, customerId: purchases.customerId, billNo: purchases.billNo, purchaseDate: purchases.purchaseDate, amountPaise: purchases.amountPaise, isPhone: purchases.isPhone, paymentType: purchases.paymentType, lenderId: purchases.lenderId })),
     );
   });
 
@@ -309,7 +309,7 @@ async function main() {
     );
   });
 
-  // Vouchers: some purchases earned one; later purchases used some of them.
+  // VIP cards: some bills came with one, and a later phone used some of them. The later phone's price sets the reward.
   type NewVoucher = typeof vouchers.$inferInsert;
   const voucherValues: NewVoucher[] = [];
   const purchasesByCustomer = new Map<number, typeof purchaseRows>();
@@ -317,18 +317,19 @@ async function main() {
   let cardSerial = 1;
   for (const [, list] of purchasesByCustomer) {
     for (const p of list) {
-      const slab = findSlab(slabRows, p.amountPaise);
-      if (!slab || !chance(0.3)) continue;
+      if (!chance(0.3)) continue;
       const issuedOn = p.purchaseDate as PlainDate;
       const expiresOn = addMonthsClamped(issuedOn, 6);
-      const later = list.find((q) => q.id !== p.id && q.billNo !== p.billNo && q.purchaseDate >= issuedOn && q.purchaseDate <= expiresOn);
-      const redeemed = later && chance(0.7);
+      const later = list.find((q) => q.id !== p.id && q.billNo !== p.billNo && q.isPhone && q.purchaseDate >= issuedOn && q.purchaseDate <= expiresOn);
+      const slab = later && findSlab(slabRows, later.amountPaise);
+      const redeemed = later && slab && chance(0.7);
       voucherValues.push({
         customerId: p.customerId,
         issuePurchaseId: p.id,
         issueBillNo: p.billNo,
         cardNo: `VC${String(cardSerial++).padStart(6, "0")}`,
-        amountPaise: slab.rewardPaise,
+        amountPaise: redeemed ? slab.rewardPaise : null,
+        redeemPricePaise: redeemed ? later.amountPaise : null,
         issuedAt: istToUtc(issuedOn, "13:00"),
         expiresOn,
         status: redeemed ? "redeemed" : expiresOn < today ? "expired" : "active",

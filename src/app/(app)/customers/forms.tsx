@@ -302,6 +302,7 @@ export function PurchaseForm({
   lenders,
   today,
   redeemCard,
+  redeemPrice,
 }: {
   customerId: number;
   purchase?: PurchaseDefaults;
@@ -311,11 +312,14 @@ export function PurchaseForm({
   today: string;
   /** When the purchase is added while redeeming a voucher, the card to go back to. */
   redeemCard?: string;
+  /** The new phone's price already typed there. */
+  redeemPrice?: string;
 }) {
   return (
     <ActionForm action={purchase ? updatePurchaseAction : createPurchaseAction}>
       <input type="hidden" name="customerId" value={customerId} />
       {redeemCard && <input type="hidden" name="redeemCard" value={redeemCard} />}
+      {redeemPrice && <input type="hidden" name="redeemPrice" value={redeemPrice} />}
       {purchase && <input type="hidden" name="id" value={purchase.id} />}
       <PurchaseFields purchase={purchase} plan={plan} brands={brands} lenders={lenders} today={today} />
       <div className="flex flex-wrap gap-2">

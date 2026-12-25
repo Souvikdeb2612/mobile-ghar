@@ -43,7 +43,7 @@ const LABELS: Array<[RegExp, string]> = [
   [/^\/emis$/, "EMIs"],
   [/^\/emis\/[^/]+$/, "EMI plan"],
   [/^\/rewards$/, "Rewards"],
-  [/^\/rewards\/issue$/, "Issue voucher"],
+  [/^\/rewards\/issue$/, "Issue VIP card"],
   [/^\/rewards\/redeem$/, "Redeem voucher"],
   [/^\/rewards\/[^/]+$/, "Voucher"],
   [/^\/messages$/, "Messages"],

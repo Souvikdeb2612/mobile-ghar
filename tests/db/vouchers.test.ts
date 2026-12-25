@@ -7,6 +7,7 @@ import { createCustomer } from "@/server/services/customers";
 import { createPurchase } from "@/server/services/purchases";
 import { search } from "@/server/services/search";
 import { cancelVoucher, expireVouchers, issueVoucher, redeemVoucher } from "@/server/services/vouchers";
+import { SETTING_DEFAULTS, updateSetting } from "@/server/settings";
 import { customerInput, freshDatabase, purchaseInput, type TestContext } from "../support/db";
 
 let t: TestContext;
@@ -22,18 +23,20 @@ const buy = (overrides: Record<string, unknown> = {}) =>
   createPurchase(t.db, t.staff, customerId, purchaseInput({ purchaseDate: todayIST(), ...overrides }));
 
 describe("issuing vouchers (SPEC §3.5)", () => {
-  it("issues by slab with six months' validity", async () => {
+  it("issues a card with six months' validity and no amount yet", async () => {
     const purchaseId = await buy({ amount: 15_000_00 });
     const id = await issueVoucher(t.db, t.staff, { purchaseId, cardNo: " vc 0001 " });
     const [v] = await t.db.select().from(vouchers).where(eq(vouchers.id, id));
-    expect(v).toMatchObject({ cardNo: "VC0001", amountPaise: 500_00, status: "active", expiresOn: addMonthsClamped(todayIST(), 6) });
+    expect(v).toMatchObject({ cardNo: "VC0001", amountPaise: null, status: "active", expiresOn: addMonthsClamped(todayIST(), 6) });
     const logs = await t.db.select().from(auditLog).where(and(eq(auditLog.action, "voucher.issued"), eq(auditLog.entityId, String(id))));
     expect(logs).toHaveLength(1);
   });
 
-  it("issues nothing below ₹10,000", async () => {
-    const purchaseId = await buy({ amount: 9_999_00 });
-    await expect(issueVoucher(t.db, t.staff, { purchaseId, cardNo: "VC0002" })).rejects.toThrow(/No reward slab/);
+  it("issues a card with any bill, whatever its amount", async () => {
+    const purchaseId = await buy({ amount: 499_00, isPhone: false, imei1: null });
+    const id = await issueVoucher(t.db, t.staff, { purchaseId, cardNo: "VC0002" });
+    const [v] = await t.db.select().from(vouchers).where(eq(vouchers.id, id));
+    expect(v).toMatchObject({ cardNo: "VC0002", amountPaise: null, status: "active" });
   });
 
   it("issues one voucher per bill and keeps card numbers unique", async () => {
@@ -49,36 +52,73 @@ describe("issuing vouchers (SPEC §3.5)", () => {
 });
 
 describe("redeeming vouchers", () => {
-  it("redeems once, never on the bill that earned it, never when expired or cancelled", async () => {
-    const earned = await buy({ amount: 45_000_00 });
-    await issueVoucher(t.db, t.staff, { purchaseId: earned, cardNo: "VC0100" });
-    await expect(redeemVoucher(t.db, t.staff, { cardNo: "VC0100", purchaseId: earned })).rejects.toThrow(/bill that earned it/);
+  const redeem = (cardNo: string, purchaseId: number, rupees: number | null) =>
+    redeemVoucher(t.db, t.staff, { cardNo, purchaseId, pricePaise: rupees === null ? null : rupees * 100 });
 
-    const next = await buy({ amount: 5_000_00, isPhone: false, imei1: null });
-    await redeemVoucher(t.db, t.staff, { cardNo: "VC0100", purchaseId: next });
-    const another = await buy({ amount: 5_000_00, isPhone: false, imei1: null });
-    await expect(redeemVoucher(t.db, t.staff, { cardNo: "VC0100", purchaseId: another })).rejects.toThrow(/already been used/);
+  it("takes the reward from the next phone's price, once, never on the bill it came with, never when expired or cancelled", async () => {
+    const earned = await buy({ amount: 15_000_00 });
+    const id = await issueVoucher(t.db, t.staff, { purchaseId: earned, cardNo: "VC0100" });
+    await expect(redeem("VC0100", earned, 15_000)).rejects.toThrow(/bill that earned it/);
 
-    const expiredFrom = await buy({ amount: 45_000_00 });
-    const expiredId = await issueVoucher(t.db, t.staff, { purchaseId: expiredFrom, cardNo: "VC0101" });
+    // ₹40,999 before the ₹1,000 reward: the bill alone would be in the ₹750 slab.
+    const next = await buy({ amount: 39_999_00 });
+    await expect(redeem("VC0100", next, null)).rejects.toThrow(/Enter the phone's price/);
+    await redeem("VC0100", next, 40_999);
+    const [used] = await t.db.select().from(vouchers).where(eq(vouchers.id, id));
+    expect(used).toMatchObject({ status: "redeemed", amountPaise: 1_000_00, redeemPricePaise: 40_999_00, redeemedPurchaseId: next, redeemedBy: t.staff.id });
+    const [entry] = await t.db.select().from(auditLog).where(and(eq(auditLog.action, "voucher.redeemed"), eq(auditLog.entityId, String(id))));
+    expect(entry!.after).toMatchObject({ amountPaise: 1_000_00, redeemPricePaise: 40_999_00 });
+    const another = await buy({ amount: 20_000_00 });
+    await expect(redeem("VC0100", another, 20_000)).rejects.toThrow(/already been used/);
+
+    const expiredId = await issueVoucher(t.db, t.staff, { purchaseId: await buy(), cardNo: "VC0101" });
     await t.db.update(vouchers).set({ expiresOn: "2020-01-01" }).where(eq(vouchers.id, expiredId));
-    await expect(redeemVoucher(t.db, t.staff, { cardNo: "VC0101", purchaseId: another })).rejects.toThrow(/expired/);
+    await expect(redeem("VC0101", another, 20_000)).rejects.toThrow(/expired/);
 
-    const cancelledFrom = await buy({ amount: 45_000_00 });
-    const cancelledId = await issueVoucher(t.db, t.staff, { purchaseId: cancelledFrom, cardNo: "VC0102" });
+    const cancelledId = await issueVoucher(t.db, t.staff, { purchaseId: await buy(), cardNo: "VC0102" });
     await expect(cancelVoucher(t.db, t.staff, cancelledId, "typo")).rejects.toBeInstanceOf(PermissionError);
     await cancelVoucher(t.db, t.admin, cancelledId, "Card number typed wrongly");
-    await expect(redeemVoucher(t.db, t.staff, { cardNo: "VC0102", purchaseId: another })).rejects.toThrow(/cancelled/);
+    await expect(redeem("VC0102", another, 20_000)).rejects.toThrow(/cancelled/);
+  });
+
+  it("refuses a price the bill doesn't support, and phones that earn nothing", async () => {
+    await issueVoucher(t.db, t.staff, { purchaseId: await buy(), cardNo: "VC0110" });
+    const phone = await buy({ amount: 75_000_00 });
+    await expect(redeem("VC0110", phone, 80_000)).rejects.toThrow(/can't be more than ₹76,500/);
+    await expect(redeem("VC0110", phone, 7_500)).rejects.toThrow(/No reward slab/);
+    await expect(redeem("VC0110", phone, 17_500)).rejects.toThrow(/more than the price you entered/);
+    const cheap = await buy({ amount: 9_000_00 });
+    await expect(redeem("VC0110", cheap, 9_000)).rejects.toThrow(/No reward slab covers ₹9,000/);
+    const [v] = await t.db.select().from(vouchers).where(eq(vouchers.cardNo, "VC0110"));
+    expect(v).toMatchObject({ status: "active", amountPaise: null });
+  });
+
+  it("is for phones, unless the admin allows any purchase (SPEC §9 Q4)", async () => {
+    await issueVoucher(t.db, t.staff, { purchaseId: await buy(), cardNo: "VC0120" });
+    const watch = await buy({ amount: 12_000_00, isPhone: false, imei1: null });
+    await expect(redeem("VC0120", watch, 12_000)).rejects.toThrow(/phone purchase/);
+    const rewards = SETTING_DEFAULTS.rewards;
+    await updateSetting(t.db, t.admin, "rewards", { ...rewards, redeemOn: "any" });
+    await redeem("VC0120", watch, 12_000);
+    await updateSetting(t.db, t.admin, "rewards", rewards);
+  });
+
+  it("keeps the amount of a voucher issued before the rule changed", async () => {
+    const id = await issueVoucher(t.db, t.staff, { purchaseId: await buy(), cardNo: "VC0130" });
+    await t.db.update(vouchers).set({ amountPaise: 750_00 }).where(eq(vouchers.id, id));
+    await redeem("VC0130", await buy({ amount: 90_000_00 }), null);
+    const [v] = await t.db.select().from(vouchers).where(eq(vouchers.id, id));
+    expect(v).toMatchObject({ status: "redeemed", amountPaise: 750_00, redeemPricePaise: null });
   });
 
   it("can't be used twice even when two people try at the same moment", async () => {
     const earned = await buy({ amount: 45_000_00 });
     await issueVoucher(t.db, t.staff, { purchaseId: earned, cardNo: "VC0200" });
-    const a = await buy({ amount: 5_000_00, isPhone: false, imei1: null });
-    const b = await buy({ amount: 5_000_00, isPhone: false, imei1: null });
+    const a = await buy({ amount: 25_000_00 });
+    const b = await buy({ amount: 25_000_00 });
     const results = await Promise.allSettled([
-      redeemVoucher(t.db, t.staff, { cardNo: "VC0200", purchaseId: a }),
-      redeemVoucher(t.db, t.admin, { cardNo: "VC0200", purchaseId: b }),
+      redeemVoucher(t.db, t.staff, { cardNo: "VC0200", purchaseId: a, pricePaise: 25_000_00 }),
+      redeemVoucher(t.db, t.admin, { cardNo: "VC0200", purchaseId: b, pricePaise: 25_000_00 }),
     ]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);

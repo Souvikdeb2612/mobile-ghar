@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { handleAction, type FormState } from "@/server/action";
+import { parseRupeesToPaise } from "@/lib/money";
 import { getDb } from "@/server/db";
 import { UserError } from "@/server/errors";
 import { cancelVoucher, issueVoucher, redeemVoucher } from "@/server/services/vouchers";
@@ -35,6 +36,7 @@ export async function redeemVoucherAction(_prev: FormState, formData: FormData):
     id = await redeemVoucher(getDb(), actor, {
       cardNo: String(formData.get("cardNo") ?? ""),
       purchaseId: positiveId(formData.get("purchaseId"), "Choose the bill the voucher is being used on."),
+      pricePaise: parseRupeesToPaise(formData.get("price")),
     });
   }, formData);
   if (!result?.ok) return result;

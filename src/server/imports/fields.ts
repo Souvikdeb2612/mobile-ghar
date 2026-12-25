@@ -1,7 +1,7 @@
 /** The fields each import kind understands, with header names recognised automatically. */
 import { normaliseHeader } from "@/lib/import-values";
 
-export type ImportKind = "customers" | "emi_payments";
+export type ImportKind = "customers" | "emi_payments" | "vip_cards";
 
 export type FieldDef = { key: string; label: string; group: string; required?: boolean; aliases: string[] };
 
@@ -16,6 +16,11 @@ export const IMPORT_KINDS: Record<ImportKind, { label: string; description: stri
     label: "EMI details and paid amounts",
     description:
       "Adds EMI details to finance purchases already in the app, or updates them and the amount paid so far. Each row is matched to a purchase by agreement number, IMEI, bill number or the customer's mobile number. Cash sales, and rows without EMI details yet, are skipped. A Yes in a consent column records the consent of the customer with the row's mobile number, even on a skipped row; a No or a blank changes nothing.",
+  },
+  vip_cards: {
+    label: "VIP cards already given out",
+    description:
+      "The shop's VIP card sheet, one card per row. Each card is put on a bill already in the app, found by its bill number and the customer's mobile number or name, and keeps its issue date. Cards not given out yet are left out, and cards already in the app are skipped.",
   },
 };
 
@@ -97,7 +102,22 @@ export const IMPORT_FIELDS: Record<ImportKind, FieldDef[]> = {
     { key: "remindersOptIn", label: "EMI reminder consent", group: "Consent", aliases: REMINDER_CONSENT },
     { key: "offersOptIn", label: "Offers consent", group: "Consent", aliases: OFFERS_CONSENT },
   ],
+  // Names from the shop's sheet ("VIP Customers"): Card ID, First Bill No, Next Phone Price, Redeemed?…
+  vip_cards: [
+    { key: "cardNo", label: "Card number", group: "Card", required: true, aliases: ["card id", "card no", "vip card id", "vip card no", "vip card number", "member id"] },
+    { key: "issueDate", label: "Issue date", group: "Card", required: true, aliases: ["issued on", "date of issue", "activation date", "date"] },
+    { key: "name", label: "Customer name", group: "Customer and bill", required: true, aliases: ["name", "customer"] },
+    { key: "mobile", label: "Mobile", group: "Customer and bill", required: true, aliases: ["mobile number", "mobile no", "phone", "phone number"] },
+    { key: "billNo", label: "Bill the card was given with", group: "Customer and bill", required: true, aliases: ["first bill no", "first bill number", "bill no", "bill number"] },
+    { key: "redeemed", label: "Redeemed (Yes or No)", group: "Cards already used", aliases: ["redeemed?", "redeemed"] },
+    { key: "nextPrice", label: "Next phone's price, before the reward", group: "Cards already used", aliases: ["next phone price", "next phone price ₹"] },
+    { key: "redeemBillNo", label: "Bill the card was used on", group: "Cards already used", aliases: ["redeem bill no", "redeem bill number", "redemption bill no"] },
+    { key: "redeemDate", label: "Date used", group: "Cards already used", aliases: ["redeem date", "redeemed on", "redemption date"] },
+  ],
 };
+
+/** The columns that say a VIP card was given out. A row with none of them is a card still in the box. */
+export const GIVEN_OUT_FIELDS = ["name", "mobile", "billNo", "issueDate", "redeemBillNo"] as const;
 
 /** The EMI import must set at least one of these. */
 export const EMI_VALUE_FIELDS = ["paidAmount", "emiAmount", "tenureMonths", "advanceEmis", "firstDueDate", "downPayment"] as const;

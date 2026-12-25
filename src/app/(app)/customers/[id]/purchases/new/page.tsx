@@ -16,6 +16,7 @@ export default async function NewPurchasePage({ params, searchParams }: PageProp
   const { id } = await params;
   const sp = await searchParams;
   const redeemCard = typeof sp.redeemCard === "string" && sp.redeemCard.trim() ? sp.redeemCard.trim() : undefined;
+  const redeemPrice = typeof sp.redeemPrice === "string" && sp.redeemPrice.trim() ? sp.redeemPrice.trim() : undefined;
   const db = getDb();
   const customer = /^\d+$/.test(id) ? await getCustomer(db, Number(id)) : null;
   if (!customer) notFound();
@@ -34,7 +35,7 @@ export default async function NewPurchasePage({ params, searchParams }: PageProp
       {customer.archivedAt ? (
         <Alert tone="warning">This customer is archived. Ask the admin to restore the record first.</Alert>
       ) : (
-        <PurchaseForm customerId={customer.id} redeemCard={redeemCard} brands={await listEntries(db, "brand")} lenders={await listEntries(db, "lender")} today={todayIST()} />
+        <PurchaseForm customerId={customer.id} redeemCard={redeemCard} redeemPrice={redeemPrice} brands={await listEntries(db, "brand")} lenders={await listEntries(db, "lender")} today={todayIST()} />
       )}
     </div>
   );

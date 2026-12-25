@@ -72,7 +72,8 @@ export async function createPurchaseAction(_prev: FormState, formData: FormData)
   revalidatePath(`/customers/${customerId}`);
   // Added while redeeming a voucher: go back to the voucher, which now lists the new bill.
   const redeemCard = String(formData.get("redeemCard") ?? "").trim();
-  if (redeemCard) redirect(`/rewards/redeem?card=${encodeURIComponent(redeemCard)}`, RedirectType.replace);
+  const redeemPrice = String(formData.get("redeemPrice") ?? "").trim();
+  if (redeemCard) redirect(`/rewards/redeem?${new URLSearchParams({ card: redeemCard, ...(redeemPrice ? { price: redeemPrice } : {}) })}`, RedirectType.replace);
   redirect(`/customers/${customerId}?saved=1#purchase-${purchaseId}`, RedirectType.replace);
 }
 

@@ -313,3 +313,22 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 - **Unreadable old vouchers** are passed over with a warning in the server log. Refusing one would stop the connector at that day and hold up current journals.
 - **Speed.** A connector that has already caught up reads one older day per five-minute pass, so eight months takes about 20 hours with the billing PC on.
 *Why:* The date the current stock was bought isn't known, and an early date covers it without anyone checking. Moving the shared date back instead would have imported months of old customer bills. The financial year start covers most stock while keeping the wait to a few shop days.
+
+**2026-12-25: A VIP card's reward comes from the price of the customer's next phone (SPEC §3.5, §9 Q2, Q4, Q21).** This replaces the answer of 11 November, that the phone that earned the card sets its value. Chosen by the developer after the client shared the VIP card sheet the shop has been using.
+- **Issue.** Any bill can get a card, one per bill, and the card shows no amount. The sheet gives cards with bills of every size.
+- **Redeem.** Staff type the new phone's price before the reward, see how much to take off, then choose the bill. The price is typed because the bill may already have the reward off: a ₹40,999 phone earns ₹1,000, but its ₹39,999 bill is in the ₹750 slab. The price can't be less than the bill's amount, or more than that amount plus the reward, so it can't be typed up to reach a bigger reward.
+- **Phones only** is now the default for what a card can be used on. A saved setting isn't changed.
+- **Vouchers already issued in the app keep their amount**, because customers were told it. `vouchers.amount_paise` is empty until a new card is used, and `redeem_price_paise` keeps the typed price (migration `0013`).
+
+*Why:* The sheet works the reward out from a "Next Phone Price" column, so the shop's staff and its cardholders have been told the next phone decides.
+
+**2026-12-25: The shop's VIP card sheet is imported once (SPEC §3.8).** A third import type puts the cards already given out on bills in the app, with their own issue dates.
+- **A card needs a bill in the app**, because a voucher belongs to a purchase. A row whose bill isn't there fails, and works on a later upload once it is.
+- **Matching never guesses.** Bill number with the mobile number or name agreeing comes first. Mobile number, name and date can stand in for a missing or wrong bill number only when the customer has one bill that day and no other row could mean it. Families share a number, and one of their bills may not be in the app yet.
+- **Unused cards aren't stored.** The app only checks that a card number isn't already in use.
+- **Used cards need their redemption bill**, so the record says where the reward went.
+
+*Why:* The client will use the app instead of the sheet. Cardholders must be able to use their cards, and a card on the wrong bill would give one customer's reward to another.
+
+**2026-12-25: Tally sync no longer holds a changed bill because a VIP card was given with it.** It holds a change to a bill a reward was used on, and to one with an EMI plan, as before. A bill cancelled in Tally is held until its card is cancelled under Rewards; if the card was already used, it's reconciled by hand.
+*Why:* Nearly every bill now gives a card, so the old rule would have held almost every correction. The card's value no longer depends on the bill it came with. Cancelling the bill is different: its card would still take money off a later phone.

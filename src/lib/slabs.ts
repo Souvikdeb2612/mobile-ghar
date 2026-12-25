@@ -29,6 +29,15 @@ export function describeSlab(s: Pick<Slab, "minPaise" | "maxPaise">): string {
   return `${formatPaise(s.minPaise)} – ${formatPaise(s.maxPaise)}`;
 }
 
+/** The rewards on offer, in one or two sentences: "₹500 to ₹3,000, for phones from ₹10,000." */
+export function describeRewards(slabs: Slab[]): string {
+  const active = slabs.filter((s) => s.active);
+  if (active.length === 0) return "No reward slabs are set, so cards take nothing off. Ask the admin to add them in Settings.";
+  const rewards = active.map((s) => s.rewardPaise);
+  const [low, high] = [Math.min(...rewards), Math.max(...rewards)];
+  return `${low === high ? formatPaise(low) : `${formatPaise(low)} to ${formatPaise(high)}`} off, depending on its price, for phones from ${formatPaise(Math.min(...active.map((s) => s.minPaise)))}.`;
+}
+
 /** Overlaps and other problems among active slabs, in plain English. */
 export function slabProblems(slabs: Slab[]): string[] {
   const problems: string[] = [];

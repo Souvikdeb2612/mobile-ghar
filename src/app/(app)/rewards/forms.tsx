@@ -3,34 +3,40 @@
 import { ActionForm, SubmitButton, TextField } from "@/components/form";
 import { cancelVoucherAction, issueVoucherAction, redeemVoucherAction } from "./actions";
 
-export function IssueVoucherForm({ purchaseId, amountLabel }: { purchaseId: number; amountLabel: string }) {
+export function IssueVoucherForm({ purchaseId }: { purchaseId: number }) {
   return (
     <ActionForm action={issueVoucherAction}>
       <input type="hidden" name="purchaseId" value={purchaseId} />
       <TextField
         name="cardNo"
         label="Card number"
-        hint="Type the number printed on the voucher card you are giving the customer."
+        hint="Type the number printed on the VIP card you are giving the customer."
         autoCapitalize="characters"
         autoComplete="off"
         autoFocus
         required
       />
-      <SubmitButton size="lg">Issue {amountLabel} voucher</SubmitButton>
+      <SubmitButton size="lg">Issue VIP card</SubmitButton>
     </ActionForm>
   );
 }
 
 export function RedeemVoucherForm({
   cardNo,
+  price,
+  rewardLabel,
   purchases,
 }: {
   cardNo: string;
+  /** The new phone's price before the reward, in rupees; null when the voucher already has its amount. */
+  price: string | null;
+  rewardLabel: string;
   purchases: Array<{ id: number; label: string; problem: string | null }>;
 }) {
   return (
     <ActionForm action={redeemVoucherAction}>
       <input type="hidden" name="cardNo" value={cardNo} />
+      {price !== null && <input type="hidden" name="price" value={price} />}
       <fieldset className="space-y-2">
         <legend className="mb-2 text-sm font-medium">Bill the voucher is used on</legend>
         {purchases.map((p, i) => (
@@ -47,7 +53,7 @@ export function RedeemVoucherForm({
         ))}
       </fieldset>
       <SubmitButton size="lg" pendingText="Redeeming…">
-        Redeem voucher
+        Redeem {rewardLabel} voucher
       </SubmitButton>
     </ActionForm>
   );

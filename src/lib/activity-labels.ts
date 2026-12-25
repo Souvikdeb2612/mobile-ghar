@@ -97,6 +97,7 @@ export const FIELD_LABELS: Record<string, string> = {
   closeReason: "Close reason",
   cardNo: "Card number",
   expiresOn: "Valid until",
+  redeemPricePaise: "New phone's price",
   role: "Role",
   active: "Active",
   archivedAt: "Archived",

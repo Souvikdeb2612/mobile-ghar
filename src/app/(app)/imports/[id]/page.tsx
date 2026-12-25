@@ -38,6 +38,7 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
 
   let samples: Record<string, string[]> = {};
   let register: ParsedSheet["summary"] | null = null;
+  let unusedCards = 0;
   let sheetNames: string[] = [];
   let mapping = job.mapping ?? {};
   if (editable) {
@@ -45,6 +46,7 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
     if (bytes) {
       const sheet = await parseImportFile(job.fileName, bytes, job.kind, { name: job.sheetName });
       sheetNames = sheet.sheetNames;
+      unusedCards = sheet.unusedCards ?? 0;
       samples = Object.fromEntries(sheet.headers.map((h, i) => [h, sheet.rows.slice(0, 3).map((r) => cellText(r[i] ?? null)).filter(Boolean)]));
       if (sheet.format === "tally-sales-register") register = sheet.summary ?? null;
     }
@@ -82,6 +84,12 @@ export default async function ImportPage({ params, searchParams }: PageProps<"/i
           {register.skipped ? `, of which ${plural(register.skipped, "bill")} won't be imported (cancelled, or a trade sale with no mobile number)` : ""}. Each item
           is one row below. Mobile numbers and dates of birth are read from the buyer&apos;s address, the brand from the item name, and cash or
           finance from the ledger.
+        </Alert>
+      )}
+
+      {unusedCards > 0 && (
+        <Alert tone="info" title={`${plural(job.rowCount, "card")} given out`}>
+          The sheet also lists {plural(unusedCards, "card")} that {unusedCards === 1 ? "hasn't" : "haven't"} been given out. {unusedCards === 1 ? "It isn't" : "They aren't"} imported; staff issue them in the app from now on.
         </Alert>
       )}
 

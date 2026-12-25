@@ -92,6 +92,13 @@
       "when": 1798035367839,
       "tag": "0012_tally_purchase_start",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798188163402,
+      "tag": "0013_vip_card_rewards",
+      "breakpoints": true
     }
   ]
 }

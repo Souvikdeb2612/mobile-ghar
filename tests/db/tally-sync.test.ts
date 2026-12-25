@@ -2,10 +2,11 @@ import { execFileSync } from "node:child_process";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { GET, POST } from "@/app/api/tally/sync/route";
-import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers } from "@/server/db/schema";
+import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "@/server/db/schema";
 import { journalFinanceReport } from "@/server/services/finance-report";
 import { customerPayments } from "@/server/services/payments";
 import { reportFilter } from "@/server/services/reports";
+import { cancelVoucher, issueVoucher, redeemVoucher } from "@/server/services/vouchers";
 import { changeKey, pairCompany, setPurchaseStart } from "@/server/tally/sync";
 import { freshDatabase, type TestContext } from "../support/db";
 import { fakeImei } from "../support/tally";
@@ -116,6 +117,42 @@ describe("Tally connector", () => {
     await t.db.update(purchases).set({ colour: "blue" }).where(eq(purchases.id, rows[0]!.id));
     expect(await send({ ...fixed, revision: 13, cancelled: true })).toMatchObject({ review: 1 });
     expect((await t.db.select().from(tallyReceipts).where(eq(tallyReceipts.guid, "two")))[0]?.issue).toMatch(/edited/);
+  });
+
+  it("keeps correcting a bill that gave a VIP card, and holds it once a reward was used on it", async () => {
+    const bill = { ...invoice, guid: "card-bill", billNo: "T/501", items: [{ ...invoice.items[0], imeis: [fakeImei()] }] };
+    const next = { ...bill, guid: "next-bill", billNo: "T/502", gross: 41000, items: [{ ...bill.items[0], imeis: [fakeImei()] }] };
+    expect(await send(bill, next)).toMatchObject({ saved: 2 });
+    const purchase = async (billNo: string) => (await t.db.select().from(purchases).where(eq(purchases.billNo, billNo)))[0]!;
+    const issue = async (guid: string) => (await t.db.select().from(tallyReceipts).where(eq(tallyReceipts.guid, guid)))[0]!;
+    const cardId = await issueVoucher(t.db, t.staff, { purchaseId: (await purchase("T/501")).id, cardNo: "TV-0501" });
+
+    // Nearly every bill gives a card, so a card alone doesn't hold a correction.
+    expect(await send({ ...bill, revision: 12, gross: 19000 })).toMatchObject({ saved: 1 });
+    expect((await purchase("T/501")).amountPaise).toBe(1900000);
+
+    // A cancelled bill waits until its card is cancelled, then goes through on the same revision.
+    const cancelled = { ...bill, revision: 13, cancelled: true, items: [], gross: null };
+    expect(await send(cancelled)).toMatchObject({ review: 1 });
+    expect((await issue("card-bill")).issue).toBe("Cancel VIP card TV-0501 under Rewards. This bill is cancelled in Tally.");
+    expect((await purchase("T/501")).archivedAt).toBeNull();
+    await cancelVoucher(t.db, t.admin, cardId, "Bill cancelled");
+    expect(await send(cancelled)).toMatchObject({ cancelled: 1 });
+    expect((await purchase("T/501")).archivedAt).toBeTruthy();
+
+    // The bill a reward was used on decided the reward, so it's held.
+    const third = { ...bill, guid: "third-bill", billNo: "T/503", items: [{ ...bill.items[0], imeis: [fakeImei()] }] };
+    expect(await send(third)).toMatchObject({ saved: 1 });
+    await issueVoucher(t.db, t.staff, { purchaseId: (await purchase("T/503")).id, cardNo: "TV-0503" });
+    await t.db.update(vouchers).set({ issuedAt: new Date("2026-11-01T06:30:00Z") }).where(eq(vouchers.cardNo, "TV-0503"));
+    await redeemVoucher(t.db, t.staff, { cardNo: "TV-0503", purchaseId: (await purchase("T/502")).id, pricePaise: 41_000_00 });
+    expect(await send({ ...next, revision: 12, gross: 9000 })).toMatchObject({ review: 1 });
+    expect((await issue("next-bill")).issue).toMatch(/Linked EMI or reward/);
+    expect((await purchase("T/502")).amountPaise).toBe(41_000_00);
+    // The bill the used card came with can still be corrected, but not cancelled.
+    expect(await send({ ...third, revision: 12, gross: 18000 })).toMatchObject({ saved: 1 });
+    expect(await send({ ...third, revision: 13, cancelled: true, items: [], gross: null })).toMatchObject({ review: 1 });
+    expect((await issue("third-bill")).issue).toMatch(/TV-0503 has already been used/);
   });
 
   it("revokes immediately and preserves company history across re-pairing", async () => {

@@ -45,10 +45,16 @@ The **EMIs** page shows what is due this week, what is overdue, and all active p
 
 Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed without a recorded payment) · **Closed**.
 
-## Vouchers
+## VIP cards
 
-- **Issue**: on the customer page, purchases that earn a voucher show **Issue ₹… voucher**. Type the number printed on the voucher card and give the card to the customer. The amount depends on the bill amount; vouchers are valid for 6 months.
-- **Redeem**: tap **Redeem voucher**, type the card number, then choose today's bill. Add today's purchase first if it isn't in the app yet. A voucher works once, never on the bill that earned it, and not after it expires.
+- **Issue**: on the customer page, tap **Issue VIP card** on the purchase. Type the number printed on the card and give the card to the customer. Any bill can get a card, one per bill. Cards are valid for 6 months.
+- **Redeem**, when the customer buys their next phone:
+  1. Tap **Redeem voucher** and type the card number.
+  2. Type the new phone's price before the reward and tap **Work out reward**. The app shows how much to take off.
+  3. Make the bill in Tally with the reward taken off. It shows up here a few minutes later. If this shop's Tally isn't connected, add the purchase in the app.
+  4. Choose the bill and tap **Redeem**. This marks the card as used.
+- A card works once, on a phone, never on the bill it came with, and not after it expires. Older vouchers that already show an amount keep it, and skip step 2.
+- If a bill is cancelled in Tally, ask the admin to cancel its card under **Rewards**. The bill waits under **Bills to review** until then.
 - **Rewards** lists active vouchers, those expiring in the next 30 days, used, expired and cancelled ones.
 
 ## WhatsApp messages
@@ -68,6 +74,7 @@ Badges: **Active** · **Due today** · **Overdue** (the next EMI date has passed
   - **The shop's sales sheet** (the ENTRY sheet of your template): use it once, to bring in your existing records when you start using the app. Upload the whole workbook as *EMI details and paid amounts*, after the Tally registers for the same months. Cash sales, and finance sales whose EMI details aren't filled in yet, are skipped; upload the sheet again once you've filled them in. Write the finance company's name for every finance sale: "Other Finance" can't be imported, because reminders name the company. A Yes in **EMI Reminder Consent** or **Offers Consent** records that consent for the customer with that mobile number, even on a row that is skipped. A No changes nothing, and nor does a Yes for a customer who withdrew consent in the app: the report says so. To change consent, use the customer's page.
     - The app doesn't read **EMI Paid Through Date**. Customers who were already paying EMIs show as *Overdue*, and get no reminders, until you record what they've paid: open each one from EMIs → Overdue and use *Update paid amount*.
     - After that you don't need to keep the sheet. Record new sales, EMI details, payments and consent in the app.
+  - **Your VIP card sheet**: use it once, to bring in the cards you've already given out. Upload the whole workbook as *VIP cards already given out*. Each card needs its bill to be in the app first. Cards still in the box are left out. Read the report before you import: it lists each card it couldn't match and why, such as a missing bill number. Correct those in the sheet and upload it again; cards already imported are skipped. A card marked as redeemed also needs the bill it was used on and that phone's price. After that, issue and redeem cards in the app.
 - **Activity**: every change (who, what, when, before and after), every voucher and every message. It can't be edited or deleted.
 - **Settings**: reminder timing, message prices and the monthly cap, opt-out words, reward slabs and voucher validity, templates, finance companies and brands, and users.
   - **Other names** (Settings → Lenders and brands): if an import says a finance company or brand isn't recognised, add the name it shows as another name of the right entry, for example `TVS FINANCE` for TVS Credit, then run the dry run again.

@@ -103,7 +103,7 @@ export default async function SettingsPage() {
           <div>
             <CardTitle>Rewards</CardTitle>
             <CardDescription>
-              One voucher per bill. Card numbers are pre-printed and typed in by staff.
+              One VIP card per bill, whatever its amount. Card numbers are pre-printed and typed in by staff.
             </CardDescription>
           </div>
         </CardHeader>
@@ -111,6 +111,7 @@ export default async function SettingsPage() {
           <RewardSettingsForm value={s.rewards} />
           <div className="space-y-2">
             <h3 className="font-medium">Reward slabs</h3>
+            <p className="text-sm text-muted-foreground">The price of the customer&apos;s next phone, before the reward, decides what the card takes off.</p>
             <SlabsForm slabs={slabs.filter((x) => x.active)} />
           </div>
         </CardContent>

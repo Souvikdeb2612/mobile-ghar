@@ -18,13 +18,11 @@ import { formatPaise } from "@/lib/money";
 import { can } from "@/lib/permissions";
 import { formatMobile } from "@/lib/phone";
 import { LANGUAGES } from "@/lib/schemas";
-import { findSlab } from "@/lib/slabs";
 import { effectiveVoucherStatus } from "@/lib/vouchers";
 import { getDb } from "@/server/db";
 import { getCustomerDetail, lastRemindersForPlans } from "@/server/services/customers";
 import { customerPayments } from "@/server/services/payments";
 import { describePurchase } from "@/server/services/purchases";
-import { activeSlabs } from "@/server/services/vouchers";
 import { getSetting } from "@/server/settings";
 import { requirePermission } from "@/server/session";
 import { sendReminderAction, archivePlanAction } from "../../emis/actions";
@@ -48,8 +46,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   if (!detail) notFound();
   const { customer: c } = detail;
   const today = todayIST();
-  const [slabs, rewards, lastReminders, payments] = await Promise.all([
-    activeSlabs(db),
+  const [rewards, lastReminders, payments] = await Promise.all([
     getSetting(db, "rewards"),
     lastRemindersForPlans(db, detail.purchases.flatMap((p) => (p.plan ? [p.plan.plan.id] : []))),
     customerPayments(db, c.id, detail.purchases),
@@ -123,8 +120,9 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         )}
         {detail.purchases.map((p) => {
           const plan = p.plan?.plan;
-          const slab = findSlab(slabs, p.amountPaise);
-          const canIssue = !p.voucher && slab && !p.archivedAt && !archived && (p.paymentType === "cash" || rewards.financePurchasesEarn);
+          // One card per bill, so a bill with several items offers it once.
+          const billHasCard = detail.vouchers.some((v) => v.status !== "cancelled" && v.issueBillNo === p.billNo);
+          const canIssue = !billHasCard && !p.archivedAt && !archived && (p.paymentType === "cash" || rewards.financePurchasesEarn);
           const last = plan ? lastReminders.get(plan.id) : undefined;
           return (
             <Card key={p.id} id={`purchase-${p.id}`}>
@@ -173,13 +171,14 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
 
                 {p.voucher ? (
                   <Link href={`/rewards/${p.voucher.id}`} className="flex flex-wrap items-center gap-2 text-sm hover:underline">
-                    Voucher {p.voucher.cardNo}: {formatPaise(p.voucher.amountPaise)}
+                    VIP card {p.voucher.cardNo}
+                    {p.voucher.amountPaise !== null && `: ${formatPaise(p.voucher.amountPaise)}`}
                     <VoucherStatus status={effectiveVoucherStatus(p.voucher, today)} />
                     {p.voucher.status === "active" && <span className="text-muted-foreground">valid until {formatPlainDate(p.voucher.expiresOn)}</span>}
                   </Link>
                 ) : canIssue ? (
                   <Link href={`/rewards/issue?purchaseId=${p.id}`} className={buttonVariants({ variant: "secondary", size: "sm" })}>
-                    Issue {formatPaise(slab.rewardPaise)} voucher
+                    Issue VIP card
                   </Link>
                 ) : null}
 
@@ -299,14 +298,15 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         </CardHeader>
         <CardContent>
           {detail.vouchers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No vouchers yet. Purchases that earn one show an “Issue voucher” button.</p>
+            <p className="text-sm text-muted-foreground">No VIP cards yet. Use Issue VIP card on the purchase the card is given with.</p>
           ) : (
             <ul className="divide-y">
               {detail.vouchers.map((v) => (
                 <li key={v.id}>
                   <Link href={`/rewards/${v.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2 hover:underline">
                     <span className="text-sm">
-                      <span className="font-medium">{v.cardNo}</span> · {formatPaise(v.amountPaise)} · from bill {v.issueBillNo}
+                      <span className="font-medium">{v.cardNo}</span>
+                      {v.amountPaise !== null && ` · ${formatPaise(v.amountPaise)}`} · from bill {v.issueBillNo}
                       {v.redeemedBillNo && ` · used on bill ${v.redeemedBillNo}`}
                     </span>
                     <span className="flex items-center gap-2 text-xs text-muted-foreground">
