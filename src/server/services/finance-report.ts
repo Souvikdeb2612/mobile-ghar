@@ -11,6 +11,7 @@
  */
 import { and, between, desc, eq, sql } from "drizzle-orm";
 import { isCustomerLedger, ledgerMatchKey, lenderLookup, paidByMethod, splitJournal, sumSplits, type JournalLine, type LenderLookup, type PaidByMethod } from "@/lib/payment-split";
+import { settlesInFull } from "@/lib/sale-payment";
 import type { Db } from "../db";
 import { lenders, tallyJournals } from "../db/schema";
 import type { ReportFilter } from "./reports";
@@ -36,7 +37,8 @@ export type FinanceSettlement = FinancePayments & {
 
 export type FinanceGroup = FinancePayments & { lenderId: number | null; lender: string; settlements: number; lenderPaise: number };
 
-type LedgerBill = { receiptId: number; purchaseId: number; billNo: string; date: string; brandId: number | null; archived: boolean };
+/** One item of a bill. A bill with several items has one of these for each. */
+type LedgerBill = { receiptId: number; purchaseId: number; amountPaise: number; billNo: string; date: string; brandId: number | null; archived: boolean };
 export type LedgerOwner = { customerIds: Set<number>; customerId: number; customer: string; mobile: string; bills: LedgerBill[] };
 
 export const ownerKey = (sourceId: number, ledger: string) => sourceId + "\u0000" + ledgerMatchKey(ledger);
@@ -46,11 +48,11 @@ export async function ledgerOwners(db: Db, ledgers: string[]): Promise<Map<strin
   const owners = new Map<string, LedgerOwner>();
   if (!ledgers.length) return owners;
   const rows = await db.execute<{
-    receipt_id: number; source_id: number; ledger_key: string; purchase_id: number; bill_no: string; purchase_date: string;
+    receipt_id: number; source_id: number; ledger_key: string; purchase_id: number; amount_paise: number; bill_no: string; purchase_date: string;
     brand_id: number | null; customer_id: number; name: string; mobile: string; archived: boolean;
   }>(sql`
     select r.id as receipt_id, r.source_id, lower(regexp_replace(btrim(r.party_ledger), '\\s+', ' ', 'g')) as ledger_key,
-      p.id as purchase_id, p.bill_no, p.purchase_date::text as purchase_date, p.brand_id, p.customer_id,
+      p.id as purchase_id, p.amount_paise, p.bill_no, p.purchase_date::text as purchase_date, p.brand_id, p.customer_id,
       c.name, c.mobile, (p.archived_at is not null or c.archived_at is not null) as archived
     from tally_receipts r
     cross join lateral jsonb_array_elements(r.links) link
@@ -62,7 +64,7 @@ export async function ledgerOwners(db: Db, ledgers: string[]): Promise<Map<strin
     const key = ownerKey(Number(row.source_id), row.ledger_key);
     const owner = owners.get(key) ?? { customerIds: new Set(), customerId: Number(row.customer_id), customer: row.name, mobile: row.mobile, bills: [] };
     owner.customerIds.add(Number(row.customer_id));
-    owner.bills.push({ receiptId: Number(row.receipt_id), purchaseId: Number(row.purchase_id), billNo: row.bill_no, date: row.purchase_date,
+    owner.bills.push({ receiptId: Number(row.receipt_id), purchaseId: Number(row.purchase_id), amountPaise: Number(row.amount_paise), billNo: row.bill_no, date: row.purchase_date,
       brandId: row.brand_id === null ? null : Number(row.brand_id), archived: row.archived });
     owners.set(key, owner);
   }
@@ -79,9 +81,17 @@ export function settledLedgers(journal: { sourceId: number; entries: JournalLine
   return [...matched.values()];
 }
 
-/** The bill a journal settles: the ledger's latest bill dated on or before it, or else its first. */
-export function settledBill(bills: LedgerBill[], date: string): LedgerBill | undefined {
+/**
+ * The bill a journal settles: the only one on the ledger its amount pays in
+ * full, or else the latest bill dated on or before it, or else the first.
+ * A reversal has the same amount as the journal it reverses, below zero.
+ */
+export function settledBill(bills: LedgerBill[], date: string, settledPaise: number): LedgerBill | undefined {
   const live = bills.filter((b) => !b.archived);
+  const totals = new Map<number, number>();
+  for (const b of bills) totals.set(b.receiptId, (totals.get(b.receiptId) ?? 0) + b.amountPaise);
+  const paid = live.filter((b) => settlesInFull(Math.abs(settledPaise), totals.get(b.receiptId)!));
+  if (new Set(paid.map((b) => b.receiptId)).size === 1) return paid.sort((a, b) => b.purchaseId - a.purchaseId)[0];
   return live.filter((b) => b.date <= date).sort((a, b) => b.date.localeCompare(a.date) || b.purchaseId - a.purchaseId)[0]
     ?? live.sort((a, b) => a.date.localeCompare(b.date) || a.purchaseId - b.purchaseId)[0];
 }
@@ -106,10 +116,10 @@ export async function journalFinanceReport(db: Db, f: ReportFilter) {
     if (matched.length !== 1) continue;
     const [{ ledger, owner }] = matched as [(typeof matched)[number]];
     if (owner.customerIds.size !== 1) continue;
-    const bill = settledBill(owner.bills, j.date);
-    if (!bill) continue;
     const split = splitJournal(j.entries, ledger, lookup);
     if (!split?.split) continue;
+    const bill = settledBill(owner.bills, j.date, split.settledPaise);
+    if (!bill) continue;
     const lenderLines = split.lines.filter((l) => (l.kind === "finance" || l.kind === "unknown_finance") && l.amountPaise !== 0);
     if (!lenderLines.length) continue;
 

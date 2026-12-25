@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { lenderLookup, splitJournal, type JournalLine } from "@/lib/payment-split";
-import { paymentAmounts, paymentNotes, paymentTypeLabel, salePayment, type PaidBill } from "@/lib/sale-payment";
+import { paymentAmounts, paymentNotes, paymentTypeLabel, salePayment, settlesInFull, type PaidBill } from "@/lib/sale-payment";
 
 const lookup = lenderLookup([{ id: 1, name: "Bajaj Finance", aliases: [] }]);
 const ledger = "Test Customer A";
@@ -18,7 +18,7 @@ describe("salePayment", () => {
     const payment = read({ splits: [journal(dr("Cash", 5000), dr("UPI Debtor", 1000), dr("Pine Labs", 1000), dr(LENDER, 24000), cr(ledger, 31000))] });
     expect(payment).toEqual({
       status: "split", financePaise: 2_400_000, cashPaise: 500_000, upiPaise: 100_000, pineLabsPaise: 100_000,
-      otherPaise: 0, discountPaise: 0, unsettledPaise: 0, lenders: ["Bajaj Finance"],
+      otherPaise: 0, discountPaise: 0, unsettledPaise: 0, extraPaise: 0, lenders: ["Bajaj Finance"],
     });
     expect(paymentTypeLabel(cashSale, payment)).toBe("Finance · Bajaj Finance");
     expect(paymentNotes(payment)).toEqual([]);
@@ -73,6 +73,21 @@ describe("salePayment", () => {
     expect(read({ splits: [part], onlyBill: false })).toEqual({ status: "unclear" });
     expect(read({ splits: [full], onlyBill: false })).toMatchObject({ status: "split", cashPaise: 3_100_000 });
     expect(paymentTypeLabel(cashSale, { status: "unclear" })).toBe("Unclear in Tally");
+  });
+
+  it("shows a sale settled for a little more than its bill, and says by how much", () => {
+    const over = journal(dr("Cash", 2000), dr(LENDER, 18297), cr(ledger, 20297));
+    for (const onlyBill of [true, false]) {
+      const payment = read({ splits: [over], totalPaise: 1_999_900, onlyBill });
+      expect(payment).toMatchObject({ status: "split", financePaise: 1_829_700, cashPaise: 200_000, extraPaise: 29_800, unsettledPaise: 0 });
+      expect(paymentNotes(payment)).toEqual([{ label: "Over the bill by", amountPaise: 29_800 }]);
+    }
+    expect(settlesInFull(1_050_000, 1_000_000)).toBe(true);
+    expect(settlesInFull(1_050_001, 1_000_000)).toBe(false);
+    expect(settlesInFull(999_900, 1_000_000)).toBe(true);
+    expect(settlesInFull(999_899, 1_000_000)).toBe(false);
+    // Five per cent of a small bill is less than its rounding.
+    expect(settlesInFull(1_100, 1_000)).toBe(true);
   });
 
   it("allows for a bill rounded to the rupee", () => {

@@ -10,7 +10,7 @@
 import { paidByMethod, paymentKind, sumSplits, type JournalSplit, type LenderLookup } from "./payment-split";
 
 export type SalePayment =
-  /** The amounts, discount and unsettled part add up to the bill (within a rupee). */
+  /** The amounts, discount and unsettled part add up to the bill plus the extra (within a rupee). */
   | {
       status: "split";
       financePaise: number;
@@ -21,6 +21,8 @@ export type SalePayment =
       otherPaise: number;
       discountPaise: number;
       unsettledPaise: number;
+      /** Settled above the bill. Most finance sales have some, such as a lender's charge. */
+      extraPaise: number;
       lenders: string[];
     }
   /** waiting: no journal matches the bill. unclear: journals don't fit it. recorded: only the sale's own payment type is known. */
@@ -40,9 +42,22 @@ export type PaidBill = {
 /** Bills are rounded to a rupee. */
 const TOLERANCE_PAISE = 100;
 
+/**
+ * How far above its bill a settlement can go and still be for that bill. On the
+ * live data of December 2026 the extra was up to 3.6%, mostly on finance sales.
+ */
+const MAX_EXTRA_SHARE = 0.05;
+const maxExtraPaise = (totalPaise: number) => Math.max(TOLERANCE_PAISE, Math.floor(totalPaise * MAX_EXTRA_SHARE));
+
+/** Whether an amount settles a bill in full, allowing for rounding and a small extra. */
+export function settlesInFull(settledPaise: number, totalPaise: number): boolean {
+  const extra = settledPaise - totalPaise;
+  return extra >= -TOLERANCE_PAISE && extra <= maxExtraPaise(totalPaise);
+}
+
 const NOTHING_PAID = {
   status: "split" as const, financePaise: 0, cashPaise: 0, upiPaise: 0, pineLabsPaise: 0, otherPaise: 0,
-  discountPaise: 0, unsettledPaise: 0, lenders: [],
+  discountPaise: 0, unsettledPaise: 0, extraPaise: 0, lenders: [],
 };
 
 export function salePayment(bill: PaidBill, lookup: LenderLookup): SalePayment {
@@ -66,11 +81,11 @@ export function salePayment(bill: PaidBill, lookup: LenderLookup): SalePayment {
   const settledPaise = bill.splits.reduce((n, s) => n + s.settledPaise, 0);
   // No journal, or one that was reversed.
   if (settledPaise === 0) return { status: "waiting" };
-  const unsettledPaise = bill.totalPaise - settledPaise;
-  // More than the bill: the journals settle something else too, such as a bill from before the sync.
-  if (unsettledPaise < -TOLERANCE_PAISE) return { status: "unclear" };
+  const extraPaise = settledPaise - bill.totalPaise;
+  // Well over the bill: the journals settle something else too, such as a bill from before the sync.
+  if (extraPaise > maxExtraPaise(bill.totalPaise)) return { status: "unclear" };
   // With several bills, a part payment could be for any of them.
-  if (!bill.onlyBill && unsettledPaise > TOLERANCE_PAISE) return { status: "unclear" };
+  if (!bill.onlyBill && extraPaise < -TOLERANCE_PAISE) return { status: "unclear" };
 
   const totals = sumSplits(bill.splits);
   const { paidPaise, ...paid } = paidByMethod(totals);
@@ -80,7 +95,8 @@ export function salePayment(bill: PaidBill, lookup: LenderLookup): SalePayment {
     ...paid,
     otherPaise: paidPaise - paid.cashPaise - paid.upiPaise - paid.pineLabsPaise,
     discountPaise: totals.discountPaise,
-    unsettledPaise: unsettledPaise > TOLERANCE_PAISE ? unsettledPaise : 0,
+    unsettledPaise: extraPaise < -TOLERANCE_PAISE ? -extraPaise : 0,
+    extraPaise: extraPaise > TOLERANCE_PAISE ? extraPaise : 0,
     lenders: [
       ...totals.byLender.map((l) => lookup.nameById.get(l.lenderId) ?? "Lender"),
       ...(totals.unknownFinancePaise ? totals.unknownLedgers : []),
@@ -113,6 +129,7 @@ export function paymentNotes(payment: SalePayment): Array<{ label: string; amoun
     { label: "Card, bank or other", amountPaise: payment.otherPaise },
     { label: "Discount", amountPaise: payment.discountPaise },
     { label: "Not settled yet", amountPaise: payment.unsettledPaise },
+    { label: "Over the bill by", amountPaise: payment.extraPaise },
   ].filter((note) => note.amountPaise !== 0);
 }
 

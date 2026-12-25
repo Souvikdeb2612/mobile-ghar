@@ -51,9 +51,9 @@ export async function salePayments(db: Db, purchaseIds: number[]): Promise<Map<n
   for (const j of journals) {
     const matched = settledLedgers(j, owners, lookup);
     for (const { ledger, owner } of matched) {
-      const bill = settledBill(owner.bills, j.date);
       const split = splitJournal(j.entries, ledger, lookup);
-      if (!bill || !split) continue;
+      const bill = split && settledBill(owner.bills, j.date, split.settledPaise);
+      if (!bill) continue;
       const list = splits.get(bill.receiptId) ?? [];
       list.push(matched.length === 1 ? split : { ...split, split: false, lines: [] });
       splits.set(bill.receiptId, list);

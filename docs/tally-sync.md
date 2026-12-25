@@ -34,10 +34,11 @@ Sales data reads each bill's payment from Tally:
 | A lender | Finance and the lender's name, without amounts, because the bill doesn't say how much was the down payment |
 
 - A bill made out directly to a ledger marked "Debtor" that isn't a lender, such as UPI Debtor, isn't imported. It waits under **Bills to review**, because the import reads "Debtor" as a finance company.
-- **No payment journal found** — the journal hasn't been entered in Tally or hasn't synced, it was reversed, or it went to a later bill on the same ledger.
-- **Unclear in Tally** — the ledger is used by several customers, a journal settles two customers at once, the journals add up to more than the bill, or the customer has several bills and the payments don't add up to this one.
+- **Over the bill by** — the journals settle a little more than the bill. Most finance sales do, because the lender's amount and the down payment together come to more than the price. Up to 5% is shown this way.
+- **No payment journal found** — no Journal voucher for that customer has reached the app: it hasn't been entered in Tally, it was entered as another voucher type such as Receipt, it hasn't synced yet, or it was reversed. The connector reads today and yesterday every five minutes, and one older day per pass, starting from the supplier purchase date. A journal dated two or more days ago can therefore take about 22 hours of the billing PC being on to arrive.
+- **Unclear in Tally** — the ledger is used by several customers, a journal settles two customers at once, the journals add up to over 5% more than the bill, or the customer has several bills and the payments don't add up to this one.
 - **Cash, UPI or card** — the sale was typed in or imported from a file, or was synced before its Party A/c was kept, so only cash or finance is known.
-- To verify, open a known sale and compare its amounts with the journal in Tally. They add up to the bill, counting any card or bank payment, discount and unsettled part named beside the type.
+- To verify, open a known sale and compare its amounts with the journal in Tally. They add up to the bill, counting any card or bank payment, discount, unsettled part and amount over the bill named beside the type.
 
 ## Recovery
 

@@ -419,7 +419,7 @@ describe("Tally payment journals", () => {
       ], { date: "2026-11-20" }))).toMatchObject({ saved: 1 });
       const expected = {
         status: "split", billItems: 2, financePaise: 1400000, cashPaise: 150000, upiPaise: 100000, pineLabsPaise: 200000,
-        otherPaise: 0, discountPaise: 0, unsettledPaise: 0, lenders: ["Bajaj Finance"],
+        otherPaise: 0, discountPaise: 0, unsettledPaise: 0, extraPaise: 0, lenders: ["Bajaj Finance"],
       };
       expect(await paymentsByBill(sale.billNo)).toEqual([expected, expected]);
       expect((await purchasesByBill(sale.billNo))[0]?.paymentType).toBe("cash");
@@ -450,6 +450,29 @@ describe("Tally payment journals", () => {
       expect(await paymentsByBill(first.billNo, second.billNo)).toMatchObject([{ status: "split", cashPaise: 1850000 }, { status: "unclear" }]);
       expect(await sendJournals(journal("repeat-j3", [dr(LENDER, 15000), cr(ledger, 15000)], { date: "2026-11-14" }))).toMatchObject({ saved: 1 });
       expect(await paymentsByBill(second.billNo)).toMatchObject([{ status: "split", upiPaise: 500000, financePaise: 1500000, cashPaise: 0 }]);
+    });
+
+    it("matches a journal to the bill it pays in full, though the same customer has a later bill that day", async () => {
+      const ledger = "Same Day Buyer";
+      const phone = customerSale("same-day-phone", ledger, "9000070028");
+      const small = customerSale("same-day-small", ledger, "9000070028", { gross: 3499 });
+      expect(await send(phone)).toMatchObject({ saved: 1 });
+      expect(await send(small)).toMatchObject({ saved: 1 });
+      // The lender's part and the down payment come to a little more than the bill.
+      const finance = [dr("Cash", 4000), dr(LENDER, 14797), cr(ledger, 18797)];
+      expect(await sendJournals(journal("same-day-j1", finance))).toMatchObject({ saved: 1 });
+      expect(await paymentsByBill(phone.billNo, small.billNo)).toMatchObject([
+        { status: "split", financePaise: 1479700, cashPaise: 400000, extraPaise: 29700 }, { status: "waiting" },
+      ]);
+      const day = connectorJournal.date as string;
+      const report = await journalFinanceReport(t.db, reportFilter({ from: day, to: day, q: ledger }, day));
+      expect(report.settlements).toMatchObject([{ bill: { billNo: phone.billNo } }]);
+
+      expect(await sendJournals(
+        journal("same-day-j2", [dr("UPI Debtor", 3499), cr(ledger, 3499)]),
+        journal("same-day-reversal", finance.map((e) => ({ ...e, debit: !e.debit }))),
+      )).toMatchObject({ saved: 2 });
+      expect(await paymentsByBill(phone.billNo, small.billNo)).toMatchObject([{ status: "waiting" }, { status: "split", upiPaise: 349900 }]);
     });
 
     it("doesn't split shared ledgers or journals that settle two customers", async () => {

@@ -340,3 +340,8 @@ EMIs → Needs details lists finance purchases that have no plan, newest first. 
 - **Nothing left out.** Card, bank and other payments, discounts and any unsettled part are named beside the type, so a sale's figures add up to its bill.
 - **The recorded payment type isn't changed** (22 December 2026). A sale recorded as cash whose journals show a lender reads as finance here.
 *Why:* A wrong amount on a sale is worse than a dash, because the admin would act on it. A repeat customer's journals name only their ledger, so the check on amounts is the only sign of which bill was paid.
+
+**2026-12-25: A settlement slightly over its bill still counts for that bill, and journals are matched by amount first.** This corrects two rules in the entry above, after the developer saw most sales without amounts on the live site.
+- **Up to 5% over the bill is shown**, with "Over the bill by" and the amount. Before, more than a rupee over gave no amounts. A larger excess still gives none, because it probably settles another bill too.
+- **Amount before date.** When a journal pays exactly one of the customer's bills in full, by the same 5% allowance, it settles that bill. Otherwise the earlier rule applies: the latest bill dated on or before the journal. The Finance report uses the same rule, so the bill it shows can change for a customer with several bills.
+*Why:* On the live data for 11 to 25 December 2026, 53 of 155 sales read "Unclear in Tally". Nearly all were settled for more than the bill, by up to 3.6%, mostly finance sales where the lender's amount and the down payment came to a few hundred rupees over the price. What the extra is for hasn't been confirmed with the shop. The date rule also gave a phone's journal to a smaller bill made out later the same day.
