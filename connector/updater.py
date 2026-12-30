@@ -8,8 +8,6 @@ import re
 import subprocess
 import time
 
-from nacl.signing import VerifyKey
-
 from tally import HOST, PATH, Problem, request
 
 try:
@@ -23,6 +21,8 @@ INTERVAL = 3600
 
 
 def parse(raw, public_key):
+    from nacl.signing import VerifyKey
+
     if len(raw) > 2048:
         raise ValueError("Oversized manifest")
     release = json.loads(raw)

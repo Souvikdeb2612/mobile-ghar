@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from tally import Problem, check_company, dashboard, sync
-from updater import RELOAD, SOURCE, VERSION, Updates, write
+from updater import PUBLIC_KEY, RELOAD, SOURCE, VERSION, Updates, write
 
 ROOT = Path(os.getenv("LOCALAPPDATA", ".")) / "MobileGharSync"
 EXE = ROOT / "MobileGharSync.exe"
@@ -251,12 +251,21 @@ if __name__ == "__main__":
     elif "--worker" in sys.argv:
         sys.exit(background(worker=True))
     elif "--self-test" in sys.argv:
-        import tkinter
-        if len(sys.argv) > 2 and sys.argv[2:] != [str(VERSION), SOURCE]:
+        try:
+            import tkinter
+            from nacl.signing import VerifyKey
+            if not VERSION or not SOURCE or (len(sys.argv) > 2 and sys.argv[2:] != [str(VERSION), SOURCE]):
+                sys.exit(1)
+            VerifyKey(PUBLIC_KEY)
+            test = os.urandom(64)
+            assert protect(protect(test), True) == test
+            tkinter.Tcl()
+        except Exception:
+            # No interactive error dialog in the unattended updater or the Windows runner.
+            if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_TEMP"):
+                import traceback
+                (Path(os.environ["RUNNER_TEMP"]) / "connector-self-test.txt").write_text(traceback.format_exc())
             sys.exit(1)
-        test = os.urandom(64)
-        assert protect(protect(test), True) == test
-        tkinter.Tcl()
     else:
         updates = Updates(ROOT)
         selected = None
