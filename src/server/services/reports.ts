@@ -200,3 +200,14 @@ export async function reportSupplierVoucher(db: Db, id: number) {
     .where(eq(tallySupplierVouchers.id, id));
   return row ?? null;
 }
+
+export async function dailyPhoneMargin(db: Db, day: string) {
+  const sales = await db.select({
+    date: purchases.purchaseDate, imei1: purchases.imei1,
+    imei2: purchases.imei2, amountPaise: purchases.amountPaise,
+  }).from(purchases).innerJoin(customers, eq(customers.id, purchases.customerId))
+    .where(and(eq(purchases.purchaseDate, day), eq(purchases.isPhone, true),
+      isNull(purchases.archivedAt), isNull(customers.archivedAt)));
+  const costs = sales.length ? await unitCosts(db, day) : new Map<string, UnitCost[]>();
+  return { pieces: sales.length, ...costTotals(sales, costs) };
+}
