@@ -1,13 +1,14 @@
 "use client";
 import {useState} from "react";
 import {findParty} from "./party";
+import {searchPhones,type PhoneOption} from "@/lib/billing-stock";
 import Link from "next/link";
 import {Input,Label,NativeSelect,Textarea} from "@/components/ui/input";
 import {Button} from "@/components/ui/button";
 import {formatPaise,paiseToInput,parseRupeesToPaise} from "@/lib/money";
 import type {DraftFields} from "@/lib/irongmara";
 
-export default function Editor({id,revision,initial:d,today,save}:{id:string;revision:number;initial?:DraftFields;today:string;save:(f:FormData)=>Promise<void>}) {
+export default function Editor({stock,id,revision,initial:d,today,save}:{stock:{phones:PhoneOption[];id?:number;day?:string;issue:boolean};id:string;revision:number;initial?:DraftFields;today:string;save:(f:FormData)=>Promise<void>}) {
  const [preview,setPreview]=useState(false);
  const [v,set]=useState({state:d?.state??"",pin:d?.pin??"",name:d?.name??"",mobile:d?.mobile??"",address:d?.address??"",date:d?.date??today,hsn:d?.hsn??"",model:d?.model??"",imei:d?.imei??"",amount:d?paiseToInput(d.amount):"",discount:d?paiseToInput(d.discount):"",received:d?paiseToInput(d.received):"",payment:d?.payment??"",lender:d?.lender??"",notes:d?.notes??""});
  const [busy,setBusy]=useState(false);
@@ -19,6 +20,9 @@ export default function Editor({id,revision,initial:d,today,save}:{id:string;rev
  }
  const bind=(key:keyof typeof v)=>({name:key,value:v[key],onChange:(e:{target:{value:string}})=>set({...v,[key]:e.target.value})});
  const price=parseRupeesToPaise(v.amount)??0, total=price-(parseRupeesToPaise(v.discount)??0),balance=total-(parseRupeesToPaise(v.received)??0);
+ const [picking,pick]=useState(false);
+ const selected=stock.phones.find(i=>i.name===v.model);
+ const matches=picking?searchPhones(stock.phones,v.model):[];
  const invalid=balance<0 || total<=0;
  const money={type:"number",min:"0",step:"0.01",placeholder:"0.00"};
  return <form onInvalidCapture={()=>setPreview(false)} action={save} className="panel overflow-hidden">
@@ -26,7 +30,7 @@ export default function Editor({id,revision,initial:d,today,save}:{id:string;rev
     <div><h2 className="font-semibold">Sales invoice · Draft</h2><p className="text-xs text-muted-foreground">No tax invoice, stock movement or Tally posting</p></div>
     <div className="flex items-center gap-3">{d&&<Link href="/irongmara">Cancel</Link>}
     <Button type="button" variant="outline" onClick={()=>setPreview(!preview)}>{preview?"Edit":"Preview"}</Button>
-    <Button disabled={invalid || !party || busy} type="submit">Save draft</Button></div>
+    <Button disabled={!selected || invalid || !party || busy} type="submit">Save draft</Button></div>
    </div>
    <input type="hidden" name="id" value={id}/><input type="hidden" name="revision" value={revision}/>
    <div hidden={preview} className="divide-y">
@@ -62,7 +66,25 @@ export default function Editor({id,revision,initial:d,today,save}:{id:string;rev
     </div>
     <div className="bg-muted/25 p-4"><h3 className="mb-3 font-semibold">Phone · Qty 1</h3>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[2fr_1.5fr_1fr_1fr_1fr]">
-       <Label>Model and variant<Input {...bind("model")} required maxLength={500}/></Label>
+       <div className="min-w-0">
+        <input type="hidden" name="source" value={stock.id??""}/>
+        <Label>Model and variant<Input {...bind("model")} autoComplete="off" placeholder="Search brand or model" required maxLength={500}
+          onFocus={()=>pick(true)} onChange={e=>{set({...v,model:e.target.value});pick(true);}}
+          onKeyDown={e=>{
+            if(e.key==="Escape") pick(false);
+            if(e.key==="Enter"){e.preventDefault();if(matches.length===1){set({...v,model:matches[0]!.name});pick(false);}}
+          }}/></Label>
+        <p className="text-xs mt-1 text-muted-foreground">{stock.day?"Silchar stock · "+stock.day:"No synced stock"}{stock.issue||stock.day!==today?" · Check latest stock":""}</p>
+        {selected && <p role="status" className="text-sm font-medium">Selected · {/demo/i.test(selected.name)&&"DEMO · Check device · "}{selected.qty} in stock</p>}
+        {picking && !selected && <div className="mt-1 max-h-56 overflow-auto rounded-lg border bg-card divide-y">
+          {!matches.length && <p className="p-3 text-sm">No available phone found. Check spelling or stock sync.</p>}
+          {matches.slice(0,60).map(i=><button type="button" key={i.name} className="block w-full p-3 text-left text-sm hover:bg-accent focus:bg-accent" onClick={()=>{set({...v,model:i.name});pick(false);}}>
+            {/demo/i.test(i.name)&&<span className="bg-amber-100 text-amber-950 px-1 rounded">DEMO</span>} <strong>{i.name}</strong><br/>{i.group} · {i.qty} in stock
+          </button>)}
+          {matches.length>60 && <p className="p-2 text-xs">Showing 60 of {matches.length}. Type more to narrow results.</p>}
+        </div>}
+        {!picking && !selected && v.model && <p role="alert">Select a model from stock.</p>}
+       </div>
        <Label>IMEI 1<Input {...bind("imei")} required inputMode="numeric" pattern="[0-9]{15}" maxLength={15}/></Label>
        <Label>HSN<Input {...bind("hsn")} inputMode="numeric" maxLength={8} pattern="[0-9]{4}([0-9]{2}){0,2}"/></Label>
        <Label>₹ incl. GST<Input {...money} {...bind("amount")} min="0.01" required/></Label>
