@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -13,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from tally import Problem, check_company, dashboard, sync
+from updater import PUBLIC_KEY, RELOAD, SOURCE, VERSION, Updates, write
 
 ROOT = Path(os.getenv("LOCALAPPDATA", ".")) / "MobileGharSync"
 EXE = ROOT / "MobileGharSync.exe"
@@ -51,6 +51,7 @@ def status(path, message):
 
 def poll(path):
     progress = path.with_suffix(".json")
+    key = None
     try:
         key = protect(path.read_bytes(), True).decode()
         state = json.loads(progress.read_text()) if progress.exists() else {}
@@ -60,28 +61,59 @@ def poll(path):
     except Exception:
         message = "Could not finish sync. Check Tally, dashboard and Windows permissions. Retrying."
     status(path, message)
+    return key
 
 
-def background():
+def run_sync():
+    updates = Updates(ROOT)
+    wake = ROOT / "sync-now"
+    while list(ROOT.glob("*.key")):
+        wake.unlink(missing_ok=True)
+        keys = []
+        for path in ROOT.glob("*.key"):
+            try:
+                key = poll(path)
+                if key:
+                    keys.append(key)
+            except OSError:
+                pass  # a removed key or temporarily locked status file
+        if keys and updates.check(keys):
+            return RELOAD
+        keys.clear()
+        for _ in range(150):
+            if wake.exists():
+                break
+            time.sleep(2)
+    return 0
+
+
+def background(worker=False):
     import msvcrt
-    with (ROOT / "runner.lock").open("a+b") as lock:
+    with (ROOT / ("poll.lock" if worker else "runner.lock")).open("a+b") as lock:
         lock.seek(0)
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             return  # another instance is polling
-        wake = ROOT / "sync-now"
-        while list(ROOT.glob("*.key")):
-            wake.unlink(missing_ok=True)
-            for path in ROOT.glob("*.key"):
-                try:
-                    poll(path)
-                except OSError:
-                    pass  # a removed key or temporarily locked status file
-            for _ in range(150):
-                if wake.exists():
-                    break
-                time.sleep(2)
+        if worker:
+            return run_sync()
+        Updates(ROOT).supervise(lambda: background(worker=True))
+
+
+def install_binary():
+    if not getattr(sys, "frozen", False):
+        raise Problem("Run the packaged Windows application.")
+    if "--settings" in sys.argv:
+        return  # The installed launcher opened this verified UI.
+    running = Path(sys.executable)
+    if EXE.exists() and running.samefile(EXE):
+        return
+    data = running.read_bytes()
+    if not EXE.exists() or EXE.read_bytes() != data:
+        try:
+            write(EXE, data)
+        except PermissionError as exc:
+            raise Problem("Close MobileGharSync.exe in Task Manager, then try Install update again.") from exc
 
 
 def install(key):
@@ -92,14 +124,7 @@ def install(key):
     check_company(company)
     stem = hashlib.sha256(company.casefold().encode()).hexdigest()
     path = ROOT / (stem + ".key")
-    if not getattr(sys, "frozen", False):
-        raise Problem("Run the packaged Windows application.")
-    if not EXE.exists() or not Path(sys.executable).samefile(EXE):
-        if not EXE.exists() or EXE.read_bytes() != Path(sys.executable).read_bytes():
-            try:
-                shutil.copyfile(sys.executable, EXE)
-            except PermissionError as exc:
-                raise Problem("Close the previous Mobile Ghar Sync process before upgrading.") from exc
+    install_binary()
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as reg:
         winreg.SetValueEx(reg, APP, 0, winreg.REG_SZ, f'"{EXE}" --background')
     store(path.with_suffix(".name"), company.encode())
@@ -146,8 +171,10 @@ def window():
     result = queue.Queue()
     note = tk.StringVar()
     summary = tk.StringVar()
+    update_note = tk.StringVar()
     ttk.Label(frame, textvariable=note, wraplength=490).pack(anchor="w")
     ttk.Label(frame, textvariable=summary, wraplength=490).pack(anchor="w", pady=8)
+    ttk.Label(frame, textvariable=update_note, wraplength=490).pack(anchor="w", pady=4)
     ttk.Label(frame, text="Connect enables sync now and at Windows sign-in, every 5 minutes.\n"
               "You can close this window. Leave Tally and the company open.").pack(anchor="w")
 
@@ -172,6 +199,17 @@ def window():
             remove()
             note.set("Local sync disabled. Disconnect in the dashboard to revoke keys.")
 
+    def upgrade():
+        try:
+            install_binary()
+            launch()
+            upgrade_btn.configure(state="disabled")
+            note.set("Installed. Saved connections and sync progress kept.")
+        except Problem as exc:
+            note.set(str(exc))
+        except OSError:
+            note.set("Could not install. Close the old connector and check Windows permissions.")
+
     def refresh():
         if not result.empty():
             note.set(result.get())
@@ -185,6 +223,10 @@ def window():
         except OSError:
             pass
         summary.set("\n\n".join(lines))
+        try:
+            update_note.set(Updates(ROOT).status.read_text(encoding="utf-8"))
+        except OSError:
+            update_note.set("Checks for signed updates automatically after sync.")
         sync_btn.configure(state="normal" if lines else "disabled")
         root.after(1500, refresh)
 
@@ -192,6 +234,11 @@ def window():
     connect_btn.pack(side="left")
     sync_btn = ttk.Button(buttons, text="Sync now", command=launch)
     sync_btn.pack(side="left", padx=8)
+    if ("--settings" not in sys.argv and getattr(sys, "frozen", False) and list(ROOT.glob("*.key"))
+            and EXE.exists() and not Path(sys.executable).samefile(EXE)):
+        upgrade_btn = ttk.Button(buttons, text="Install update", command=upgrade)
+        upgrade_btn.pack(side="left", padx=8)
+        note.set("Already connected. Close the old connector in Task Manager, then click Install update. No key needed.")
     ttk.Button(buttons, text="Remove all connections", command=stop).pack(side="right")
     refresh()
     root.mainloop()
@@ -201,10 +248,33 @@ if __name__ == "__main__":
     ROOT.mkdir(parents=True, exist_ok=True)
     if "--background" in sys.argv:
         background()
+    elif "--worker" in sys.argv:
+        sys.exit(background(worker=True))
     elif "--self-test" in sys.argv:
-        import tkinter
-        test = os.urandom(64)
-        assert protect(protect(test), True) == test
-        tkinter.Tcl()
+        try:
+            import tkinter
+            from nacl.signing import VerifyKey
+            if not VERSION or not SOURCE or (len(sys.argv) > 2 and sys.argv[2:] != [str(VERSION), SOURCE]):
+                sys.exit(1)
+            VerifyKey(PUBLIC_KEY)
+            test = os.urandom(64)
+            assert protect(protect(test), True) == test
+            tkinter.Tcl()
+        except Exception:
+            # No interactive error dialog in the unattended updater or the Windows runner.
+            if os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_TEMP"):
+                import traceback
+                (Path(os.environ["RUNNER_TEMP"]) / "connector-self-test.txt").write_text(traceback.format_exc())
+            sys.exit(1)
     else:
-        window()
+        updates = Updates(ROOT)
+        selected = None
+        if "--settings" not in sys.argv and EXE.exists() and Path(sys.executable).samefile(EXE):
+            selected = updates.installed(updates.current)
+        if selected:
+            try:
+                subprocess.Popen([str(selected), "--settings"], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+            except OSError:
+                window()
+        else:
+            window()

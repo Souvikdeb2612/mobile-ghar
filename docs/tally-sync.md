@@ -10,6 +10,17 @@ Use the shop’s **Windows billing PC** and its normal Windows login. Ask the ca
 
 **What to look for** — Refresh Tally sync. Last contact means the PC reached the dashboard. Synced counts saved invoices. If a normal sale is missing, open **Bills to review** or reopen the connector for its status. A contact timestamp alone does not confirm a bill was imported.
 
+## Updating an existing billing PC
+
+On a PC with an older connector, do this once under the same Windows login.
+
+1. Download the current **Windows connector** from **Imports → Tally sync**. Save it to Downloads.
+2. Wait for the current sync to finish. Close the old window and end the old **MobileGharSync.exe** processes in Task Manager. Closing the window alone leaves sync running.
+3. Run the downloaded file and click **Install update**. This keeps the saved connections and progress, starts the background sync again and needs no new key. If this button is missing, check the Windows login. Leave **Remove all connections** alone.
+4. Keep Tally and the company open. Check the connector status and the dashboard's last contact.
+
+The connector checks after its first sync pass and then about once an hour while running. A dashboard-only change skips the download. A verified update takes effect between passes. Reopen the window to see the new build. If an update check fails, sync continues and retries later. If a new worker exits with an error, the launcher goes back to the previous working build. Tell the developer if the rollback message persists.
+
 ## Business reports
 
 - Admins can open **Dashboard → Business reports**. The shared date and search filters apply to Sales, Finance and Purchases. Select a brand or finance provider to drill down, then select an invoice to see its details.

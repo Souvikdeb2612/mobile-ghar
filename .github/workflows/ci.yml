@@ -74,14 +74,21 @@ jobs:
       - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
+      - run: "python -m pip install --only-binary=:all: -r connector/requirements.txt"
+      - run: node scripts/connector-release.mjs prepare
       - run: python -m unittest discover -s connector -v
-      - run: python -m pip install pyinstaller==6.16.0
-      - run: python -m PyInstaller --onefile --windowed --name MobileGharSync connector/windows.py
+      - run: python -m PyInstaller --onefile --windowed --hidden-import=_cffi_backend --collect-all=nacl --name MobileGharSync connector/windows.py
       - name: Check packaged app and Windows key protection
         run: |
           $app = Start-Process -FilePath .\dist\MobileGharSync.exe -ArgumentList '--self-test' -PassThru -Wait
-          if ($app.ExitCode -ne 0) { throw "Connector smoke test failed" }
+          if ($app.ExitCode -ne 0) {
+            if (Test-Path "$env:RUNNER_TEMP/connector-self-test.txt") { Get-Content "$env:RUNNER_TEMP/connector-self-test.txt" }
+            throw "Connector smoke test failed"
+          }
           Get-FileHash .\dist\MobileGharSync.exe
+          node scripts/connector-release.mjs test dist
+          if ($LASTEXITCODE -ne 0) { throw "Test signing failed" }
+          python connector/check_packaged.py
         timeout-minutes: 2
       - uses: actions/upload-artifact@v7.0.2
         with:
@@ -94,6 +101,7 @@ jobs:
     # Pushes to main and manual runs on main; never pull requests.
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [checks, integration, connector]
+    environment: connector-signing
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -106,6 +114,10 @@ jobs:
         with:
           name: MobileGharSync-Windows
           path: connector/download
+      - name: Sign the packaged Windows release
+        env:
+          CONNECTOR_SIGNING_KEY: ${{ secrets.CONNECTOR_SIGNING_KEY }}
+        run: node scripts/connector-release.mjs sign connector/download
       - uses: docker/setup-buildx-action@v4.4.1
       - uses: docker/login-action@v4.8.0
         with:

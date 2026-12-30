@@ -97,6 +97,14 @@ To deploy automatically, set these in the GitHub repository:
 
 Every push to `main` then also runs `deploy.sh` with the new `sha-` tag. To run the whole pipeline again without a new commit, use Actions → CI and deploy → Run workflow on `main`. To roll back, run `./deploy.sh ghcr.io/<owner>/<repo>:sha-<older>` on the server.
 
+### Windows connector releases
+
+The Windows job embeds the GitHub run ID, a fingerprint of the connector sources and dependencies, and the verification key from `connector/release.pub`. It tests the packaged EXE with a temporary signing key in an isolated Windows profile. For local connector tests install `connector/requirements.txt` in a virtual environment first.
+
+Only the main branch can use the `connector-signing` GitHub environment. Its `CONNECTOR_SIGNING_KEY` secret is the Base64 PKCS#8 Ed25519 private key. The image job signs the tested file's release metadata before building Docker. The key stays out of the image. A mismatched or missing key stops the build. Keep the environment restricted to main. Changing the pinned key requires a coordinated manual launcher upgrade.
+
+The two authenticated GET requests use `/api/tally/sync?connector=manifest` and `?connector=binary`. The installed launcher verifies the signature, file size and hash and runs the new EXE's self-test before switching. The original launcher and the previous working release provide a fallback. To roll back connector behavior deliberately, revert the source and build a new release on main. Older release numbers are ignored. A server-only rollback does not downgrade installed PCs.
+
 ### From the Mac (if Actions is down)
 
 Merge the change into `main`, then on the Mac, with Docker and the dev database running:
