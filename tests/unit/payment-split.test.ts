@@ -3,6 +3,7 @@ import {
   isCustomerLedger,
   journalIssue,
   journalProviders,
+  heldBillForJournal,
   lenderLookup,
   paymentKind,
   splitJournal,
@@ -112,4 +113,14 @@ it("counts a lender once per journal and ignores cash and zero amounts", () => {
   const line = {ledger: "BFL", debit: true, amountPaise: 500};
   expect([...journalProviders([line, {...line, ledger:"Bajaj Finance"}, {...line, ledger:"Cash"}], lenders)]).toEqual(["Bajaj Finance"]);
   expect(journalProviders([{...line, amountPaise:0}], lenders).size).toBe(0);
+});
+
+it("only suggests an unambiguous held bill on the same date in the same company", () => {
+  const bill = {sourceId: 1, date:"2026-12-01", party:"Test Buyer", bill:"TEST",issue:null};
+  const entry = {ledger:"TEST  BUYER", debit:false, amountPaise:500};
+  const journal = {sourceId:1,date:bill.date,entries:[entry]};
+  expect(heldBillForJournal(journal,[bill],lookup)).toBe(bill);
+  expect(heldBillForJournal(journal,[bill,bill],lookup)).toBeUndefined();
+  expect(heldBillForJournal(journal,[{...bill,sourceId:2},{...bill,date:"2026-12-02"}],lookup)).toBeUndefined();
+  expect(heldBillForJournal({...journal,entries:[entry,entry]},[bill],lookup)).toBeUndefined();
 });
