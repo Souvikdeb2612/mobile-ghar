@@ -26,7 +26,7 @@ const paymentColumns = [
   { label: "Pine Labs", key: "pineLabsPaise" },
   { label: "Paid by customer", key: "paidPaise" },
 ] as const;
-const providerColumns = ["Provider", number("Sales financed"), number("Lender contribution"), ...paymentColumns.map(({ label }) => number(label))];
+const providerColumns = ["Provider", number("Linked settlements"), number("Lender contribution"), ...paymentColumns.map(({ label }) => number(label))];
 const settlementColumns = ["Date", "Journal", "Customer", "Bill", "Provider", number("Lender contribution"), ...paymentColumns.map(({ label }) => number(label))];
 
 function FinancePaymentCells({ payments }: { payments: FinancePayments }) {
@@ -176,6 +176,20 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             <h2 id="finance-heading" className="text-xl font-semibold tracking-tight">Finance</h2>
             <p className="text-sm text-muted-foreground">From Tally settlement journals, by journal date. The customer total includes all payment methods.</p>
           </div>
+          {journals.audit.length > 0 && <section className="panel space-y-2 p-4">
+            <h3 className="font-semibold">Tally journal check</h3>
+            <p className="text-sm text-muted-foreground">All saved journals in this date range, before search and brand filters. Each provider counts once per journal. These are not loan approvals. Only linked settlements enter the amounts below.</p>
+            {journals.audit.map(([name, row]) => (
+              <details key={name} className="border-t py-2">
+                <summary className="cursor-pointer text-sm">
+                  <strong>{name}</strong> · {row.total} journals · {row.total - row.review.length} linked · {row.review.length} to review
+                </summary>
+                {row.review.length ? <ul className="mt-2 max-h-64 overflow-auto text-sm">
+                  {row.review.map((item,i) => <li className="border-t py-2" key={i}>{formatPlainDate(item.date)} · Journal {item.voucher} · {item.reason}</li>)}
+                </ul> : <p className="text-sm">All journals linked.</p>}
+              </details>
+            ))}
+          </section>}
           <ReportTable caption="Finance by provider" columns={providerColumns}>
             {journals.groups.map((group) => <tr key={group.lenderId ?? "unknown"}>
               <td>{group.lenderId ? <Link className={linkStyle} href={reportUrl(filter, "finance", { lender: group.lenderId, journalPage: 1 }, "finance-transactions")}>
