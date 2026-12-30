@@ -16,7 +16,32 @@ import { listEmiPlans, listFinanceWithoutPlan, type EmiView } from "@/server/ser
 import { listEntries } from "@/server/services/reference";
 import { requirePermission } from "@/server/session";
 
-export const metadata = { title: "EMIs" };
+export const metadata = { title: "EMI Care" };
+
+const careUrl = "https://mobile-ghar-emi-care.dasbivash55.chatgpt.site/";
+
+function LiveCare() {
+  return (
+    <section aria-label="EMI Care" className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">EMI Care</h1>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/emis?view=week" className={buttonVariants({ variant: "outline" })}>Tally plans</Link>
+          <a href={careUrl} referrerPolicy="no-referrer" className={buttonVariants()}>Open full screen</a>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        If sign-in is blocked or the page stays blank, open full screen and sign in with your EMI Care account.
+      </p>
+      <iframe
+        title="Mobile Ghar EMI Care"
+        src={careUrl}
+        referrerPolicy="no-referrer"
+        className="block h-[calc(100dvh-16rem)] min-h-96 w-full rounded-xl border lg:h-[calc(100dvh-13rem)]"
+      />
+    </section>
+  );
+}
 
 /** "missing": finance purchases with no EMI details yet, such as sales imported from Tally. */
 type View = EmiView | "missing";
@@ -36,6 +61,8 @@ const str = (v: string | string[] | undefined) => (typeof v === "string" && v.tr
 export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
   await requirePermission("view");
   const sp = await searchParams;
+  // Existing filtered and customer links still resolve to the original plans.
+  if (!Object.keys(sp).length) return <LiveCare />;
   const view = VIEWS.find((v) => v.key === sp.view)?.key ?? "week";
   const missing = view === "missing";
   const params = {
