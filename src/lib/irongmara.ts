@@ -18,7 +18,9 @@ export function draftFields(form: FormData) {
      notes.length>500 || (hsn&&!/^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$/.test(hsn)) || !isPlainDate(date)) return null;
   const state=get("state"), pin=get("pin");
   if(state.length>80 || (pin && !/^[1-9][0-9]{5}$/.test(pin))) return null;
-  return {state,pin,name,model,address,mobile,imei,amount,payment,lender,discount,received,notes,hsn,date};
+  const branch=get("branch");
+  if(branch!=="Silchar" && branch!=="Irongmara") return null;
+  return {branch,state,pin,name,model,address,mobile,imei,amount,payment,lender,discount,received,notes,hsn,date};
 }
 export type DraftFields = NonNullable<ReturnType<typeof draftFields>>;
 
