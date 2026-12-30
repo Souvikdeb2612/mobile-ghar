@@ -70,17 +70,71 @@ test("empty authenticated DO batches do not mutate", async () => {
     );
 });
 
-test("January audits are read-only and available from 18:00 IST", async () => {
-  for (const day of ["2027-01-02", "2027-01-05"]) {
-    const audit = (time) => processCare([], {
-      op: "desk",
-      branches: { Silchar: "111", Irongmara: "222" },
-      data: { action: "queue", from: "222", body: "report:" + day },
-    }, new Date(day + "T" + time + "Z"));
+test("Recurring audits are read-only and available from 18:00 IST", async () => {
+  for (const day of [
+    "2027-01-02",
+    "2027-01-05",
+    "2027-02-28",
+    "2028-02-29",
+    "2029-01-01",
+  ]) {
+    const audit = (time) =>
+      processCare(
+        [],
+        {
+          op: "desk",
+          branches: { Silchar: "111", Irongmara: "222" },
+          data: { action: "queue", from: "222", body: "report:" + day },
+        },
+        new Date(day + "T" + time + "Z"),
+      );
     await assert.rejects(audit("12:29"), /Report unavailable/);
     const { reply, writes } = await audit("12:30");
     assert.equal(reply.day, day);
     assert.deepEqual(writes, []);
     assert.deepEqual(Object.keys(reply.totals), ["Silchar", "Irongmara"]);
   }
+});
+
+test("monthly report scopes receipts to the IST day and preserves stage", async () => {
+  const branches = { Silchar: "111", Irongmara: "222" };
+  const audit = (day) =>
+    processCare(
+      [
+        {
+          id: "test",
+          kind: "cases",
+          version: 1,
+          branch: "Silchar",
+          record: {
+            branch: "Silchar",
+            consent: false,
+            jobs: {
+              "test:2027-03:first": {
+                at: "2027-02-26T18:30Z",
+                result: "accepted",
+                id: "sample",
+              },
+              "test:2027-03:final": {
+                at: "2027-02-27T18:30Z",
+                result: "failed",
+              },
+            },
+          },
+        },
+      ],
+      {
+        op: "desk",
+        branches,
+        data: { action: "queue", from: "222", body: "report:" + day },
+      },
+      new Date("2027-03-02T13:00Z"),
+    );
+  const { reply } = await audit("2027-02-27");
+  assert.deepEqual(reply.totals.Silchar, { accepted: 1, failed: 0, held: 0 });
+  assert.equal(reply.receipts[0].month, "2027-03");
+  assert.equal(reply.receipts[0].stage, "first");
+  assert.equal((await audit("2027-02-28")).reply.totals.Silchar.failed, 1);
+  await assert.rejects(audit("2027-02-29"));
+  await assert.rejects(audit("2027-04-01"));
 });
