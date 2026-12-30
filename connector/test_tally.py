@@ -260,6 +260,13 @@ class StockTest(unittest.TestCase):
         self.assertEqual(tally.stock_rows(row, "Demo")[0], dict(name="Model", group="Brand", unit="Nos", qty=2, value=12500.5))
         with self.assertRaises(tally.Problem):
             tally.stock_rows(row, "Other")
+        with self.assertRaises(tally.Problem):
+            tally.stock_rows(row, "Other", single=True)
+        row[0].find("MGCOMPANY").text = ""
+        with self.assertRaises(tally.Problem):
+            tally.stock_rows(row, "Demo")
+        self.assertEqual(tally.stock_rows(row, "Demo", single=True)[0]["qty"], 2)
+        row[0].find("MGCOMPANY").text = "Demo"
         row[0].find("CLOSINGBALANCE").text = "bad"
         with self.assertRaises(tally.Problem):
             tally.stock_rows(row, "Demo")

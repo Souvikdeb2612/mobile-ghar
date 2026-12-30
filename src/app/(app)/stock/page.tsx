@@ -14,9 +14,23 @@ export const metadata = { title: "Stock ledger" };
 type Source = {
   id: number;
   company: string;
+  issue: string | null;
+  checked: Date | null;
+  last: Date | null;
   day: string | null;
   synced: Date | null;
   items: StockItem[] | null;
+};
+const issues: Record<string, string> = {
+  company:
+    "Company could not be verified. Open only the paired company in TallyPrime.",
+  names: "Check for missing or duplicate stock item names in Tally.",
+  units:
+    "Tally returned an unreadable quantity or value. Check the stock units.",
+  empty:
+    "Tally returned no closing balances. Check Stock Summary and export permissions.",
+  upload: "The stock upload failed. Check the billing PC connector status.",
+  export: "The stock export failed. Check TallyPrime on the billing PC.",
 };
 type Line = StockItem & { company: string; brand: string };
 const fmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 4 });
@@ -53,7 +67,7 @@ export default async function Stock({
   const { source, q = "" } = await searchParams;
   const [{ rows }, brands] = await Promise.all([
     getPool().query<Source>(
-      `SELECT s.id,s.company,b.as_of::text AS day,b.synced_at AS synced,b.items FROM tally_sources s LEFT JOIN tally_stock b ON b.source_id=s.id WHERE s.token_hash IS NOT NULL ORDER BY s.company`,
+      `SELECT s.id,s.company,s.last_sync_at AS last,h.checked_at AS checked,h.issue,b.as_of::text AS day,b.synced_at AS synced,b.items FROM tally_sources s LEFT JOIN tally_stock b ON b.source_id=s.id LEFT JOIN tally_stock_health h ON h.source_id=s.id WHERE s.token_hash IS NOT NULL ORDER BY s.company`,
     ),
     reportBrands(getDb()),
   ]);
@@ -132,6 +146,14 @@ export default async function Stock({
               ? "Last sync " + formatDateTime(s.synced)
               : "Waiting for Tally"}{" "}
             {s.synced && s.day !== todayIST() && " · Previous day’s stock"}
+            {s.last &&
+              !s.synced &&
+              " · Billing PC last connected " + formatDateTime(s.last)}
+            {s.issue && s.checked && (!s.synced || s.checked > s.synced) && (
+              <span className="block text-destructive">
+                {formatDateTime(s.checked)} · {issues[s.issue]}
+              </span>
+            )}
           </p>
         ))}
       </div>
@@ -140,7 +162,7 @@ export default async function Stock({
           <h2 className="font-semibold">Waiting for closing stock</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {rows.length
-              ? "Open the paired company in TallyPrime and keep Mobile Ghar Sync running on the billing PC."
+              ? "Keep TallyPrime and Mobile Ghar Sync running on the billing PC. If bills sync but stock stays empty, install the latest Windows connector from Tally sync using Install update."
               : "Connect your billing PC under Tally sync."}
           </p>
         </div>

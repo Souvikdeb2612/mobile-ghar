@@ -54,6 +54,8 @@ describe("Tally connector", () => {
   it("accepts only a complete stock snapshot for the paired company", async () => {
     const stock = [{ name: "Model", group: "Brand", unit: "Nos", qty: 2, value: 12500 }];
     const body = { company, asOf: todayIST(), stock };
+    expect((await POST(request(token, { company, stockIssue: "units" }))).status).toBe(200);
+    expect((await POST(request(token, { company, stockIssue: "invalid" }))).status).toBe(400);
     expect((await POST(request(token, { ...body, company: "Other" }))).status).toBe(400);
     expect((await POST(request(token, { ...body, stock: [...stock, ...stock] }))).status).toBe(400);
     expect(await (await POST(request(token, body))).json()).toEqual({ items: 1 });

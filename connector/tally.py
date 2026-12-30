@@ -322,18 +322,27 @@ def sync_dates(key, company, start, today, progress, checkpoint, send):
     return cursor < recent
 
 
-def stock_rows(nodes, company):
+class StockIssue(Problem):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+
+
+def stock_rows(nodes, company, single=False):
     items, seen = [], set()
     for node in nodes.findall("STOCKITEM"):
         name = value(node, "NAME") or node.get("NAME", "").strip()
-        if not name or name in seen or value(node, "MGCOMPANY") != company:
-            raise Problem("Check stock company and item names.")
+        identity = value(node, "MGCOMPANY")
+        if (identity and identity != company) or (not identity and not single):
+            raise StockIssue("company", "Check the company in Tally. Open only the paired company.")
+        if not name or name in seen:
+            raise StockIssue("names", "Check stock item names.")
         seen.add(name)
         raw = value(node, "CLOSINGBALANCE")
         match = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)(?:\s*([^\d\s][^\d]*))?", (raw or "0").replace(",", ""))
         total = value(node, "CLOSINGVALUE")
         if not match or (total and number(total) is None):
-            raise Problem("Unreadable closing stock. Check Tally units.")
+            raise StockIssue("units", "Unreadable closing stock. Check Tally units.")
         qty = float(match[1])
         if qty or (total and number(total)):
             # Tally commonly represents inventory assets as debits.
@@ -341,14 +350,22 @@ def stock_rows(nodes, company):
                           "unit": value(node, "BASEUNITS") or match[2] or "",
                           "qty": qty, "value": number(total) if total else None})
     if not seen or not any(n.find("CLOSINGBALANCE") is not None for n in nodes.findall("STOCKITEM")):
-        raise Problem("No stock balances returned. Previous stock retained.")
+        raise StockIssue("empty", "No stock balances returned. Previous stock retained.")
     return items
 
 
 def sync_stock(key, company, today):
-    first = date(today.year - int(today.month < 4), 4, 1)
-    stock = stock_rows(query(company, first, today, "stock"), company)
-    result = dashboard(key, {"company": company, "stock": stock, "asOf": today.isoformat()})
+    # A stock collection reports the closing position at the end of the requested day.
+    nodes = query(company, today, today, "stock")
+    single = False
+    if any(not value(n, "MGCOMPANY") for n in nodes.findall("STOCKITEM")):
+        loaded = query().findall("COMPANY")
+        single = len(loaded) == 1 and (value(loaded[0], "NAME") or loaded[0].get("NAME", "").strip()) == company
+    stock = stock_rows(nodes, company, single)
+    try:
+        result = dashboard(key, {"company": company, "stock": stock, "asOf": today.isoformat()})
+    except Problem as exc:
+        raise StockIssue("upload", "Stock upload failed. Check dashboard connection.") from exc
     if result.get("items") != len(stock):
         raise Problem("Stock sync incomplete.")
 
@@ -358,6 +375,16 @@ def sync(key, progress, checkpoint):
     company = config["company"]
     check_company(company)
     start, today = (date.fromisoformat(config[k]) for k in ("startDate", "today"))
+    stock_error = None
+    if config.get("stockBalances") is True:
+        try:
+            sync_stock(key, company, today)
+        except Problem as exc:
+            stock_error = exc
+            try:
+                dashboard(key, {"company": company, "stockIssue": getattr(exc, "code", "export")})
+            except Problem:
+                pass
     catching_up = sync_dates(key, company, start, today, progress, lambda: checkpoint(progress), send_range)
     if config.get("purchaseVouchers") is True:
         purchase_progress = progress.setdefault("purchases", {})
@@ -376,10 +403,7 @@ def sync(key, progress, checkpoint):
         except Problem as exc:
             raise Problem(f"Payment journals: {exc}") from exc
         catching_up = catching_up or journal_pending
-    if config.get("stockBalances") is True:
-        try:
-            sync_stock(key, company, today)
-        except Problem as exc:
-            return f"Bills connected. Stock: {exc}"
+    if stock_error:
+        return f"Bills connected. Stock: {stock_error}"
     return ("Connected. Catching up on older bills." if catching_up
             else "Connected. See Imports → Tally sync for results.")
