@@ -186,3 +186,17 @@ export function journalProviders(entries: JournalLine[], lookup: LenderLookup) {
   }
   return providers;
 }
+
+// A diagnostic link only. Never promote an unverified bill into sales totals.
+export type ReviewBill = {sourceId:number; date:string; party:string|null; bill:string; issue:string|null};
+export function heldBillForJournal(
+  journal: {sourceId:number; date:string; entries:JournalLine[]},
+  receipts: ReviewBill[], lookup:LenderLookup,
+) {
+  const credits = journal.entries.filter(e => !e.debit && e.amountPaise > 0);
+  const credit = credits[0];
+  if (!credit || credits.length !== 1 || !isCustomerLedger(credit.ledger, lookup)) return;
+  const matches = receipts.filter(r => r.sourceId === journal.sourceId && r.date === journal.date &&
+    r.party && ledgerMatchKey(r.party) === ledgerMatchKey(credit.ledger));
+  if (matches.length === 1) return matches[0];
+}
