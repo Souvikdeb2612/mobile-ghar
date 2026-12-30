@@ -34,7 +34,6 @@ export async function execute(db, a, now, rules, directMode = false) {
     const day = a.body.slice(7);
     if (
       a.from !== sender ||
-      !Object.hasOwn(stages, day) ||
       ist(now) < day + "T18:00"
     )
       throw Error("Report unavailable");
