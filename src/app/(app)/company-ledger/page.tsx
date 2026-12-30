@@ -42,7 +42,7 @@ export default async function Ledger(){
  {[r.bought,r.paid,r.pending,r.stock,r.net,r.due].map((n,i)=><td key={i} className={"p-3 tabular-nums "+(i===4&&n!==null&&n<0?"text-destructive font-semibold":"")}>{money(n)}</td>)}
  </tr>)}</tbody></table></div>
  <div className="text-sm text-muted-foreground space-y-1">
- <p>Paid includes supplier debits from Payment vouchers only. The last column shows Tally’s separate closing balance, including earlier dues and adjustments. A negative due is an advance.</p>
+ <p>Star Telecom combines STAR TELE COM and STAR TELECOM (POCO) for reporting only. Paid includes supplier debits from Payment vouchers only. The last column shows Tally’s separate closing balance, including earlier dues and adjustments. A negative due is an advance.</p>
  <p>Stock is estimated from closing values and exact item names with one supplier in synced purchases this year. Opening stock can affect this estimate. Shared or uncertain matches show —. Missing values are excluded.</p>
  <p>Red means stock is below the comparison amount. This is not profit or loss. <Link className="underline" href="/reports?view=purchases">Review purchases</Link></p></div>
  </section>;
