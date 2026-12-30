@@ -1,3 +1,4 @@
+import { stockValue } from "@/lib/stock-value";
 import Link from "next/link";
 import { PageHeader } from "@/components/page";
 import { Input, NativeSelect } from "@/components/ui/input";
@@ -50,13 +51,9 @@ function quantity(items: StockItem[]) {
   );
 }
 function amount(items: StockItem[]) {
-  if (items.some((i) => i.value === null)) return "Incomplete";
-  return formatPaise(
-    items.reduce(
-      (sum, i) => sum + Math.round((i.value ?? 0) * 100) * (i.qty < 0 ? -1 : 1),
-      0,
-    ),
-  );
+  const { paise, missing } = stockValue(items);
+  if (paise === null) return "Unvalued";
+  return formatPaise(paise) + (missing ? " *" : "");
 }
 export default async function Stock({
   searchParams,
@@ -100,6 +97,7 @@ export default async function Stock({
     list.push(i);
     groups.set(i.brand, list);
   }
+  const missing = items.filter(i => i.value === null);
   const ready = selected.some((s) => s.synced);
   return (
     <>
@@ -177,7 +175,7 @@ export default async function Stock({
           <div className="mb-5 grid gap-3 sm:grid-cols-2">
             {[
               ["Quantity", quantity(items)],
-              ["Stock value", amount(items)],
+              [missing.length ? "Stock value (partial)" : "Total stock value", amount(items)],
             ].map(([label, n]) => (
               <div className="panel p-4" key={label}>
                 <div className="text-sm text-muted-foreground">{label}</div>
@@ -187,11 +185,22 @@ export default async function Stock({
               </div>
             ))}
           </div>
-          {items.some((i) => i.value === null) && (
-            <p className="mb-3 text-sm">
-              Tally did not return a value for every item. Incomplete totals are
-              hidden.
-            </p>
+          {missing.length > 0 && (
+            <details className="panel mb-4 p-4 text-sm">
+              <summary className="cursor-pointer font-semibold">
+                * {missing.length} items without a Tally value ({quantity(missing)}) · View items
+              </summary>
+              <p className="my-2 text-muted-foreground">
+                Quantities include these balances. Starred values exclude them.
+                Check the stock entries in TallyPrime and sync again.
+              </p>
+              {missing.map(i => (
+                <div className="flex justify-between gap-3 border-t py-2" key={JSON.stringify([i.company,i.name])}>
+                  <span>{i.brand} · {i.name} · {i.company}</span>
+                  <span className="shrink-0">{quantity([i])}</span>
+                </div>
+              ))}
+            </details>
           )}
           <div className="panel divide-y">
             <div className="grid grid-cols-[1fr_25%_33%] gap-1 p-3 text-xs font-medium text-muted-foreground">
