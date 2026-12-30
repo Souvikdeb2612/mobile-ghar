@@ -1,6 +1,9 @@
 import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "@/app/api/tally/sync/route";
 import { todayIST } from "@/lib/dates";
 import { auditLog, customers, lenders, purchases, tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers, vouchers } from "@/server/db/schema";
@@ -37,6 +40,10 @@ function request(key: string, body?: unknown) {
     headers: { authorization: "Bearer " + key, "content-type": "application/json" },
   });
 }
+function releaseFile(key: string, part: string) {
+  return GET(new Request("https://example.invalid/api/tally/sync?connector=" + encodeURIComponent(part),
+    { headers: { authorization: "Bearer " + key } }));
+}
 async function send(...sales: unknown[]) {
   const response = await POST(request(token, { company, sales }));
   expect(response.status).toBe(200);
@@ -44,6 +51,29 @@ async function send(...sales: unknown[]) {
 }
 
 describe("Tally connector", () => {
+  it("serves only the two release files to paired connectors without caching them", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "mg-update-"));
+    const folder = path.join(root, "connector", "download");
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    try {
+      expect((await releaseFile("bad", "manifest")).status).toBe(401);
+      expect((await releaseFile(token, "../.env")).status).toBe(400);
+      expect((await releaseFile(token, "manifest")).status).toBe(503);
+      await mkdir(folder, { recursive: true });
+      await writeFile(path.join(folder, "release.json"), '{"version":12}');
+      await writeFile(path.join(folder, "MobileGharSync.exe"), Buffer.from([77, 90, 0, 255]));
+      const manifest = await releaseFile(token, "manifest");
+      expect(await manifest.json()).toEqual({ version: 12 });
+      const binary = await releaseFile(token, "binary");
+      expect(binary.headers.get("cache-control")).toBe("private, no-store");
+      expect(binary.headers.get("content-type")).toBe("application/octet-stream");
+      expect([...new Uint8Array(await binary.arrayBuffer())]).toEqual([77, 90, 0, 255]);
+    } finally {
+      cwd.mockRestore();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("scopes keys, forbids staff pairing, rejects malformed payloads and never stores raw keys", async () => {
     await expect(pairCompany(t.db, t.staff, "Other", start)).rejects.toThrow();
     await expect(pairCompany(t.db, t.admin, "demo", start)).rejects.toThrow();
@@ -161,6 +191,7 @@ describe("Tally connector", () => {
   it("revokes immediately and preserves company history across re-pairing", async () => {
     const [source] = await t.db.select().from(tallySources);
     await changeKey(t.db, t.admin, source!.id, true);
+    expect((await releaseFile(token, "binary")).status).toBe(401);
     expect((await POST(request(token, { company, sales: [] }))).status).toBe(401);
     token = (await changeKey(t.db, t.admin, source!.id, false))!;
     expect(await send(invoice)).toMatchObject({ unchanged: 1 });

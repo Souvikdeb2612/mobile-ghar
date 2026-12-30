@@ -37,3 +37,6 @@ next-env.d.ts
 # Windows connector build outputs
 connector/__pycache__/
 connector/download/*.exe
+
+connector/build_info.py
+connector/download/release.json

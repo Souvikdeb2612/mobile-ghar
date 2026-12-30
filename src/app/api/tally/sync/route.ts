@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { todayIST } from "@/lib/dates";
 import { getDb } from "@/server/db";
 import { UserError } from "@/server/errors";
@@ -9,6 +11,21 @@ const unauthorized = () => reply({ error: "Invalid or revoked key" }, 401);
 export async function GET(request: Request) {
   const source = await authenticate(getDb(), request.headers.get("authorization"));
   if (!source) return unauthorized();
+  const part = new URL(request.url).searchParams.get("connector");
+  if (part !== null) {
+    if (part !== "manifest" && part !== "binary") return reply({ error: "Unknown release file" }, 400);
+    const folder = path.join(process.cwd(), "connector", "download");
+    try {
+      const file = part === "manifest" ? await readFile(path.join(folder, "release.json"))
+        : await readFile(path.join(folder, "MobileGharSync.exe"));
+      return new Response(new Uint8Array(file), { headers: {
+        "Cache-Control": "private, no-store",
+        "Content-Type": part === "manifest" ? "application/json" : "application/octet-stream",
+      } });
+    } catch {
+      return reply({ error: "Release unavailable" }, 503);
+    }
+  }
   // The connector reads everything from one date; sales and journals before the sales date are dropped on arrival.
   return reply({ company: source.company, startDate: source.purchaseStartDate, today: todayIST(), purchaseVouchers: true, journalVouchers: true });
 }
