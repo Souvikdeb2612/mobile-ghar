@@ -120,6 +120,13 @@
       "when": 1798650000000,
       "tag": "0016_tally_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798651000000,
+      "tag": "0017_stock_health",
+      "breakpoints": true
     }
   ]
 }

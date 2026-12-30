@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   }
   try {
     const { payload, skipped } = dropBackfill(source, JSON.parse(Buffer.concat(chunks).toString("utf8")));
-    if (payload && typeof payload === "object" && "stock" in payload) {
+    if (payload && typeof payload === "object" && ("stock" in payload || "stockIssue" in payload)) {
       const result = await storeStock(db, source, payload);
       return result ? reply(result) : unauthorized();
     }

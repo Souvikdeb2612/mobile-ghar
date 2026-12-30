@@ -23,6 +23,26 @@ export async function storeStock(
   source: { id: number; company: string; tokenHash: string | null },
   payload: unknown,
 ) {
+  const issue = z
+    .strictObject({
+      company: z.literal(source.company),
+      stockIssue: z.enum([
+        "company",
+        "names",
+        "units",
+        "empty",
+        "upload",
+        "export",
+      ]),
+    })
+    .safeParse(payload);
+  if (issue.success) {
+    const saved =
+      await db.execute(sql`INSERT INTO tally_stock_health(source_id,issue)
+      SELECT id,${issue.data.stockIssue} FROM tally_sources WHERE id=${source.id} AND company=${source.company} AND token_hash=${source.tokenHash} FOR UPDATE
+      ON CONFLICT(source_id) DO UPDATE SET issue=excluded.issue, checked_at=now() RETURNING source_id`);
+    return saved.rowCount ? { received: true } : null;
+  }
   const parsed = snapshot.safeParse(payload);
   if (
     !parsed.success ||
