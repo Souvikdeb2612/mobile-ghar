@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Boxes,
   CalendarClock,
   ChevronRight,
   FlaskConical,
@@ -25,7 +26,7 @@ import { cn } from "@/lib/utils";
 import { NAV_ITEMS, type NavItem } from "./nav-items";
 import { SearchBox } from "./search-box";
 
-const ICONS: Record<NavItem["icon"], LucideIcon> = { LayoutDashboard, Users, CalendarClock, Gift, MessageCircle, History, Upload, Settings, ChartNoAxesCombined };
+const ICONS: Record<NavItem["icon"], LucideIcon> = { LayoutDashboard, Users, CalendarClock, Gift, MessageCircle, History, Upload, Settings, ChartNoAxesCombined, Boxes };
 
 function isActive(pathname: string, href: string) {
   if (href === "/customers" && pathname.startsWith("/purchases/")) return true;

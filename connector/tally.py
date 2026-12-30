@@ -61,6 +61,12 @@ def export_xml(company=None, first=None, last=None, kind="sales"):
         name = "MGLoadedCompanies"
         fields = "<TYPE>Company</TYPE><NATIVEMETHOD>Name</NATIVEMETHOD>"
         formula = ""
+    elif kind == "stock":
+        name, formula = "MGStock", ""
+        options = f"""<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY>
+<SVFROMDATE TYPE="Date">{first:%Y%m%d}</SVFROMDATE><SVTODATE TYPE="Date">{last:%Y%m%d}</SVTODATE>"""
+        fields = """<TYPE>StockItem</TYPE><NATIVEMETHOD>Name, Parent, BaseUnits, ClosingBalance, ClosingValue</NATIVEMETHOD>
+<COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE>"""
     else:
         name, method = KINDS[kind]
         options = f"""<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY>
@@ -316,6 +322,37 @@ def sync_dates(key, company, start, today, progress, checkpoint, send):
     return cursor < recent
 
 
+def stock_rows(nodes, company):
+    items, seen = [], set()
+    for node in nodes.findall("STOCKITEM"):
+        name = value(node, "NAME") or node.get("NAME", "").strip()
+        if not name or name in seen or value(node, "MGCOMPANY") != company:
+            raise Problem("Check stock company and item names.")
+        seen.add(name)
+        raw = value(node, "CLOSINGBALANCE")
+        match = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)(?:\s*([^\d\s][^\d]*))?", (raw or "0").replace(",", ""))
+        total = value(node, "CLOSINGVALUE")
+        if not match or (total and number(total) is None):
+            raise Problem("Unreadable closing stock. Check Tally units.")
+        qty = float(match[1])
+        if qty or (total and number(total)):
+            # Tally commonly represents inventory assets as debits.
+            items.append({"name": name, "group": value(node, "PARENT"),
+                          "unit": value(node, "BASEUNITS") or match[2] or "",
+                          "qty": qty, "value": number(total) if total else None})
+    if not seen or not any(n.find("CLOSINGBALANCE") is not None for n in nodes.findall("STOCKITEM")):
+        raise Problem("No stock balances returned. Previous stock retained.")
+    return items
+
+
+def sync_stock(key, company, today):
+    first = date(today.year - int(today.month < 4), 4, 1)
+    stock = stock_rows(query(company, first, today, "stock"), company)
+    result = dashboard(key, {"company": company, "stock": stock, "asOf": today.isoformat()})
+    if result.get("items") != len(stock):
+        raise Problem("Stock sync incomplete.")
+
+
 def sync(key, progress, checkpoint):
     config = dashboard(key)
     company = config["company"]
@@ -339,5 +376,10 @@ def sync(key, progress, checkpoint):
         except Problem as exc:
             raise Problem(f"Payment journals: {exc}") from exc
         catching_up = catching_up or journal_pending
+    if config.get("stockBalances") is True:
+        try:
+            sync_stock(key, company, today)
+        except Problem as exc:
+            return f"Bills connected. Stock: {exc}"
     return ("Connected. Catching up on older bills." if catching_up
             else "Connected. See Imports → Tally sync for results.")

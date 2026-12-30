@@ -250,3 +250,16 @@ class ConnectorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class StockTest(unittest.TestCase):
+    def test_stock(self):
+        request = ET.fromstring(tally.export_xml("Demo & Co", DAY, DAY, "stock"))
+        self.assertEqual(request.findtext(".//SVCURRENTCOMPANY"), "Demo & Co")
+        self.assertEqual(request.findtext(".//TYPE", ""), "Collection")
+        row = ET.fromstring('<COLLECTION><STOCKITEM NAME="Model"><MGCOMPANY>Demo</MGCOMPANY><PARENT>Brand</PARENT><CLOSINGBALANCE>2 Nos</CLOSINGBALANCE><CLOSINGVALUE>-12,500.50</CLOSINGVALUE></STOCKITEM></COLLECTION>')
+        self.assertEqual(tally.stock_rows(row, "Demo")[0], dict(name="Model", group="Brand", unit="Nos", qty=2, value=12500.5))
+        with self.assertRaises(tally.Problem):
+            tally.stock_rows(row, "Other")
+        row[0].find("CLOSINGBALANCE").text = "bad"
+        with self.assertRaises(tally.Problem):
+            tally.stock_rows(row, "Demo")

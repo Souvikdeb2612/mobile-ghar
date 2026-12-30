@@ -113,6 +113,13 @@
       "when": 1798646000000,
       "tag": "0015_native_emi_care",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1798650000000,
+      "tag": "0016_tally_stock",
+      "breakpoints": true
     }
   ]
 }
