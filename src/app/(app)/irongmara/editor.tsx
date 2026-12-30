@@ -1,5 +1,6 @@
 "use client";
-import {useState} from "react";
+import {useState,useEffect} from "react";
+import {seriesStatus} from "./series";
 import {findParty} from "./party";
 import {searchPhones,type PhoneOption} from "@/lib/billing-stock";
 import Link from "next/link";
@@ -9,8 +10,24 @@ import {formatPaise,paiseToInput,parseRupeesToPaise} from "@/lib/money";
 import type {DraftFields} from "@/lib/irongmara";
 
 export default function Editor({stock,id,revision,initial:d,today,save}:{stock:{phones:PhoneOption[];id?:number;day?:string;issue:boolean};id:string;revision:number;initial?:DraftFields;today:string;save:(f:FormData)=>Promise<void>}) {
+ const [branch,changeBranch]=useState(d?(d.branch??"Irongmara"):"");
  const [preview,setPreview]=useState(false);
  const [v,set]=useState({state:d?.state??"",pin:d?.pin??"",name:d?.name??"",mobile:d?.mobile??"",address:d?.address??"",date:d?.date??today,hsn:d?.hsn??"",model:d?.model??"",imei:d?.imei??"",amount:d?paiseToInput(d.amount):"",discount:d?paiseToInput(d.discount):"",received:d?paiseToInput(d.received):"",payment:d?.payment??"",lender:d?.lender??"",notes:d?.notes??""});
+ const [series,showSeries]=useState("");
+ const date=v.date;
+ useEffect(()=>{
+   let active=true;
+   async function refresh(){
+     try{
+       const label=await seriesStatus(branch,date);
+       if(active) showSeries(label);
+     }catch{if(active) showSeries("Sync unavailable · No number issued");}
+   }
+   if(!branch || !date) return;
+   void refresh();
+   const timer=setInterval(()=>{if(!document.hidden) void refresh();},60000);
+   return ()=>{active=false;clearInterval(timer);};
+ },[branch,date]);
  const [busy,setBusy]=useState(false);
  const [result,show]=useState<Awaited<ReturnType<typeof findParty>>|"error">();
  const [party,choose]=useState("");
@@ -30,9 +47,17 @@ export default function Editor({stock,id,revision,initial:d,today,save}:{stock:{
     <div><h2 className="font-semibold">Sales invoice · Draft</h2><p className="text-xs text-muted-foreground">No tax invoice, stock movement or Tally posting</p></div>
     <div className="flex items-center gap-3">{d&&<Link href="/irongmara">Cancel</Link>}
     <Button type="button" variant="outline" onClick={()=>setPreview(!preview)}>{preview?"Edit":"Preview"}</Button>
-    <Button disabled={!selected || invalid || !party || busy} type="submit">Save draft</Button></div>
+    <Button disabled={!branch || !selected || invalid || !party || busy} type="submit">Save draft</Button></div>
    </div>
    <input type="hidden" name="id" value={id}/><input type="hidden" name="revision" value={revision}/>
+   <input type="hidden" name="branch" value={branch}/>
+   <div className="flex flex-wrap items-center gap-2 border-b p-4">
+     <strong className="mr-2">{d?"Branch":"Choose branch"}</strong>
+     {["Silchar","Irongmara"].map(b=><Button key={b} type="button" aria-pressed={branch===b}
+       disabled={!!d && branch!==b} variant={branch===b?"default":"outline"}
+       onClick={()=>{if(branch!==b){showSeries("");changeBranch(b);}}}>{b}</Button>)}
+     <span className="text-sm" role="status">{branch?(series||"Checking synced bills…"):""}</span>
+   </div>
    <div hidden={preview} className="divide-y">
     <div className="grid md:grid-cols-[3fr_2fr]">
       <div className="grid gap-3 p-4 sm:grid-cols-2">
@@ -60,8 +85,9 @@ export default function Editor({stock,id,revision,initial:d,today,save}:{stock:{
         <Label>PIN code<Input {...bind("pin")} readOnly={!party} inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6}/></Label>
       </div>
       <div className="space-y-3 border-t p-4 md:border-t-0 md:border-l"><h3 className="font-semibold">Invoice details</h3>
-        <Label>Series starts at<Input value="MG/IR/0001" readOnly/></Label>
-        <Label>Draft date<Input type="date" {...bind("date")} required/></Label>
+        <Label>Bill series<Input value={branch==="Silchar"?"MG/SIL/":branch==="Irongmara"?"MG/IR/":"Choose branch above"} readOnly/></Label>
+        <p className="text-xs text-muted-foreground">No bill number reserved. Synced data can lag behind Tally.</p>
+        <Label>Draft date<Input type="date" {...bind("date")} onChange={e=>{showSeries("");bind("date").onChange(e);}} required/></Label>
       </div>
     </div>
     <div className="bg-muted/25 p-4"><h3 className="mb-3 font-semibold">Phone · Qty 1</h3>
@@ -105,7 +131,7 @@ export default function Editor({stock,id,revision,initial:d,today,save}:{stock:{
     </div>
    </div>
    {preview&&<article className="space-y-4 p-6">
-     <h3 className="font-semibold">Draft · {v.date} · Not a tax invoice</h3>
+     <h3 className="font-semibold">MOBILE GHAR · {branch||"Choose branch"} · Draft · {v.date} · Not a tax invoice</h3>
      <p>{v.name} · {v.mobile}<br/>{v.address} {v.state} {v.pin}</p>
      <p>1 × {v.model} · IMEI {v.imei} · HSN {v.hsn||"—"}</p>
      <p>{formatPaise(price)} less {formatPaise(price-total)} discount</p>
