@@ -1,3 +1,4 @@
+import { stockCategory, stockTabs } from "@/lib/stock-category";
 import { stockValue } from "@/lib/stock-value";
 import Link from "next/link";
 import { PageHeader } from "@/components/page";
@@ -58,10 +59,11 @@ function amount(items: StockItem[]) {
 export default async function Stock({
   searchParams,
 }: {
-  searchParams: Promise<{ source?: string; q?: string }>;
+  searchParams: Promise<{ source?: string; q?: string; category?: string }>;
 }) {
   await requirePermission("viewReports");
-  const { source, q = "" } = await searchParams;
+  const { source, q = "", category } = await searchParams;
+  const tab = category === "all" || category === "accessories" || category === "other" ? category : "phones";
   const [{ rows }, brands] = await Promise.all([
     getPool().query<Source>(
       `SELECT s.id,s.company,s.last_sync_at AS last,h.checked_at AS checked,h.issue,b.as_of::text AS day,b.synced_at AS synced,b.items FROM tally_sources s LEFT JOIN tally_stock b ON b.source_id=s.id LEFT JOIN tally_stock_health h ON h.source_id=s.id WHERE s.token_hash IS NOT NULL ORDER BY s.company`,
@@ -71,7 +73,7 @@ export default async function Stock({
   const selected = rows.filter((s) => !source || String(s.id) === source);
   const matcher = brandMatcher(brands);
   const names = new Map(brands.map((b) => [b.id, b.name]));
-  const items: Line[] = selected
+  const results: Line[] = selected
     .flatMap((s) =>
       (s.items ?? []).map((i) => {
         const id =
@@ -91,6 +93,7 @@ export default async function Stock({
         t.toLowerCase().includes(q.trim().toLowerCase()),
       ),
     );
+  const items = results.filter(i => tab === "all" || stockCategory(i) === tab);
   const groups = new Map<string, Line[]>();
   for (const i of items) {
     const list = groups.get(i.brand) ?? [];
@@ -110,7 +113,17 @@ export default async function Stock({
           </Link>
         }
       />
+      <nav aria-label="Stock category" className="mb-4 flex flex-wrap gap-2">
+        {Object.entries(stockTabs).map(([key, label]) => (
+          <Link key={key} href={{pathname:"/stock",query:{source,q,category:key}}}
+            aria-current={key === tab ? "page" : undefined}
+            className={"rounded-lg border px-3 py-2 text-sm font-semibold " + (key === tab ? "bg-primary text-primary-foreground" : "bg-background")}>
+            {label}
+          </Link>
+        ))}
+      </nav>
       <form className="mb-4 flex flex-wrap items-center gap-2">
+        <input type="hidden" name="category" value={tab} />
         <NativeSelect
           name="source"
           aria-label="Tally company"
@@ -174,7 +187,7 @@ export default async function Stock({
           )}
           <div className="mb-5 grid gap-3 sm:grid-cols-2">
             {[
-              ["Quantity", quantity(items)],
+              [stockTabs[tab] + " · Quantity", quantity(items)],
               [missing.length ? "Stock value (partial)" : "Total stock value", amount(items)],
             ].map(([label, n]) => (
               <div className="panel p-4" key={label}>
