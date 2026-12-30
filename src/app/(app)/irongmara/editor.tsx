@@ -1,5 +1,6 @@
 "use client";
 import {useState} from "react";
+import {findParty} from "./party";
 import Link from "next/link";
 import {Input,Label,NativeSelect,Textarea} from "@/components/ui/input";
 import {Button} from "@/components/ui/button";
@@ -8,7 +9,14 @@ import type {DraftFields} from "@/lib/irongmara";
 
 export default function Editor({id,revision,initial:d,today,save}:{id:string;revision:number;initial?:DraftFields;today:string;save:(f:FormData)=>Promise<void>}) {
  const [preview,setPreview]=useState(false);
- const [v,set]=useState({name:d?.name??"",mobile:d?.mobile??"",address:d?.address??"",date:d?.date??today,hsn:d?.hsn??"",model:d?.model??"",imei:d?.imei??"",amount:d?paiseToInput(d.amount):"",discount:d?paiseToInput(d.discount):"",received:d?paiseToInput(d.received):"",payment:d?.payment??"",lender:d?.lender??"",notes:d?.notes??""});
+ const [v,set]=useState({state:d?.state??"",pin:d?.pin??"",name:d?.name??"",mobile:d?.mobile??"",address:d?.address??"",date:d?.date??today,hsn:d?.hsn??"",model:d?.model??"",imei:d?.imei??"",amount:d?paiseToInput(d.amount):"",discount:d?paiseToInput(d.discount):"",received:d?paiseToInput(d.received):"",payment:d?.payment??"",lender:d?.lender??"",notes:d?.notes??""});
+ const [busy,setBusy]=useState(false);
+ const [result,show]=useState<Awaited<ReturnType<typeof findParty>>|"error">();
+ const [party,choose]=useState("");
+ async function check() {
+   setBusy(true);
+   try {show(await findParty(v.mobile));} catch {show("error");} finally {setBusy(false);}
+ }
  const bind=(key:keyof typeof v)=>({name:key,value:v[key],onChange:(e:{target:{value:string}})=>set({...v,[key]:e.target.value})});
  const price=parseRupeesToPaise(v.amount)??0, total=price-(parseRupeesToPaise(v.discount)??0),balance=total-(parseRupeesToPaise(v.received)??0);
  const invalid=balance<0 || total<=0;
@@ -18,16 +26,34 @@ export default function Editor({id,revision,initial:d,today,save}:{id:string;rev
     <div><h2 className="font-semibold">Sales invoice · Draft</h2><p className="text-xs text-muted-foreground">No tax invoice, stock movement or Tally posting</p></div>
     <div className="flex items-center gap-3">{d&&<Link href="/irongmara">Cancel</Link>}
     <Button type="button" variant="outline" onClick={()=>setPreview(!preview)}>{preview?"Edit":"Preview"}</Button>
-    <Button disabled={invalid} type="submit">Save draft</Button></div>
+    <Button disabled={invalid || !party || busy} type="submit">Save draft</Button></div>
    </div>
    <input type="hidden" name="id" value={id}/><input type="hidden" name="revision" value={revision}/>
    <div hidden={preview} className="divide-y">
     <div className="grid md:grid-cols-[3fr_2fr]">
       <div className="grid gap-3 p-4 sm:grid-cols-2">
-        <h3 className="font-semibold sm:col-span-2">Bill to</h3>
-        <Label>Customer name<Input {...bind("name")} maxLength={150} required/></Label>
-        <Label>Mobile<Input {...bind("mobile")} type="tel" required/></Label>
-        <Label className="sm:col-span-2">Address<Input {...bind("address")} maxLength={500}/></Label>
+        <h3 className="font-semibold sm:col-span-2">Party A/c · Bill to</h3>
+        <input type="hidden" name="party" value={party}/>
+        <Label>Mobile<Input name="mobile" type="tel" required readOnly={busy} value={v.mobile}
+          onChange={e=>{set({...v,mobile:e.target.value,name:"",address:"",state:"",pin:""});show(undefined);choose("");}}/></Label>
+        <Button className="self-end" type="button" variant="outline" disabled={busy || !v.mobile || !!party} onClick={check}>{busy?"Checking…":party?"Party selected":"Find party"}</Button>
+        <div role="status" className="sm:col-span-2 text-sm">
+          {!result && "Check the mobile number before saving. Only the draft will change."}
+          {result==="error" && "Lookup failed. Try again."}
+          {result && result!=="error" && <>
+            {result.kind==="invalid" && "Enter a valid Indian mobile number."}
+            {result.kind==="review" && "Shared, alternate or archived number. Check Customers before continuing."}
+            {result.kind==="existing" && (!party ?
+              <Button type="button" onClick={()=>{choose(String(result.id));set({...v,name:result.name||v.name,address:d?.mobile===v.mobile?v.address:result.address});}}>Use existing party · {result.name||v.mobile}</Button> : "Existing customer · Changes stay in this draft.")}
+            {result.kind==="new" && (!party ?
+              <Button type="button" onClick={()=>choose("new")}>+ New party · Draft only</Button> : "Proposed ledger · Sundry Debtors · Verify in Tally before posting")}
+          </>}
+        </div>
+        <Label>Customer name<Input {...bind("name")} readOnly={!party || !!(result && result!=="error" && result.kind==="existing" && result.name.trim())} maxLength={150} required/></Label>
+
+        <Label className="sm:col-span-2">Address<Input {...bind("address")} readOnly={!party} maxLength={500}/></Label>
+        <Label>State / UT<Input {...bind("state")} readOnly={!party} maxLength={80}/></Label>
+        <Label>PIN code<Input {...bind("pin")} readOnly={!party} inputMode="numeric" pattern="[1-9][0-9]{5}" maxLength={6}/></Label>
       </div>
       <div className="space-y-3 border-t p-4 md:border-t-0 md:border-l"><h3 className="font-semibold">Invoice details</h3>
         <Label>Series starts at<Input value="MG/IR/0001" readOnly/></Label>
@@ -58,7 +84,7 @@ export default function Editor({id,revision,initial:d,today,save}:{id:string;rev
    </div>
    {preview&&<article className="space-y-4 p-6">
      <h3 className="font-semibold">Draft · {v.date} · Not a tax invoice</h3>
-     <p>{v.name} · {v.mobile}<br/>{v.address}</p>
+     <p>{v.name} · {v.mobile}<br/>{v.address} {v.state} {v.pin}</p>
      <p>1 × {v.model} · IMEI {v.imei} · HSN {v.hsn||"—"}</p>
      <p>{formatPaise(price)} less {formatPaise(price-total)} discount</p>
      <p className="border-t pt-4 font-semibold">Total {formatPaise(total)} · Received {formatPaise(total-balance)} · Balance {formatPaise(balance)}</p>
