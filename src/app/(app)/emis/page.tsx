@@ -1,4 +1,4 @@
-import { redirect } from "next/navigation";
+import Care from "./care";
 import { Search } from "lucide-react";
 import Form from "next/form";
 import Link from "next/link";
@@ -19,7 +19,7 @@ import { requirePermission } from "@/server/session";
 
 export const metadata = { title: "EMI Care" };
 
-const careUrl = "https://mobile-ghar-emi-care.dasbivash55.chatgpt.site/";
+const careUrl = "/emis";
 
 /** "missing": finance purchases with no EMI details yet, such as sales imported from Tally. */
 type View = EmiView | "missing";
@@ -40,8 +40,7 @@ export default async function EmisPage({ searchParams }: PageProps<"/emis">) {
   await requirePermission("view");
   const sp = await searchParams;
   // Existing filtered and customer links still resolve to the original plans.
-  // Private sign-in requires a top-level browser context. An embedded login is blocked.
-  if (!Object.keys(sp).length) redirect(careUrl);
+  if (!sp.view && !sp.q && !sp.lender && !sp.dueFrom && !sp.dueTo) return <Care />;
   const view = VIEWS.find((v) => v.key === sp.view)?.key ?? "week";
   const missing = view === "missing";
   const params = {

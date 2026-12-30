@@ -1,3 +1,4 @@
+import { refresh, transaction } from "../care/core";
 /** Registers job handlers and schedules (times are Asia/Kolkata). */
 import { SHOP_TIME_ZONE } from "@/lib/dates";
 import { getDb } from "../db";
@@ -25,6 +26,7 @@ export async function startWorker(): Promise<void> {
   });
   await boss.work(QUEUES.reminders, { pollingIntervalSeconds: 30 }, async () => {
     const run = await scheduleReminders(db);
+    await transaction(refresh);
     if (run.first || run.second) await enqueue(QUEUES.dispatch);
   });
   await boss.work(QUEUES.expireVouchers, { pollingIntervalSeconds: 60 }, async () => {
