@@ -221,24 +221,33 @@ export function rules(branchSenders, excluded) {
   // A daily report groups reservations by original branch. Provider receipts are
   // matched separately by actual sender and message ID, never inferred from acceptance.
   function dailyReport(rows, day) {
-    if (day !== "2027-01-02" && !Object.hasOwn(stages, day)) throw Error("Invalid report date");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < "2026-12-30")
+      throw Error("Invalid report date");
     const now = new Date(day + "T05:00Z");
+    if (!Number.isFinite(+now) || ist(now).slice(0, 10) !== day)
+      throw Error("Invalid report date");
     const totals = Object.fromEntries(
       Object.keys(branchSenders).map((b) => [
         b,
         { accepted: 0, failed: 0, held: 0 },
       ]),
     );
+    const unreserved = Object.fromEntries(
+      Object.keys(totals).map((b) => [b, 0]),
+    );
     const receipts = [];
     for (const x of rows) {
-      for (const j of Object.values(x.jobs || {})) {
+      for (const [key, j] of Object.entries(x.jobs || {})) {
         if (!j.at || ist(new Date(j.at)).slice(0, 10) !== day) continue;
         const branch = j.branch || x.branch,
           t = totals[branch];
         if (!t) continue;
         if (j.result === "accepted") {
           t.accepted++;
+          const [month, stage] = key.split(":").slice(-2);
           receipts.push({
+            month,
+            stage,
             branch,
             from: j.from || branchSenders[branch],
             phone: j.phone,
@@ -255,10 +264,12 @@ export function rules(branchSenders, excluded) {
           branchSenders[x.branch],
           templates.map((t) => ({ ...t, status: "APPROVED" })),
         )
-      )
+      ) {
         totals[x.branch].held++;
+        unreserved[x.branch]++;
+      }
     }
-    return { day, totals, receipts };
+    return { day, totals, receipts, unreserved };
   }
 
   return {
