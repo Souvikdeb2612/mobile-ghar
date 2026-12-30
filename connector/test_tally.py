@@ -295,3 +295,18 @@ class StockTest(unittest.TestCase):
                 (root / (name+".key")).touch()
                 (root / (name+".name")).write_text(name)
             self.assertEqual(windows.sync_paired_stock(root), "A: Unavailable\nB: synced 4 stock items.")
+
+class SupplierPosition(unittest.TestCase):
+    def test_only_export(self):
+        for kind in ("payments", "creditors"):
+            xml = ET.fromstring(tally.export_xml("A&B", DAY, DAY, kind))
+            self.assertEqual(xml.findtext("./HEADER/TALLYREQUEST"), "Export")
+    def test_signed_balances(self):
+        ledgers = ET.fromstring('<C><LEDGER NAME="A"><MGCOMPANY>Shop</MGCOMPANY><CLOSINGBALANCE>-10</CLOSINGBALANCE><MGDEBIT>Yes</MGDEBIT></LEDGER></C>')
+        self.assertEqual(tally.creditor_rows(ledgers, "Shop")["A"]["due"], -1000)
+        with self.assertRaises(tally.Problem):
+            tally.creditor_rows(ledgers, "Other")
+    def test_payment_only(self):
+        v = ET.fromstring(XML.replace("&#4;", "").replace("<GUID>", "<MGCOMPANY>Shop</MGCOMPANY><GUID>")).find(".//COLLECTION")
+        self.assertEqual(tally.payment_totals(v,"Shop",DAY,DAY,{"Cash"}),{"Cash":1850000})
+        self.assertEqual(tally.payment_totals(v,"Shop",DAY,DAY,{"Other"}),{})

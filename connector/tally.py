@@ -2,6 +2,7 @@
 import http.client
 import json
 import re
+import time
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from xml.sax.saxutils import escape
@@ -51,6 +52,7 @@ KINDS = {
     # collection name, voucher type test
     "sales": ("MGSales", "IsSales"),
     "purchases": ("MGPurchases", "IsPurchase"),
+    "payments": ("MGPayments", "IsPayment"),
     "journals": ("MGJournals", "IsJournal"),
 }
 
@@ -61,6 +63,14 @@ def export_xml(company=None, first=None, last=None, kind="sales"):
         name = "MGLoadedCompanies"
         fields = "<TYPE>Company</TYPE><NATIVEMETHOD>Name</NATIVEMETHOD>"
         formula = ""
+    elif kind == "creditors":
+        name = "MGCreditors"
+        options = f"""<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY>
+<SVFROMDATE TYPE="Date">{first:%Y%m%d}</SVFROMDATE><SVTODATE TYPE="Date">{last:%Y%m%d}</SVTODATE>"""
+        fields = """<TYPE>Ledger</TYPE><NATIVEMETHOD>Name, ClosingBalance</NATIVEMETHOD>
+<COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE><COMPUTE>MGDebit : $$IsDr:$ClosingBalance</COMPUTE>
+<FILTER>MGCreditorOnly</FILTER>"""
+        formula = '<SYSTEM TYPE="Formulae" NAME="MGCreditorOnly">$$IsLedOfGrp:$Name:$$GroupSundryCreditors</SYSTEM>'
     elif kind == "stock":
         name, formula = "MGStock", ""
         options = f"""<SVCURRENTCOMPANY>{escape(company)}</SVCURRENTCOMPANY>
@@ -74,6 +84,10 @@ def export_xml(company=None, first=None, last=None, kind="sales"):
         fields = """<TYPE>Voucher</TYPE>
 <NATIVEMETHOD>*, AllInventoryEntries.*, InventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</NATIVEMETHOD>
 <NATIVEMETHOD>AllInventoryEntries.BatchAllocations.*, InventoryEntries.BatchAllocations.*</NATIVEMETHOD>
+<COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE><FILTER>MGVoucherFilter</FILTER>"""
+        if kind == "payments":
+            fields = """<TYPE>Voucher</TYPE>
+<NATIVEMETHOD>GUID, AlterID, Date, IsOptional, IsCancelled, AllLedgerEntries.LedgerName, AllLedgerEntries.Amount, AllLedgerEntries.IsDeemedPositive</NATIVEMETHOD>
 <COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE><FILTER>MGVoucherFilter</FILTER>"""
         if kind == "purchases":
             fields += """
@@ -421,7 +435,69 @@ def sync(key, progress, checkpoint):
         except Problem as exc:
             raise Problem(f"Payment journals: {exc}") from exc
         catching_up = catching_up or journal_pending
+    # Bound the full-year payment read to once per hour per company.
+    elapsed = time.time() - progress.get("lastPosition", 0)
+    if config.get("supplierPosition") and not stock_error and (
+            progress.get("positionDay") != today.isoformat() or elapsed >= 3600 or elapsed < 0):
+        try:
+            sync_position(key, company, today)
+            progress["lastPosition"] = time.time()
+            progress["positionDay"] = today.isoformat()
+            checkpoint(progress)
+        except (Problem, ValueError, OverflowError):
+            return "Bills connected. Supplier balances unavailable. Check Tally export."
     if stock_error:
         return f"Bills connected. Stock: {stock_error}"
     return ("Connected. Catching up on older bills." if catching_up
             else "Connected. See Imports → Tally sync for results.")
+
+
+def creditor_rows(nodes, company):
+    rows = {}
+    for ledger in nodes.findall("LEDGER"):
+        name = value(ledger, "NAME") or ledger.get("NAME", "").strip()
+        if not name or name in rows or value(ledger, "MGCOMPANY") != company:
+            raise Problem("Check supplier company and names.")
+        raw = value(ledger, "CLOSINGBALANCE")
+        amount = number(raw)
+        dr = value(ledger, "MGDEBIT").lower()
+        if amount is None or dr not in ("yes", "true", "1", "no", "false", "0"):
+            continue
+        debit = dr in ("yes", "true", "1")
+        rows[name] = {"name": name, "due": round(amount*100) * (-1 if debit else 1), "paid": None}
+    if not rows:
+        raise Problem("No creditor balances available.")
+    return rows
+
+
+def payment_totals(nodes, company, first, today, creditors):
+    totals, seen = {}, set()
+    for v, detail, _, _items in voucher_rows(nodes, company, first, today):
+        if value(v, "MGCOMPANY") != company or detail["guid"] in seen:
+            raise Problem("Check payment voucher identity.")
+        seen.add(detail["guid"])
+        if detail["cancelled"]:
+            continue
+        lines = v.findall("ALLLEDGERENTRIES.LIST") or v.findall("LEDGERENTRIES.LIST")
+        if not lines:
+            raise Problem("Missing payment entries.")
+        for line in lines:
+            ledger = value(line, "LEDGERNAME")
+            amount = number(value(line, "AMOUNT"))
+            if not ledger or amount is None:
+                raise Problem("Incomplete payment voucher.")
+            if ledger in creditors and journal_entry(line)["debit"]:
+                totals[ledger] = totals.get(ledger, 0) + round(amount*100)
+    return totals
+
+
+def sync_position(key, company, today):
+    first = date(today.year - int(today.month < 4), 4, 1)
+    rows = creditor_rows(query(company, first, today, "creditors"), company)
+    try:
+        totals = payment_totals(query(company, first, today, "payments"), company, first, today, rows)
+        for name, row in rows.items():
+            row["paid"] = totals.get(name, 0)
+    except Problem:
+        pass  # retain independently verified closing balances
+    dashboard(key, {"company": company, "supplierPosition": list(rows.values()), "asOf": today.isoformat()})
