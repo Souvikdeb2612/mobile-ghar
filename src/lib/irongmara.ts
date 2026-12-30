@@ -16,6 +16,16 @@ export function draftFields(form: FormData) {
   const notes=get("notes"), hsn=get("hsn"), date=get("date");
   if(discount===null || received===null || discount>=amount || received>amount-discount ||
      notes.length>500 || (hsn&&!/^(?:[0-9]{4}|[0-9]{6}|[0-9]{8})$/.test(hsn)) || !isPlainDate(date)) return null;
-  return {name,model,address,mobile,imei,amount,payment,lender,discount,received,notes,hsn,date};
+  const state=get("state"), pin=get("pin");
+  if(state.length>80 || (pin && !/^[1-9][0-9]{5}$/.test(pin))) return null;
+  return {state,pin,name,model,address,mobile,imei,amount,payment,lender,discount,received,notes,hsn,date};
 }
 export type DraftFields = NonNullable<ReturnType<typeof draftFields>>;
+
+type PartyRow = {id:number; name:string|null; mobile:string; address:string|null; archived_at:Date|null};
+export function identifyParty(mobile:string, rows:PartyRow[]) {
+  if (!rows.length) return {kind:"new" as const};
+  const row=rows[0]!;
+  if(rows.length!==1 || row.archived_at || row.mobile!==mobile) return {kind:"review" as const};
+  return {kind:"existing" as const,id:row.id,name:row.name??"",address:row.address??""};
+}

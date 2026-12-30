@@ -6,6 +6,7 @@ import { requirePermission } from "@/server/session";
 import { draftFields, type DraftFields } from "@/lib/irongmara";
 import { formatPaise } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
+import {findParty} from "./party";
 import Editor from "./editor";
 import { todayIST } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,7 @@ import { PageHeader } from "@/components/page";
 
 type Draft = {id:string; revision:number; details:DraftFields; saved_at:Date};
 const messages = {
+  party:"Check the party again. Shared, alternate or archived numbers need review.",
   saved:"Draft saved. No invoice issued.",
   discarded:"Draft discarded. No stock changes.",
   invalid:"Check the customer, mobile, model, valid 15-digit IMEI, price, discount, HSN and payment. Finance requires a lender.",
@@ -26,6 +28,14 @@ async function save(form:FormData) {
   const discard=form.get("mode")==="discard";
   const fields=draftFields(form);
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) || !Number.isSafeInteger(rev) || rev<0 || (!discard&&!fields)) redirect("/irongmara?status=invalid");
+  if(fields && !discard) {
+    const party=await findParty(fields.mobile);
+    if(party.kind==="review" || party.kind==="invalid" ||
+      form.get("party")!==(party.kind==="existing"?String(party.id):"new") ||
+      (party.kind==="existing" && party.name.trim() && party.name.trim()!==fields.name))
+      redirect("/irongmara?status=party");
+    Object.assign(fields,{partyKind:party.kind,customerId:party.kind==="existing"?party.id:null});
+  }
   const db=getPool();
   let saved=false;
   try {

@@ -21,3 +21,17 @@ it("rejects excess collection after discount",()=>{
  const f=form(); f.set("discount","100");f.set("received","12000");
  expect(draftFields(f)).toBeNull();
 });
+
+import { identifyParty } from "@/lib/irongmara";
+it("offers a draft party only for an unknown number and hides ambiguous data",()=>{
+ const mobile="+919876543210", row={id:7,mobile,name:"Example",address:"Demo",archived_at:null};
+ expect(identifyParty(mobile,[])).toEqual({kind:"new"});
+ expect(identifyParty(mobile,[row])).toEqual({kind:"existing",id:7,name:"Example",address:"Demo"});
+ for(const rows of [[row,row],[{...row,archived_at:new Date()}],[{...row,mobile:"+919876543211"}]])
+   expect(identifyParty(mobile,rows)).toEqual({kind:"review"});
+});
+it("checks optional mailing fields",()=>{
+ const f=form(); f.set("state","Assam"); f.set("pin","788001");
+ expect(draftFields(f)).toMatchObject({state:"Assam",pin:"788001"});
+ f.set("pin","012345"); expect(draftFields(f)).toBeNull();
+});
