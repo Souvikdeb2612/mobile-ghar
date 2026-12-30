@@ -1,4 +1,4 @@
-import { stockCategory, stockTabs } from "@/lib/stock-category";
+import { stockVisible, stockTabs } from "@/lib/stock-category";
 import { stockValue } from "@/lib/stock-value";
 import Link from "next/link";
 import { PageHeader } from "@/components/page";
@@ -63,7 +63,7 @@ export default async function Stock({
 }) {
   await requirePermission("viewReports");
   const { source, q = "", category } = await searchParams;
-  const tab = category === "all" || category === "accessories" || category === "other" ? category : "phones";
+  const tab = category === "parts" || category === "negative" || category === "all" || category === "accessories" || category === "other" ? category : "phones";
   const [{ rows }, brands] = await Promise.all([
     getPool().query<Source>(
       `SELECT s.id,s.company,s.last_sync_at AS last,h.checked_at AS checked,h.issue,b.as_of::text AS day,b.synced_at AS synced,b.items FROM tally_sources s LEFT JOIN tally_stock b ON b.source_id=s.id LEFT JOIN tally_stock_health h ON h.source_id=s.id WHERE s.token_hash IS NOT NULL ORDER BY s.company`,
@@ -93,7 +93,7 @@ export default async function Stock({
         t.toLowerCase().includes(q.trim().toLowerCase()),
       ),
     );
-  const items = results.filter(i => tab === "all" || stockCategory(i) === tab);
+  const items = results.filter(i => stockVisible(i, tab));
   const groups = new Map<string, Line[]>();
   for (const i of items) {
     const list = groups.get(i.brand) ?? [];
@@ -258,7 +258,7 @@ export default async function Stock({
             )}
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            Negative balances reduce totals. Unmatched brands appear under their
+            Only positive Tally balances count as available. Check negative entries against bills in Tally. Unmatched brands appear under their
             Tally group.
           </p>
         </>
