@@ -270,3 +270,28 @@ class StockTest(unittest.TestCase):
         row[0].find("CLOSINGBALANCE").text = "bad"
         with self.assertRaises(tally.Problem):
             tally.stock_rows(row, "Demo")
+
+    @patch("tally.query")
+    @patch("tally.check_company")
+    @patch("tally.dashboard")
+    def test_direct_stock_does_not_run_vouchers(self, dashboard, check, query):
+        dashboard.side_effect = [{"company": "Demo", "today": "2026-11-06", "stockBalances": True}, {"items": 1}]
+        query.return_value = ET.fromstring('<COLLECTION><STOCKITEM NAME="Phone"><MGCOMPANY>Demo</MGCOMPANY><CLOSINGBALANCE>4 PCS</CLOSINGBALANCE><CLOSINGVALUE>-10000</CLOSINGVALUE></STOCKITEM></COLLECTION>')
+        self.assertEqual(tally.stock_only("demo"), 1)
+        check.assert_called_once_with("Demo")
+        query.assert_called_once_with("Demo", DAY, DAY, "stock")
+        sent = dashboard.call_args.args[1]
+        self.assertEqual(set(sent), {"company", "asOf", "stock"})
+        self.assertEqual(sent["stock"][0]["qty"], 4)
+        self.assertEqual(sent["stock"][0]["value"], 10000)
+
+    def test_each_saved_company_has_a_result(self):
+        import tempfile
+        from pathlib import Path
+        import windows
+        with tempfile.TemporaryDirectory() as tmp, patch.object(windows, "protect", return_value=b"fake"), patch.object(windows, "stock_only", side_effect=[tally.Problem("Unavailable"), 4]):
+            root = Path(tmp)
+            for name in ("A","B"):
+                (root / (name+".key")).touch()
+                (root / (name+".name")).write_text(name)
+            self.assertEqual(windows.sync_paired_stock(root), "A: Unavailable\nB: synced 4 stock items.")

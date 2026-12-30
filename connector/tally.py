@@ -367,7 +367,29 @@ def sync_stock(key, company, today):
     except Problem as exc:
         raise StockIssue("upload", "Stock upload failed. Check dashboard connection.") from exc
     if result.get("items") != len(stock):
-        raise Problem("Stock sync incomplete.")
+        raise StockIssue("upload", "Stock sync incomplete.")
+    return len(stock)
+
+
+def stock_attempt(key, company, today):
+    try:
+        return sync_stock(key, company, today)
+    except Problem as exc:
+        try:
+            dashboard(key, {"company": company, "stockIssue": getattr(exc, "code", "export")})
+        except Problem:
+            pass
+        raise
+
+
+def stock_only(key):
+    # Run from the open application even when a different worker holds runner.lock.
+    config = dashboard(key)
+    company = config["company"]
+    if config.get("stockBalances") is not True:
+        raise Problem("Dashboard does not support stock sync.")
+    check_company(company)
+    return stock_attempt(key, company, date.fromisoformat(config["today"]))
 
 
 def sync(key, progress, checkpoint):
@@ -378,13 +400,9 @@ def sync(key, progress, checkpoint):
     stock_error = None
     if config.get("stockBalances") is True:
         try:
-            sync_stock(key, company, today)
+            stock_attempt(key, company, today)
         except Problem as exc:
             stock_error = exc
-            try:
-                dashboard(key, {"company": company, "stockIssue": getattr(exc, "code", "export")})
-            except Problem:
-                pass
     catching_up = sync_dates(key, company, start, today, progress, lambda: checkpoint(progress), send_range)
     if config.get("purchaseVouchers") is True:
         purchase_progress = progress.setdefault("purchases", {})
