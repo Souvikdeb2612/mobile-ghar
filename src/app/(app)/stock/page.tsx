@@ -165,7 +165,7 @@ export default async function Stock({
               ? "On the billing PC, keep TallyPrime open. Run the latest connector with the same Windows login and choose Sync stock now. Then refresh this page."
               : "Connect your billing PC under Tally sync."}
           </p>
-          {rows.length>0 && <a className="mt-4 inline-block text-sm font-semibold text-primary underline" href="/imports/tally/download">Download Windows connector</a>}
+          {rows.length>0 && <a className="mt-4 inline-block text-sm font-semibold text-primary underline" download href="/imports/tally/download">Download Windows connector</a>}
         </div>
       ) : (
         <>
