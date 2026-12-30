@@ -162,10 +162,10 @@ export default async function Stock({
           <h2 className="font-semibold">Waiting for closing stock</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {rows.length
-              ? "On the billing PC, keep TallyPrime open. Run the latest connector with the same Windows login and choose Sync stock now. Then refresh this page."
+              ? "On the Windows billing PC, open TallyPrime and run MobileGharStock.exe under the usual billing login. Stock sync starts automatically for paired companies. Refresh this page when it finishes."
               : "Connect your billing PC under Tally sync."}
           </p>
-          {rows.length>0 && <a className="mt-4 inline-block text-sm font-semibold text-primary underline" download href="/imports/tally/download">Download Windows connector</a>}
+          {rows.length>0 && <a className="mt-4 inline-block rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground" download href="/imports/tally/download?stock=1">Download MobileGharStock.exe for Windows</a>}
         </div>
       ) : (
         <>

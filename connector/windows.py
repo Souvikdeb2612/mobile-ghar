@@ -179,6 +179,22 @@ def window():
     frame = ttk.Frame(root, padding=22)
     frame.pack(fill="both", expand=True)
     ttk.Label(frame, text=APP, font=("Segoe UI", 17, "bold")).pack(anchor="w")
+    stock_result = queue.Queue()
+    stock_note = tk.StringVar()
+    def run_stock():
+        if stock_button.instate(["disabled"]):
+            return
+        stock_button.configure(state="disabled")
+        stock_note.set("Reading closing stock from TallyPrime…")
+        threading.Thread(target=lambda: stock_result.put(sync_paired_stock(ROOT)), daemon=True).start()
+
+    stock_button = ttk.Button(frame, text="Sync stock now", command=run_stock)
+    stock_button.pack(anchor="w", pady=6)
+    ttk.Label(frame, textvariable=stock_note, wraplength=490).pack(anchor="w")
+    ttk.Label(frame, text=f"Windows stock connector · Build {VERSION}").pack(anchor="w")
+    if Path(sys.executable).name.lower().startswith("mobilegharstock"):
+        root.after(250, run_stock)
+
     ttk.Label(frame, text="Open the shop company in TallyPrime on this PC. Keep port 9000 local.\n"
               "Paste a key from Imports → Tally sync for each company.").pack(anchor="w", pady=10)
     key = ttk.Entry(frame, show="*", width=66)
@@ -194,18 +210,6 @@ def window():
     ttk.Label(frame, textvariable=update_note, wraplength=490).pack(anchor="w", pady=4)
     ttk.Label(frame, text="Connect enables sync now and at Windows sign-in, every 5 minutes.\n"
               "You can close this window. Leave Tally and the company open.").pack(anchor="w")
-
-    stock_result = queue.Queue()
-    stock_note = tk.StringVar()
-    def run_stock():
-        stock_button.configure(state="disabled")
-        stock_note.set("Reading closing stock from TallyPrime…")
-        threading.Thread(target=lambda: stock_result.put(sync_paired_stock(ROOT)), daemon=True).start()
-
-    stock_button = ttk.Button(frame, text="Sync stock now", command=run_stock)
-    stock_button.pack(anchor="w", pady=6)
-    ttk.Label(frame, textvariable=stock_note, wraplength=490).pack(anchor="w")
-    ttk.Label(frame, text=f"Open connector build {VERSION}").pack(anchor="w")
 
     def work(token):
         try:
@@ -264,7 +268,7 @@ def window():
 
     connect_btn = ttk.Button(buttons, text="Connect", command=connect)
     connect_btn.pack(side="left")
-    sync_btn = ttk.Button(buttons, text="Sync now", command=launch)
+    sync_btn = ttk.Button(buttons, text="Sync bills", command=launch)
     sync_btn.pack(side="left", padx=8)
     if ("--settings" not in sys.argv and getattr(sys, "frozen", False) and list(ROOT.glob("*.key"))
             and EXE.exists() and not Path(sys.executable).samefile(EXE)):
