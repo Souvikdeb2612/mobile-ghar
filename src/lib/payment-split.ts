@@ -171,3 +171,18 @@ export function paidByMethod({ paidBy, paidPaise }: Pick<SplitTotals, "paidBy" |
   const sum = (kind: PaymentKind) => paidBy.reduce((n, p) => n + (p.kind === kind ? p.amountPaise : 0), 0);
   return { cashPaise: sum("cash"), upiPaise: sum("upi"), pineLabsPaise: sum("pine_labs"), paidPaise };
 }
+
+/** Count a provider only once per journal, even with multiple instalment lines. */
+export function journalProviders(entries: JournalLine[], lookup: LenderLookup) {
+  const providers = new Set<string>();
+  for (const line of entries) {
+    if (!line.amountPaise) continue;
+    const payment = paymentKind(line.ledger, lookup);
+    if (payment.lenderId !== null) {
+      providers.add(lookup.nameById.get(payment.lenderId) ?? line.ledger);
+    } else if (payment.kind === "unknown_finance") {
+      providers.add("Unmapped · " + line.ledger);
+    }
+  }
+  return providers;
+}
