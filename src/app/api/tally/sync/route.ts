@@ -3,6 +3,7 @@ import path from "node:path";
 import { todayIST } from "@/lib/dates";
 import { getDb } from "@/server/db";
 import { UserError } from "@/server/errors";
+import { storeStock } from "@/server/tally/stock";
 import { authenticate, batch, dropBackfill, receive } from "@/server/tally/sync";
 
 const reply = (data: object, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
     }
   }
   // The connector reads everything from one date; sales and journals before the sales date are dropped on arrival.
-  return reply({ company: source.company, startDate: source.purchaseStartDate, today: todayIST(), purchaseVouchers: true, journalVouchers: true });
+  return reply({ company: source.company, startDate: source.purchaseStartDate, today: todayIST(), purchaseVouchers: true, journalVouchers: true, stockBalances: true });
 }
 
 export async function POST(request: Request) {
@@ -52,6 +53,10 @@ export async function POST(request: Request) {
   }
   try {
     const { payload, skipped } = dropBackfill(source, JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    if (payload && typeof payload === "object" && "stock" in payload) {
+      const result = await storeStock(db, source, payload);
+      return result ? reply(result) : unauthorized();
+    }
     const input = batch.safeParse(payload);
     if (!input.success) return reply({ error: "Invalid invoice data" }, 400);
     const result = await receive(db, source, input.data);

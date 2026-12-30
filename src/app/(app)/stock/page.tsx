@@ -1,0 +1,223 @@
+import Link from "next/link";
+import { PageHeader } from "@/components/page";
+import { Input, NativeSelect } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { formatDateTime, todayIST } from "@/lib/dates";
+import { brandMatcher, findBrandInText } from "@/lib/list-match";
+import { formatPaise } from "@/lib/money";
+import { getDb, getPool } from "@/server/db";
+import { reportBrands } from "@/server/services/reports";
+import { requirePermission } from "@/server/session";
+import type { StockItem } from "@/server/tally/stock";
+
+export const metadata = { title: "Stock ledger" };
+type Source = {
+  id: number;
+  company: string;
+  day: string | null;
+  synced: Date | null;
+  items: StockItem[] | null;
+};
+type Line = StockItem & { company: string; brand: string };
+const fmt = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 4 });
+function quantity(items: StockItem[]) {
+  const units = new Map<string, number>();
+  for (const i of items) {
+    const unit = /^(pcs?|pieces?|nos?|units?|numbers?|ea|each)\.?$/i.test(
+      i.unit.trim(),
+    )
+      ? "pcs"
+      : i.unit.trim() || "units";
+    units.set(unit, (units.get(unit) ?? 0) + i.qty);
+  }
+  return (
+    Array.from(units, ([unit, n]) => fmt.format(n) + " " + unit).join(" · ") ||
+    "0 pcs"
+  );
+}
+function amount(items: StockItem[]) {
+  if (items.some((i) => i.value === null)) return "Incomplete";
+  return formatPaise(
+    items.reduce(
+      (sum, i) => sum + Math.round((i.value ?? 0) * 100) * (i.qty < 0 ? -1 : 1),
+      0,
+    ),
+  );
+}
+export default async function Stock({
+  searchParams,
+}: {
+  searchParams: Promise<{ source?: string; q?: string }>;
+}) {
+  await requirePermission("viewReports");
+  const { source, q = "" } = await searchParams;
+  const [{ rows }, brands] = await Promise.all([
+    getPool().query<Source>(
+      `SELECT s.id,s.company,b.as_of::text AS day,b.synced_at AS synced,b.items FROM tally_sources s LEFT JOIN tally_stock b ON b.source_id=s.id WHERE s.token_hash IS NOT NULL ORDER BY s.company`,
+    ),
+    reportBrands(getDb()),
+  ]);
+  const selected = rows.filter((s) => !source || String(s.id) === source);
+  const matcher = brandMatcher(brands);
+  const names = new Map(brands.map((b) => [b.id, b.name]));
+  const items: Line[] = selected
+    .flatMap((s) =>
+      (s.items ?? []).map((i) => {
+        const id =
+          findBrandInText(i.name, matcher) ?? findBrandInText(i.group, matcher);
+        return {
+          ...i,
+          company: s.company,
+          brand:
+            id === null
+              ? "Group · " + (i.group || "Unassigned")
+              : names.get(id)!,
+        };
+      }),
+    )
+    .filter((i) =>
+      [i.brand, i.group, i.name, i.company].some((t) =>
+        t.toLowerCase().includes(q.trim().toLowerCase()),
+      ),
+    );
+  const groups = new Map<string, Line[]>();
+  for (const i of items) {
+    const list = groups.get(i.brand) ?? [];
+    list.push(i);
+    groups.set(i.brand, list);
+  }
+  const ready = selected.some((s) => s.synced);
+  return (
+    <>
+      <PageHeader
+        title="Stock ledger"
+        description="Closing stock from Tally · Select a brand to see its items."
+        actions={
+          <Link className="font-semibold text-primary" href="/imports/tally">
+            Tally sync
+          </Link>
+        }
+      />
+      <form className="mb-4 flex flex-wrap items-center gap-2">
+        <NativeSelect
+          name="source"
+          aria-label="Tally company"
+          defaultValue={source ?? ""}
+          className="max-w-full"
+        >
+          <option value="">All companies</option>
+          {rows.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.company}
+            </option>
+          ))}
+        </NativeSelect>
+        <Input
+          name="q"
+          aria-label="Search stock"
+          className="min-w-40 flex-1"
+          placeholder="Brand, group or model"
+          defaultValue={q}
+        />
+        <Button>Search</Button>
+        <Link className="text-sm text-primary" href="/stock">
+          Reset
+        </Link>
+      </form>
+      <div className="mb-5 space-y-1 text-sm text-muted-foreground">
+        {selected.map((s) => (
+          <p key={s.id}>
+            {s.company} ·{" "}
+            {s.synced
+              ? "Last sync " + formatDateTime(s.synced)
+              : "Waiting for Tally"}{" "}
+            {s.synced && s.day !== todayIST() && " · Previous day’s stock"}
+          </p>
+        ))}
+      </div>
+      {!ready ? (
+        <div className="panel p-6">
+          <h2 className="font-semibold">Waiting for closing stock</h2>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {rows.length
+              ? "Open the paired company in TallyPrime and keep Mobile Ghar Sync running on the billing PC."
+              : "Connect your billing PC under Tally sync."}
+          </p>
+        </div>
+      ) : (
+        <>
+          {selected.some((s) => !s.synced) && (
+            <p className="mb-3 text-sm">
+              Totals include synced companies only.
+            </p>
+          )}
+          <div className="mb-5 grid gap-3 sm:grid-cols-2">
+            {[
+              ["Quantity", quantity(items)],
+              ["Stock value", amount(items)],
+            ].map(([label, n]) => (
+              <div className="panel p-4" key={label}>
+                <div className="text-sm text-muted-foreground">{label}</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums">
+                  {n}
+                </div>
+              </div>
+            ))}
+          </div>
+          {items.some((i) => i.value === null) && (
+            <p className="mb-3 text-sm">
+              Tally did not return a value for every item. Incomplete totals are
+              hidden.
+            </p>
+          )}
+          <div className="panel divide-y">
+            <div className="grid grid-cols-[1fr_25%_33%] gap-1 p-3 text-xs font-medium text-muted-foreground">
+              <span>Brand / group</span>
+              <span className="text-right">Quantity</span>
+              <span className="text-right">Stock value</span>
+            </div>
+            {[...groups]
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([brand, list]) => (
+                <details key={brand}>
+                  <summary className="grid cursor-pointer grid-cols-[1fr_25%_33%] gap-1 p-3 text-sm font-semibold tabular-nums hover:bg-accent [overflow-wrap:anywhere]">
+                    <span>› {brand}</span>
+                    <span className="text-right">{quantity(list)}</span>
+                    <span className="text-right">{amount(list)}</span>
+                  </summary>
+                  {list
+                    .sort((a, b) => a.name.localeCompare(b.name))
+                    .map((i) => (
+                      <div
+                        className="border-t bg-muted/30 px-4 py-3 text-sm"
+                        key={JSON.stringify([i.company, i.name])}
+                      >
+                        <div className="font-medium">{i.name}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {i.company} · {i.group}
+                        </div>
+                        <div className="mt-1 flex justify-between tabular-nums">
+                          <span>{quantity([i])}</span>
+                          <span>
+                            {i.value === null
+                              ? "Value unavailable"
+                              : amount([i])}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                </details>
+              ))}
+            {!items.length && (
+              <p className="p-5 text-sm">No matching stock items.</p>
+            )}
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            Negative balances reduce totals. Unmatched brands appear under their
+            Tally group.
+          </p>
+        </>
+      )}
+    </>
+  );
+}
