@@ -69,3 +69,18 @@ test("empty authenticated DO batches do not mutate", async () => {
       [],
     );
 });
+
+test("January audits are read-only and available from 18:00 IST", async () => {
+  for (const day of ["2027-01-02", "2027-01-05"]) {
+    const audit = (time) => processCare([], {
+      op: "desk",
+      branches: { Silchar: "111", Irongmara: "222" },
+      data: { action: "queue", from: "222", body: "report:" + day },
+    }, new Date(day + "T" + time + "Z"));
+    await assert.rejects(audit("12:29"), /Report unavailable/);
+    const { reply, writes } = await audit("12:30");
+    assert.equal(reply.day, day);
+    assert.deepEqual(writes, []);
+    assert.deepEqual(Object.keys(reply.totals), ["Silchar", "Irongmara"]);
+  }
+});
