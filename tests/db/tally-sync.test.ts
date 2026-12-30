@@ -232,6 +232,19 @@ describe("Tally connector", () => {
     expect(await t.db.select().from(customers).where(eq(customers.mobile, "+919000070006"))).toHaveLength(0);
   });
 
+  it("recovers a collection ledger without treating a card or UPI account as a lender", async () => {
+    const sale = { ...invoice, guid: "collection-ledger", billNo: "T/collection", ledger: "UPI Debtor",
+      buyer: "Test Collection", address: "Mobile: 900.007.0191", items: [{ ...invoice.items[0], imeis: [fakeImei()] }] };
+    expect(await send(sale)).toMatchObject({ saved: 1 });
+    expect(await send(sale)).toMatchObject({ unchanged: 1 });
+    expect(await t.db.select().from(purchases).where(eq(purchases.billNo, "T/COLLECTION")))
+      .toMatchObject([{ paymentType: "cash", lenderId: null }]);
+    const other = { ...sale, guid: "unknown-lender", billNo: "T/unknown", ledger: "New Finance (Debtor)",
+      items: [{ ...sale.items[0], imeis: [fakeImei()] }] };
+    expect(await send(other)).toMatchObject({ review: 1 });
+    expect((await t.db.select().from(tallyReceipts).where(eq(tallyReceipts.guid, other.guid)))[0]?.issue).toContain("lender aliases");
+  });
+
   it("leaves bills in review for payment ledgers, uncertain ownership and invalid ledger mobiles", async () => {
     await t.db.update(lenders).set({ aliases: ["Collection Partner"] }).where(eq(lenders.id, t.lenderId));
     const cases = [

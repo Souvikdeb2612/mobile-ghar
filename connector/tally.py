@@ -69,6 +69,10 @@ def export_xml(company=None, first=None, last=None, kind="sales"):
 <NATIVEMETHOD>*, AllInventoryEntries.*, InventoryEntries.*, AllLedgerEntries.*, LedgerEntries.*</NATIVEMETHOD>
 <NATIVEMETHOD>AllInventoryEntries.BatchAllocations.*, InventoryEntries.BatchAllocations.*</NATIVEMETHOD>
 <COMPUTE>MGCompany : ##SVCurrentCompany</COMPUTE><FILTER>MGVoucherFilter</FILTER>"""
+        if kind == "purchases":
+            fields += """
+<NATIVEMETHOD>AllLedgerEntries.InventoryAllocations.*, LedgerEntries.InventoryAllocations.*</NATIVEMETHOD>
+<NATIVEMETHOD>AllLedgerEntries.InventoryAllocations.BatchAllocations.*, LedgerEntries.InventoryAllocations.BatchAllocations.*</NATIVEMETHOD>"""
         if kind == "sales":
             fields += """
 <COMPUTE>MGPartyIsDebtor : $$IsLedOfGrp:$PartyLedgerName:$$GroupSundryDebtors</COMPUTE>
@@ -212,12 +216,32 @@ def supplier_item(item):
     return row
 
 
+def supplier_lines(voucher):
+    """Pick one representation of stock. A blank XML list can mask another view."""
+    def has_data(node):
+        # Do not discard malformed values, batch evidence, or a partial stock line.
+        return any(value(node, field) for field in ("STOCKITEMNAME", "BILLEDQTY", "ACTUALQTY", "AMOUNT", "RATE")) \
+            or any(value(batch, "BATCHNAME", "AMOUNT", "BILLEDQTY", "ACTUALQTY")
+                   for batch in node.findall("BATCHALLOCATIONS.LIST")) \
+            or bool(item_from_xml(node)["imeis"])
+
+    # A voucher may expose the very same lines under both the voucher and its ledgers.
+    # Never concatenate these lists, or use the ledger amount as an inventory value.
+    for path in ("ALLINVENTORYENTRIES.LIST", "INVENTORYENTRIES.LIST",
+                 "ALLLEDGERENTRIES.LIST/INVENTORYALLOCATIONS.LIST",
+                 "LEDGERENTRIES.LIST/INVENTORYALLOCATIONS.LIST"):
+        rows = [node for node in voucher.findall(path) if has_data(node)]
+        if rows:
+            return [supplier_item(node) for node in rows]
+    return []
+
+
 def read_supplier_purchases(result, company, first, last):
     return [
         {**details, "voucherNo": value(v, "VOUCHERNUMBER"),
          "supplierReference": value(v, "REFERENCE"), "supplier": ledger,
-         "items": [supplier_item(item) for item in items]}
-        for v, details, ledger, items in voucher_rows(result, company, first, last)
+         "items": supplier_lines(v)}
+        for v, details, ledger, _items in voucher_rows(result, company, first, last)
     ]
 
 
