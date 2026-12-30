@@ -4,6 +4,7 @@ import { PageHeader, Pagination, withParams } from "@/components/page";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { diffDays, formatDateTime, formatPlainDate, todayIST } from "@/lib/dates";
+import { supplierReviewReason } from "@/lib/supplier-review";
 import { getDb } from "@/server/db";
 import { tallyJournals, tallyReceipts, tallySources, tallySupplierVouchers } from "@/server/db/schema";
 import { requirePermission } from "@/server/session";
@@ -33,21 +34,27 @@ export default async function TallyPage({ searchParams }: PageProps<"/imports/ta
     const purchaseScope = eq(tallySupplierVouchers.sourceId, source.id);
     const journalScope = eq(tallyJournals.sourceId, source.id);
     const forReview = { id: source.id, startDate: source.start };
-    const [totals, groups, purchaseTotals, purchaseIssues, journalTotals, journalIssues] = await Promise.all([
+    const showingPurchases = str(sp.supplier) === String(source.id);
+    const [totals, groups, purchaseTotals, journalTotals, journalIssues] = await Promise.all([
       db.select({ status: tallyReceipts.status, n: count() }).from(tallyReceipts)
         .where(scope).groupBy(tallyReceipts.status),
       reviewGroups(db, forReview),
       db.select({ status: tallySupplierVouchers.status, n: count() }).from(tallySupplierVouchers)
         .where(purchaseScope).groupBy(tallySupplierVouchers.status),
-      db.select({ id: tallySupplierVouchers.id, bill: tallySupplierVouchers.voucherNo, issue: tallySupplierVouchers.issue })
-        .from(tallySupplierVouchers).where(and(purchaseScope, eq(tallySupplierVouchers.status, "review")))
-        .orderBy(desc(tallySupplierVouchers.updatedAt)).limit(25),
       db.select({ status: tallyJournals.status, n: count() }).from(tallyJournals)
         .where(journalScope).groupBy(tallyJournals.status),
       db.select({ id: tallyJournals.id, number: tallyJournals.voucherNo, date: tallyJournals.voucherDate, issue: tallyJournals.issue })
         .from(tallyJournals).where(and(journalScope, eq(tallyJournals.status, "review")))
         .orderBy(desc(tallyJournals.updatedAt)).limit(25),
     ]);
+    const purchaseCount = purchaseTotals.find((row) => row.status === "review")?.n ?? 0;
+    const purchasePage = showingPurchases ? Math.min(page, Math.max(1, Math.ceil(purchaseCount / REVIEW_PER_PAGE))) : 1;
+    const purchaseIssues = purchaseCount ? await db.select({
+      id: tallySupplierVouchers.id, bill: tallySupplierVouchers.voucherNo, issue: tallySupplierVouchers.issue,
+      date: tallySupplierVouchers.voucherDate, items: tallySupplierVouchers.items,
+    }).from(tallySupplierVouchers).where(and(purchaseScope, eq(tallySupplierVouchers.status, "review")))
+      .orderBy(desc(tallySupplierVouchers.voucherDate), desc(tallySupplierVouchers.id))
+      .limit(REVIEW_PER_PAGE).offset((purchasePage - 1) * REVIEW_PER_PAGE) : [];
     // The reason and month opened from this company's list, if they still have bills.
     const chosen = params.company === String(source.id) ? groups.find((g) => g.reason === params.reason) : undefined;
     const month = chosen?.months.find((m) => m.month === params.month);
@@ -55,7 +62,7 @@ export default async function TallyPage({ searchParams }: PageProps<"/imports/ta
       ? { reason: chosen.reason, ...month, bills: await reviewBills(db, forReview, chosen.reason, month.month, page) }
       : null;
     return { ...source, totals: Object.fromEntries(totals.map((t) => [t.status, t.n])), groups, open,
-      held: groups.reduce((n, g) => n + g.total, 0), purchaseIssues, journalIssues,
+      held: groups.reduce((n, g) => n + g.total, 0), purchaseIssues, showingPurchases, purchasePage, purchaseCount, journalIssues,
       purchaseTotals: Object.fromEntries(purchaseTotals.map((t) => [t.status, t.n])),
       journalTotals: Object.fromEntries(journalTotals.map((t) => [t.status, t.n])) };
   }));
@@ -111,11 +118,13 @@ export default async function TallyPage({ searchParams }: PageProps<"/imports/ta
               {" · "}{c.purchaseTotals.saved ?? 0} synced · {c.purchaseTotals.cancelled ?? 0} cancelled · {c.purchaseTotals.review ?? 0} need review
             </p>
             <p className="text-xs text-muted-foreground">{c.lastPurchaseSync ? "Purchase sync " + formatDateTime(c.lastPurchaseSync) : "Waiting for the first purchase sync"}</p>
-            {c.purchaseIssues.length > 0 && <details>
+            {c.purchaseIssues.length > 0 && <details id={"supplier-" + c.id} open={c.showingPurchases} className="scroll-mt-20">
               <summary className="cursor-pointer font-medium">Supplier vouchers to review</summary>
               <ul className="mt-3 divide-y text-sm">{c.purchaseIssues.map((i) => (
-                <li key={i.id} className="py-2"><Link href={"/reports/purchases/" + i.id} className="font-semibold text-primary">{i.bill || "Open voucher"}</Link> · {i.issue}</li>
+                <li key={i.id} className="py-2"><Link href={"/reports/purchases/" + i.id} className="font-semibold text-primary">{i.bill || "Open voucher"}</Link> · {formatPlainDate(i.date)} · {supplierReviewReason(i.issue, i.items)}</li>
               ))}</ul>
+              <Pagination page={c.purchasePage} pageSize={REVIEW_PER_PAGE} total={c.purchaseCount}
+                href={(p) => withParams("/imports/tally", {}, { supplier: c.id, page: p }) + "#supplier-" + c.id} />
             </details>}
             <p className="text-sm">
               <span className="font-semibold">Payment journals</span>

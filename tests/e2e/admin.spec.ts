@@ -240,6 +240,23 @@ test("admin pairs billing PC, sees contact, revokes key without a PC browser ses
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { name: "Test Added Later" })).toBeVisible();
 
+  // A review older than the first page stays reachable, even when dates tie.
+  for (const offset of [0, 25, 50]) {
+    const supplierPurchases = Array.from({ length: offset === 50 ? 1 : 25 }, (_, i) => ({
+      guid: "review-e2e-" + (offset + i), voucherNo: "Held/" + (offset + i),
+      supplier: "Test Stock Supplier", supplierReference: "", revision: 1, date: today,
+      cancelled: false, gross: 100, items: [{ name: "", quantity: null, rate: null, value: null, imeis: [] }],
+    }));
+    const result = await request.post(url, { headers, data: { company, supplierPurchases } });
+    expect(await result.json()).toMatchObject({ review: supplierPurchases.length });
+  }
+  await page.goto("/imports/tally");
+  await page.getByText("Supplier vouchers to review", { exact: true }).click();
+  await expect(page.getByText(/No stock details received/)).toHaveCount(50);
+  await page.getByRole("link", { name: "Next", exact: true }).click();
+  await page.getByRole("link", { name: "Held/0", exact: true }).click();
+  await expect(page.getByText(/No stock details received/)).toBeVisible();
+
   await page.goto("/imports/tally");
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Disconnect", exact: true }).click();

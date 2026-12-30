@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/page";
 import { ReportTable, Unavailable } from "@/components/report-table";
 import { formatPlainDate } from "@/lib/dates";
 import { formatPaise } from "@/lib/money";
+import { supplierReviewReason } from "@/lib/supplier-review";
 import { getDb } from "@/server/db";
 import { reportSupplierVoucher } from "@/server/services/reports";
 import { requirePermission } from "@/server/session";
@@ -25,7 +26,7 @@ export default async function SupplierVoucherPage({ params }: PageProps<"/report
         <div><dt className="text-xs text-muted-foreground">Invoice total</dt><dd className="font-semibold tabular-nums">{voucher.invoicePaise === null ? <Unavailable /> : formatPaise(voucher.invoicePaise)}</dd></div>
         <div><dt className="text-xs text-muted-foreground">Status</dt><dd>{voucher.status === "saved" ? "Synced" : voucher.status === "cancelled" ? "Cancelled" : "Needs review"}</dd></div>
       </dl>
-      {voucher.issue && <p className="rounded-lg border p-3 text-sm text-muted-foreground">{voucher.issue}</p>}
+      {voucher.issue && <p className="rounded-lg border p-3 text-sm text-muted-foreground">{supplierReviewReason(voucher.issue, voucher.items)}</p>}
       <ReportTable caption="Supplier voucher items" columns={["Item", { label: "Quantity", number: true }, { label: "Rate", number: true }, { label: "Recorded value", number: true }, "IMEI"]}>
         {voucher.items.map((item, index) => <tr key={index}>
           <td>{item.name || <Unavailable />}</td>

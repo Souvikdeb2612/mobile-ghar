@@ -99,6 +99,19 @@ it("clears supplier vouchers held as conflicting before the latest read won, and
   expect(await supplierSync({ ...stock, guid: "held-different" })).toMatchObject({ saved: 1 });
 });
 
+it("recovers stock for the same voucher without creating duplicates or accepting unknown quantities", async () => {
+  const original = { ...stock, guid: "ledger-stock", voucherNo: "P/ledger" };
+  const where = eq(tallySupplierVouchers.guid, original.guid);
+  const rows = () => ctx.db.select().from(tallySupplierVouchers).where(where);
+  expect(await supplierSync({ ...original, items: [] })).toMatchObject({ review: 1 });
+  const heldId = (await rows())[0]!.id;
+  expect(await supplierSync({ ...original, items: [{ ...original.items[0]!, quantity: 0 }] })).toMatchObject({ review: 1 });
+  expect(await supplierSync(original)).toMatchObject({ saved: 1 });
+  expect(await supplierSync(original)).toMatchObject({ unchanged: 1 });
+  expect(await rows()).toMatchObject([{ id: heldId, status: "saved", issue: null,
+    items: [{ quantity: 2, amountPaise: 2000000 }] }]);
+});
+
 it("reports recorded phone sales and saved down payments with customer and invoice drill-down", async () => {
   const mobile = "+919000099888";
   const [buyer] = await ctx.db.insert(customers).values({ name: "Test Buyer", mobile }).returning();

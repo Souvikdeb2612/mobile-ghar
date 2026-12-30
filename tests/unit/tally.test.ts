@@ -42,6 +42,15 @@ describe("reading a Tally buyer's address", () => {
     expect(readContactDetails("SILCHAR, MOB-900008888, ONLINE")).toMatchObject({ mobile: "900008888", address: "SILCHAR" });
   });
 
+  it("uses a labelled grouped mobile without picking up an unlabelled reference or partial serial", () => {
+    for (const number of ["+91 (900) 008 0007", "900.008.0007", "90000.80007"]) {
+      expect(readContactDetails("Station Road, Mobile: " + number)).toMatchObject({ mobile: "+919000080007", address: "Station Road" });
+    }
+    expect(readContactDetails("Reference 900.008.0007").mobile).toBeNull();
+    expect(readContactDetails("Mobile: 900.008.0007.8").mobile).toBeNull();
+    expect(readContactDetails("9000080008, Mobile: 900.008.0007").mobile).toBe("+919000080008");
+  });
+
   it("looks in the narration, then the name, when the address has no number", () => {
     expect(readContactDetails("MALUGRAM, SILCHAR", "Mob 9000099999")).toMatchObject({ mobile: "+919000099999", address: "MALUGRAM, SILCHAR" });
     expect(readContactDetails("MALUGRAM", "", "TEST BUYER 9000012345")).toMatchObject({ name: "TEST BUYER", mobile: "+919000012345" });
@@ -289,6 +298,12 @@ describe("Tally ledgers, before checking the lender list", () => {
     ["IDFC FIRST BANK LTD", "bank"],
     ["HDFC CREDIT CARD", "bank"],
     ["UPI COLLECTIONS", "bank"],
+    ["UPI Debtor", "bank"],
+    ["CARD PAYMENT (DEBTOR)", "bank"],
+    ["PINLAB PAYMENT DEBTOR", "bank"],
+    ["Pine Labs Pvt Ltd (Debtor)", "bank"],
+    ["Pine Labs Finance (Debtor)", "finance"],
+    ["ABC Capital (Debtor)", "finance"],
     ["BAJAJ FINANCE LIMITED (DEBTOR)", "finance"],
     ["BAJAJ FINANCE 123456 (DEBTOR)", "finance"],
     ["XYZ FINANCE A/C", "finance"],

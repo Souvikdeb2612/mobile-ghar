@@ -99,6 +99,11 @@ export function isPaymentLedger(ledger: string): boolean {
 export function ledgerKind(ledger: string): "cash" | "bank" | "finance" | "other" {
   const s = ledger.toLowerCase();
   if (/\bcash\b/.test(s)) return "cash";
+  // The payment report recognises these collection accounts. A debtor suffix
+  // alone must not make them lenders. Keep the whole-name match narrow so
+  // e.g. "Bajaj Finserv EMI Card" and unknown finance companies stay separate.
+  const account = s.trim().replace(/\s+/g, " ").replace(/(?: debtors?| ?\(debtors?\))$/, "");
+  if (/^(?:upi|card payment|pine?[\s.-]*labs?(?: (?:pvt|private) (?:ltd|limited))?(?: (?:payment|upi))?)$/.test(account)) return "bank";
   // The shop marks finance companies' ledgers "(DEBTOR)"; a bank account never is one.
   if (/\bdebtors?\b/.test(s)) return "finance";
   if (BANK_ACCOUNT.test(s)) return "bank";

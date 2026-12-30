@@ -101,6 +101,45 @@ class ConnectorTests(unittest.TestCase):
         self.assertNotIn("buyer", row)
         self.assertNotIn("address", row)
 
+    def test_blank_supplier_list_does_not_mask_allocated_stock(self):
+        request = tally.export_xml("Demo", DAY, DAY, "purchases").decode()
+        self.assertIn("AllLedgerEntries.InventoryAllocations.BatchAllocations.*", request)
+        self.assertNotIn("InventoryAllocations", tally.export_xml("Demo", DAY, DAY).decode())
+        for tag in ("LEDGERENTRIES.LIST", "ALLLEDGERENTRIES.LIST"):
+            xml = XML.replace("LEDGERENTRIES.LIST", tag)
+            start = xml.index("<ALLINVENTORYENTRIES.LIST>")
+            end = xml.index("<NARRATION>")
+            nested = xml[start:end].replace("ALLINVENTORYENTRIES", "INVENTORYALLOCATIONS")
+            xml = xml[:start] + "<ALLINVENTORYENTRIES.LIST/>" + xml[end:]
+            xml = xml.replace(f"</{tag}>", f"</{tag}><{tag}><LEDGERNAME>Stock</LEDGERNAME>"
+                              f"<INVENTORYALLOCATIONS.LIST/>{nested}</{tag}>")
+            purchase = tally.read_supplier_purchases(tally.collection(xml.encode()), "Demo", DAY, DAY)[0]
+            self.assertEqual(purchase["gross"], 18500)
+            self.assertEqual(purchase["items"], [{"name": "Vivo Y19 (4/64GB)", "quantity": 1,
+                                                  "value": 15677.97, "rate": None, "imeis": ["490154203237518"]}])
+
+    def test_supplier_alternate_views_are_not_added_or_used_to_replace_partial_lines(self):
+        for primary in ("ALLINVENTORYENTRIES", "INVENTORYENTRIES"):
+            v = ET.fromstring(f"""<VOUCHER>
+                <ALLINVENTORYENTRIES.LIST/>
+                <{primary}.LIST><STOCKITEMNAME>Phone</STOCKITEMNAME><BILLEDQTY>1</BILLEDQTY><AMOUNT>-10</AMOUNT></{primary}.LIST>
+                <ALLLEDGERENTRIES.LIST><INVENTORYALLOCATIONS.LIST>
+                 <STOCKITEMNAME>Phone</STOCKITEMNAME><BILLEDQTY>1</BILLEDQTY><AMOUNT>-10</AMOUNT>
+                </INVENTORYALLOCATIONS.LIST></ALLLEDGERENTRIES.LIST>
+                </VOUCHER>""")
+            self.assertEqual(len(tally.supplier_lines(v)), 1)
+            v.find(f"{primary}.LIST[BILLEDQTY]/BILLEDQTY").text = "not readable"
+            self.assertIsNone(tally.supplier_lines(v)[0]["quantity"])
+
+    def test_supplier_without_stock_does_not_get_a_made_up_item_or_quantity(self):
+        v = ET.fromstring("""<VOUCHER><ALLINVENTORYENTRIES.LIST/>
+            <LEDGERENTRIES.LIST><LEDGERNAME>Expense</LEDGERNAME><AMOUNT>500</AMOUNT>
+            <INVENTORYALLOCATIONS.LIST/></LEDGERENTRIES.LIST></VOUCHER>""")
+        self.assertEqual(tally.supplier_lines(v), [])
+        v.find("ALLINVENTORYENTRIES.LIST").append(ET.fromstring("<AMOUNT>-500</AMOUNT>"))
+        self.assertEqual(tally.supplier_lines(v), [
+            {"name": "", "quantity": None, "rate": None, "value": 500, "imeis": []}])
+
     def test_journal_export_and_read(self):
         request = ET.fromstring(tally.export_xml("Demo", DAY, DAY, "journals"))
         self.assertEqual(request.findtext(".//TALLYREQUEST"), "Export")

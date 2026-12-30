@@ -137,6 +137,10 @@ function imeisIn(c: Cell | undefined): string[] | null {
 const MOBILE_RE = /(?<!\d)(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?!\d)/g;
 const LABEL = String.raw`\b(?:mob(?:ile)?|ph(?:one)?|cell|contact|whats\s?app)\b\.?\s*(?:no\b\.?|number|num\b)?\s*[:.\-]*\s*`;
 const LABELLED_NUMBER_RE = new RegExp(`${LABEL}(\\+?\\d[\\d\\s-]{4,16}\\d)`, "gi");
+// Accept explicitly labelled, grouped numbers using the same separators as
+// normaliseMobile. Never join address lines or read part of a longer serial.
+const GROUPED_NUMBER = String.raw`(?:\([6-9]\d{2}\)[ .-]?\d{3}[ .-]\d{4}|[6-9]\d{2}[ .-]\d{3}[ .-]\d{4}|[6-9]\d{4}\.\d{5})`;
+const GROUPED_MOBILE_RE = new RegExp(String.raw`${LABEL}((?:\+?91[ .-]?|0)?${GROUPED_NUMBER})(?![ .-]?\d)`, "gi");
 const ORPHAN_LABEL_RE = new RegExp(`${LABEL}(?=$|[,;/])`, "gi");
 const DOB_RE = /(?:\bd\.?\s?o\.?\s?b\b\.?|\bdate of birth\b)\s*[:.\-]?\s*(\d{1,2}[/.\-]\d{1,2}[/.\-](?:\d{4}|\d{2}))(?!\d)/i;
 /**
@@ -188,6 +192,12 @@ export function readContactDetails(address: string, narration = "", name = ""): 
     s = s.replace(MOBILE_RE, (m) => {
       const e164 = normaliseMobile(m);
       if (!e164) return m;
+      if (!mobiles.includes(e164)) mobiles.push(e164);
+      return " ";
+    });
+    s = s.replace(GROUPED_MOBILE_RE, (whole, digits: string) => {
+      const e164 = normaliseMobile(digits);
+      if (!e164) return whole;
       if (!mobiles.includes(e164)) mobiles.push(e164);
       return " ";
     });
