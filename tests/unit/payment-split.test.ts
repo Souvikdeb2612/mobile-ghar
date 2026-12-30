@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isCustomerLedger,
   journalIssue,
+  journalProviders,
   lenderLookup,
   paymentKind,
   splitJournal,
@@ -104,4 +105,11 @@ describe("sumSplits", () => {
       unknownLedgers: ["NEW EASY FINANCE (DEBTOR)"],
     });
   });
+});
+
+it("counts a lender once per journal and ignores cash and zero amounts", () => {
+  const lenders = lenderLookup([{id: 41, name: "Bajaj Finance", aliases: ["BFL"]}]);
+  const line = {ledger: "BFL", debit: true, amountPaise: 500};
+  expect([...journalProviders([line, {...line, ledger:"Bajaj Finance"}, {...line, ledger:"Cash"}], lenders)]).toEqual(["Bajaj Finance"]);
+  expect(journalProviders([{...line, amountPaise:0}], lenders).size).toBe(0);
 });

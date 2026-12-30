@@ -10,7 +10,7 @@
  * reported by their own date.
  */
 import { and, between, desc, eq, sql } from "drizzle-orm";
-import { isCustomerLedger, ledgerMatchKey, lenderLookup, paidByMethod, splitJournal, sumSplits, type JournalLine, type LenderLookup, type PaidByMethod } from "@/lib/payment-split";
+import { journalProviders, isCustomerLedger, ledgerMatchKey, lenderLookup, paidByMethod, splitJournal, sumSplits, type JournalLine, type LenderLookup, type PaidByMethod } from "@/lib/payment-split";
 import { settlesInFull } from "@/lib/sale-payment";
 import type { Db } from "../db";
 import { lenders, tallyJournals } from "../db/schema";
@@ -113,18 +113,28 @@ export async function journalFinanceReport(db: Db, f: ReportFilter) {
 
   const needle = f.q.toLowerCase();
   const settlements: FinanceSettlement[] = [];
+  const audit = new Map<string, {total:number; review: {date:string; voucher:string; reason:string}[]}>();
   for (const j of journals) {
+    const providers = journalProviders(j.entries, lookup);
+    for (const name of providers) {
+      const row = audit.get(name) ?? {total:0, review:[]};
+      row.total++;
+      audit.set(name, row);
+    }
+    function review(reason:string) {
+      for (const name of providers) audit.get(name)?.review.push({date:j.date,voucher:j.voucherNo,reason});
+    }
     const matched = settledLedgers(j, owners, lookup);
     // Two customers settled at once can't be told apart.
-    if (matched.length !== 1) continue;
+    if (matched.length !== 1) { review(matched.length ? "Multiple customer ledgers" : "No matching customer ledger"); continue; }
     const [{ ledger, owner }] = matched as [(typeof matched)[number]];
-    if (owner.customerIds.size !== 1) continue;
+    if (owner.customerIds.size !== 1) { review("Shared customer ledger"); continue; }
     const split = splitJournal(j.entries, ledger, lookup);
-    if (!split?.split) continue;
+    if (!split?.split) { review("Check payment split"); continue; }
     const bill = settledBill(owner.bills, j.date, split.settledPaise);
-    if (!bill) continue;
+    if (!bill) { review("No active bill"); continue; }
     const lenderLines = split.lines.filter((l) => (l.kind === "finance" || l.kind === "unknown_finance") && l.amountPaise !== 0);
-    if (!lenderLines.length) continue;
+    if (!lenderLines.length) { review("Check lender lines"); continue; }
 
     if (f.brand === "unknown" ? bill.brandId !== null : f.brand !== null && bill.brandId !== f.brand) continue;
     if (needle && ![owner.customer, owner.mobile, j.voucherNo, bill.billNo].some((v) => v?.toLowerCase().includes(needle))) continue;
@@ -161,6 +171,7 @@ export async function journalFinanceReport(db: Db, f: ReportFilter) {
   const page = Math.min(f.journalPage, Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
   const window = { total: shown.length, page, pageSize: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
   return {
+    audit: [...audit].sort((a,b) => b[1].total - a[1].total),
     groups: [...groups.values()].sort((a, b) => b.lenderPaise - a.lenderPaise),
     settlements: shown.slice(window.offset, window.offset + PAGE_SIZE),
     window,
