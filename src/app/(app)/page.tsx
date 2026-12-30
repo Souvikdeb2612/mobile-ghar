@@ -1,3 +1,5 @@
+import { dailyPhoneMargin } from "@/server/services/reports";
+import { ProfitAmount } from "@/components/report-table";
 import { BellRing, ChartNoAxesCombined, CalendarClock, CalendarDays, ChevronRight, Gift, MessageCircle, Plus, Ticket, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { DeviceArt } from "@/components/brand";
@@ -48,6 +50,7 @@ const dashboardDate = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "
 export default async function DashboardPage() {
   const user = await requirePermission("view");
   const f = await dashboardFigures(getDb());
+  const margin = can(user.role, "viewReports") ? await dailyPhoneMargin(getDb(), f.today) : null;
   const offerSpend = f.messages.offers.spendPaise;
   const capUsed = f.offerCapPaise > 0 ? Math.min(100, Math.round((offerSpend / f.offerCapPaise) * 100)) : 100;
 
@@ -68,6 +71,19 @@ export default async function DashboardPage() {
         }
       />
 
+      {margin && (
+        <Link href={"/reports?from=" + f.today + "&to=" + f.today} className="panel block space-y-2 p-5 hover:bg-muted/50">
+          <h2 className="font-semibold">Today · Phone sales profit / loss</h2>
+          <div className="text-2xl font-semibold tabular-nums">
+            {margin.costedPieces ? <ProfitAmount paise={margin.profitPaise} /> : margin.pieces ? "Cost unavailable" : "No phone sales recorded"}
+          </div>
+          <p className="text-sm">{margin.costedPieces} of {margin.pieces} phones matched by IMEI
+            {margin.costedPieces > 0 && <> · Sales {formatPaise(margin.costedSalesPaise)} · Cost {formatPaise(margin.costPaise)}</>}
+          </p>
+          {margin.pieces > margin.costedPieces && <p className="text-sm font-medium">Excluded {margin.pieces - margin.costedPieces} without purchase cost</p>}
+          <p className="text-xs text-muted-foreground">GST-inclusive margin before shop expenses · View sales report</p>
+        </Link>
+      )}
       <section className="panel overflow-hidden" aria-labelledby="customer-lookup-heading">
         <div className="counter-panel relative isolate overflow-hidden px-4 py-6 text-white sm:px-7 sm:py-7">
           <DeviceArt className="hidden sm:block" />
