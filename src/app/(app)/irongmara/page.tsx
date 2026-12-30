@@ -7,13 +7,25 @@ import { draftFields, type DraftFields } from "@/lib/irongmara";
 import { formatPaise } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
 import {findParty} from "./party";
+import {availablePhones,type PhoneOption} from "@/lib/billing-stock";
 import Editor from "./editor";
 import { todayIST } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page";
 
+async function sharedStock(){
+  const {rows}=await getPool().query<{id:number;items:PhoneOption[]|null;day:string;issue:string|null}>(`
+    SELECT s.id,b.items,b.as_of::text AS day,h.issue FROM tally_sources s
+    LEFT JOIN tally_stock b ON b.source_id=s.id
+    LEFT JOIN tally_stock_health h ON h.source_id=s.id
+    WHERE s.token_hash IS NOT NULL AND upper(trim(s.company))='MOBILE GHAR'`);
+  const source=rows.length===1?rows[0]:undefined;
+  return {id:source?.id,day:source?.day,issue:!!source?.issue,phones:availablePhones(source?.items??[])};
+}
+
 type Draft = {id:string; revision:number; details:DraftFields; saved_at:Date};
 const messages = {
+  stock:"Stock changed. Please select an available phone again.",
   party:"Check the party again. Shared, alternate or archived numbers need review.",
   saved:"Draft saved. No invoice issued.",
   discarded:"Draft discarded. No stock changes.",
@@ -29,6 +41,10 @@ async function save(form:FormData) {
   const fields=draftFields(form);
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) || !Number.isSafeInteger(rev) || rev<0 || (!discard&&!fields)) redirect("/irongmara?status=invalid");
   if(fields && !discard) {
+    const stock=await sharedStock();
+    if(!stock.id || String(stock.id)!==form.get("source") || !stock.phones.some(i=>i.name===fields.model))
+      redirect("/irongmara?status=stock");
+    Object.assign(fields,{stockSourceId:stock.id,stockDate:stock.day});
     const party=await findParty(fields.mobile);
     if(party.kind==="review" || party.kind==="invalid" ||
       form.get("party")!==(party.kind==="existing"?String(party.id):"new") ||
@@ -66,7 +82,7 @@ export default async function Billing({searchParams}:PageProps<"/irongmara">) {
     <PageHeader title="MOBILE GHAR – IRONGMARA" description="Sales drafts · Shared Silchar stock and GST registration"/>
     {notice && <p role="status" className="font-semibold">{notice}</p>}
     {edit&&!current ? <Link href="/irongmara">Draft unavailable. Return to billing</Link> :
-    <Editor key={current?.id??randomUUID()} id={current?.id??randomUUID()} revision={current?.revision??0} initial={current?.details} today={todayIST()} save={save}/>}
+    <Editor stock={await sharedStock()} key={current?.id??randomUUID()} id={current?.id??randomUUID()} revision={current?.revision??0} initial={current?.details} today={todayIST()} save={save}/>}
     <section className="panel divide-y p-5"><h2 className="pb-3 font-semibold">Open drafts · {rows.length}</h2>
       {rows.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
         <div><strong>{r.details.name} · {formatPaise(r.details.amount-r.details.discount)}</strong><p>{r.details.model} · IMEI ending {r.details.imei.slice(-4)}</p>
