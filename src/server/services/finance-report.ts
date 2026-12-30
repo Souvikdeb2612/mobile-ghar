@@ -10,10 +10,10 @@
  * reported by their own date.
  */
 import { and, between, desc, eq, sql } from "drizzle-orm";
-import { journalProviders, isCustomerLedger, ledgerMatchKey, lenderLookup, paidByMethod, splitJournal, sumSplits, type JournalLine, type LenderLookup, type PaidByMethod } from "@/lib/payment-split";
+import { heldBillForJournal, journalProviders, isCustomerLedger, ledgerMatchKey, lenderLookup, paidByMethod, splitJournal, sumSplits, type JournalLine, type LenderLookup, type PaidByMethod } from "@/lib/payment-split";
 import { settlesInFull } from "@/lib/sale-payment";
 import type { Db } from "../db";
-import { lenders, tallyJournals } from "../db/schema";
+import { lenders, tallyJournals, tallyReceipts } from "../db/schema";
 import type { ReportFilter } from "./reports";
 
 const PAGE_SIZE = 20;
@@ -100,17 +100,23 @@ export function settledBill(bills: LedgerBill[], date: string, settledPaise: num
 }
 
 export async function journalFinanceReport(db: Db, f: ReportFilter) {
-  const [journals, lenderRows] = await Promise.all([
+  const [journals, lenderRows, pending] = await Promise.all([
     db.select({ id: tallyJournals.id, sourceId: tallyJournals.sourceId, voucherNo: tallyJournals.voucherNo,
       date: tallyJournals.voucherDate, entries: tallyJournals.entries, ledgers: tallyJournals.ledgers,
     }).from(tallyJournals)
       .where(and(eq(tallyJournals.status, "saved"), between(tallyJournals.voucherDate, f.from, f.to)))
       .orderBy(desc(tallyJournals.voucherDate), desc(tallyJournals.id)),
     db.select({ id: lenders.id, name: lenders.name, aliases: lenders.aliases }).from(lenders).orderBy(lenders.id),
+    db.select({sourceId:tallyReceipts.sourceId, date:tallyReceipts.saleDate, party:tallyReceipts.partyLedger,
+      bill:tallyReceipts.billNo, issue:tallyReceipts.issue}).from(tallyReceipts)
+      .where(and(eq(tallyReceipts.status,"review"),between(tallyReceipts.saleDate,f.from,f.to))),
   ]);
   const lookup = lenderLookup(lenderRows);
   const owners = await ledgerOwners(db, [...new Set(journals.flatMap((j) => j.ledgers))]);
 
+  const candidates = new Map(journals.map(j => [j.id, heldBillForJournal(j, pending, lookup)]));
+  const uses = new Map<typeof pending[number],number>();
+  for (const bill of candidates.values()) if (bill) uses.set(bill,(uses.get(bill) ?? 0)+1);
   const needle = f.q.toLowerCase();
   const settlements: FinanceSettlement[] = [];
   const audit = new Map<string, {total:number; review: {date:string; voucher:string; reason:string}[]}>();
@@ -126,7 +132,13 @@ export async function journalFinanceReport(db: Db, f: ReportFilter) {
     }
     const matched = settledLedgers(j, owners, lookup);
     // Two customers settled at once can't be told apart.
-    if (matched.length !== 1) { review(matched.length ? "Multiple customer ledgers" : "No matching customer ledger"); continue; }
+    if (matched.length !== 1) {
+      const held = candidates.get(j.id);
+      if (!matched.length && held && uses.get(held) === 1) {
+        review("Held bill " + held.bill + " · " + (held.issue || "Review in Tally"));
+      } else review(matched.length ? "Multiple customer ledgers" : "No unique customer bill");
+      continue;
+    }
     const [{ ledger, owner }] = matched as [(typeof matched)[number]];
     if (owner.customerIds.size !== 1) { review("Shared customer ledger"); continue; }
     const split = splitJournal(j.entries, ledger, lookup);
