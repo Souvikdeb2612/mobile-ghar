@@ -22,3 +22,12 @@ it("combines Vivo and Poco from one supplier, keeping opening dues separate",()=
  expect(result.rows).toHaveLength(1);
  expect(result.rows[0]).toMatchObject({stock:3000000,net:-1000000,due:4500000,pending:4000000});
 });
+it("groups both Star accounts without treating a missing payment feed as zero",()=>{
+ const names=["STAR TELE COM","STAR TELECOM (POCO)"];
+ const bills=names.map(supplier=>({...bill,supplier}));
+ const parts=names.map(name=>({name,paid:8000000,due:2000000}));
+ const merged=companyLedger(bills,stock,parts);
+ expect(merged.rows).toHaveLength(1);
+ expect(merged.rows[0]).toMatchObject({count:2,stock:3000000,net:-1000000,due:4000000});
+ expect(companyLedger(bills,stock,parts.slice(0,1)).rows[0]?.net).toBeNull();
+});
