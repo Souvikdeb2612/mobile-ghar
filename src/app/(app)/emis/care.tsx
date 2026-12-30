@@ -517,8 +517,7 @@ export default function Care() {
               </form>
             )}
             <p className="text-sm text-muted-foreground">
-              This server calculates dates. The original service still sends
-              reminders. Changes here do not sync back to that service.
+              WhatsApp uses the private sender connection. Check History for message status.
             </p>
           </section>
           <section className="panel space-y-3 p-5">
@@ -644,8 +643,7 @@ export default function Care() {
               : tab === "Calendar"
                 ? events.length + " schedule entries"
                 : list.length + " records"}{" "}
-            · Snapshot {date(info.source)} · Reminders still run on the original
-            service
+            · Initial import {date(info.source)}
           </p>
           {tab === "History" || tab === "Calendar" ? (
             <div className="panel divide-y">
