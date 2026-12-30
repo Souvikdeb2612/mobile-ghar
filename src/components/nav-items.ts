@@ -9,7 +9,7 @@ export type NavItem = {
 export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Dashboard", icon: "LayoutDashboard" },
   { href: "/customers", label: "Customers", icon: "Users" },
-  { href: "/emis", label: "EMIs", icon: "CalendarClock" },
+  { href: "/emis", label: "EMI Care", icon: "CalendarClock" },
   { href: "/rewards", label: "Rewards", icon: "Gift" },
   { href: "/messages", label: "Messages", icon: "MessageCircle" },
   { href: "/reports", label: "Reports", icon: "ChartNoAxesCombined", adminOnly: true },
