@@ -1,3 +1,4 @@
+import {z} from "zod";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { todayIST } from "@/lib/dates";
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
     }
   }
   // The connector reads everything from one date; sales and journals before the sales date are dropped on arrival.
-  return reply({ company: source.company, startDate: source.purchaseStartDate, today: todayIST(), purchaseVouchers: true, journalVouchers: true, stockBalances: true });
+  return reply({ company: source.company, startDate: source.purchaseStartDate, today: todayIST(), purchaseVouchers: true, journalVouchers: true, stockBalances: true, supplierPosition: true });
 }
 
 export async function POST(request: Request) {
@@ -56,6 +57,20 @@ export async function POST(request: Request) {
     if (payload && typeof payload === "object" && ("stock" in payload || "stockIssue" in payload)) {
       const result = await storeStock(db, source, payload);
       return result ? reply(result) : unauthorized();
+    }
+    if(payload && typeof payload==="object" && "supplierPosition" in payload){
+      const money=z.number().int().min(-1e14).max(1e14);
+      const parsed=z.strictObject({company:z.literal(source.company),asOf:z.literal(todayIST()),
+        supplierPosition:z.array(z.strictObject({name:z.string().trim().min(1).max(500),due:money,paid:money.nonnegative().nullable()})).min(1).max(12000)
+      }).safeParse(payload);
+      if(!parsed.success) return reply({error:"Invalid supplier data"},400);
+      const rows=parsed.data.supplierPosition;
+      if(new Set(rows.map(r=>r.name.toLowerCase())).size!==rows.length) return reply({error:"Duplicate ledger"},400);
+      const saved=await db.$client.query(`INSERT INTO tally_supplier_position(source_id,as_of,balances)
+        SELECT id,$3::date,$4::jsonb FROM tally_sources WHERE id=$1 AND token_hash=$2 AND company=$5 FOR UPDATE
+        ON CONFLICT(source_id) DO UPDATE SET balances=excluded.balances,as_of=excluded.as_of,synced_at=now()`,
+        [source.id,source.tokenHash,parsed.data.asOf,JSON.stringify(rows),source.company]);
+      return saved.rowCount?reply({ledgers:rows.length}):unauthorized();
     }
     const input = batch.safeParse(payload);
     if (!input.success) return reply({ error: "Invalid invoice data" }, 400);

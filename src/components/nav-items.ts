@@ -15,6 +15,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/messages", label: "Messages", icon: "MessageCircle" },
   { href: "/reports", label: "Reports", icon: "ChartNoAxesCombined", adminOnly: true },
   { href: "/stock", label: "Stock", icon: "Boxes", adminOnly: true },
+  { href: "/company-ledger", label: "Company ledger", icon: "ChartNoAxesCombined", adminOnly: true },
   { href: "/activity", label: "Activity", icon: "History", adminOnly: true },
   { href: "/imports", label: "Imports", icon: "Upload", adminOnly: true },
   { href: "/settings", label: "Settings", icon: "Settings", adminOnly: true },
