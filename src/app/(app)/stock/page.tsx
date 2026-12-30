@@ -162,9 +162,10 @@ export default async function Stock({
           <h2 className="font-semibold">Waiting for closing stock</h2>
           <p className="mt-2 text-sm text-muted-foreground">
             {rows.length
-              ? "Keep TallyPrime and Mobile Ghar Sync running on the billing PC. If bills sync but stock stays empty, install the latest Windows connector from Tally sync using Install update."
+              ? "On the billing PC, keep TallyPrime open. Run the latest connector with the same Windows login and choose Sync stock now. Then refresh this page."
               : "Connect your billing PC under Tally sync."}
           </p>
+          {rows.length>0 && <a className="mt-4 inline-block text-sm font-semibold text-primary underline" href="/imports/tally/download">Download Windows connector</a>}
         </div>
       ) : (
         <>

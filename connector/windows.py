@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from tally import Problem, check_company, dashboard, sync
+from tally import Problem, check_company, dashboard, sync, stock_only
 from updater import PUBLIC_KEY, RELOAD, SOURCE, VERSION, Updates, write
 
 ROOT = Path(os.getenv("LOCALAPPDATA", ".")) / "MobileGharSync"
@@ -152,6 +152,23 @@ def remove():
     (ROOT / "sync-now").touch()
 
 
+def sync_paired_stock(directory):
+    results = []
+    for path in sorted(directory.glob("*.key")):
+        name = "Paired company"
+        try:
+            if path.with_suffix(".name").exists():
+                name = path.with_suffix(".name").read_text(encoding="utf-8")
+            key = protect(path.read_bytes(), True).decode()
+            count = stock_only(key)
+            results.append(f"{name}: synced {count} stock items.")
+        except Problem as exc:
+            results.append(f"{name}: {exc}")
+        except Exception:
+            results.append(f"{name}: check the Windows account and connector permissions.")
+    return "\n".join(results) or "No saved companies under this Windows login."
+
+
 def window():
     import queue
     import tkinter as tk
@@ -177,6 +194,18 @@ def window():
     ttk.Label(frame, textvariable=update_note, wraplength=490).pack(anchor="w", pady=4)
     ttk.Label(frame, text="Connect enables sync now and at Windows sign-in, every 5 minutes.\n"
               "You can close this window. Leave Tally and the company open.").pack(anchor="w")
+
+    stock_result = queue.Queue()
+    stock_note = tk.StringVar()
+    def run_stock():
+        stock_button.configure(state="disabled")
+        stock_note.set("Reading closing stock from TallyPrime…")
+        threading.Thread(target=lambda: stock_result.put(sync_paired_stock(ROOT)), daemon=True).start()
+
+    stock_button = ttk.Button(frame, text="Sync stock now", command=run_stock)
+    stock_button.pack(anchor="w", pady=6)
+    ttk.Label(frame, textvariable=stock_note, wraplength=490).pack(anchor="w")
+    ttk.Label(frame, text=f"Open connector build {VERSION}").pack(anchor="w")
 
     def work(token):
         try:
@@ -211,6 +240,9 @@ def window():
             note.set("Could not install. Close the old connector and check Windows permissions.")
 
     def refresh():
+        if not stock_result.empty():
+            stock_note.set(stock_result.get())
+            stock_button.configure(state="normal")
         if not result.empty():
             note.set(result.get())
             connect_btn.configure(state="normal")
