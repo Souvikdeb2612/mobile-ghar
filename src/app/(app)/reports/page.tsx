@@ -1,3 +1,4 @@
+import { DoCounts } from "./do-counts";
 import Link from "next/link";
 import { EmptyState, LinkTabs, PageHeader, Pagination } from "@/components/page";
 import { ProfitAmount, ReportTable, Unavailable } from "@/components/report-table";
@@ -176,6 +177,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             <h2 id="finance-heading" className="text-xl font-semibold tracking-tight">Finance</h2>
             <p className="text-sm text-muted-foreground">From Tally settlement journals, by journal date. The customer total includes all payment methods.</p>
           </div>
+          <DoCounts from={filter.from} to={filter.to} />
           {journals.audit.length > 0 && <section className="panel space-y-2 p-4">
             <h3 className="font-semibold">Tally journal check</h3>
             <p className="text-sm text-muted-foreground">All saved journals in this date range, before search and brand filters. Each provider counts once per journal. These are not loan approvals. Only linked settlements enter the amounts below.</p>
