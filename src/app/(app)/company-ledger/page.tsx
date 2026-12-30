@@ -32,14 +32,17 @@ export default async function Ledger(){
  <div className="panel p-4">Stock · {s.day??"Not synced"}<p>{s.issue?"Check stock sync":data.unassigned+" stock lines unallocated"} · {data.review} purchases to review</p></div>
  <div className="panel p-4">Supplier balances<p>{s.updated?formatDateTime(s.updated):"Awaiting Windows sync"}</p>{s.position!==today&&"Current balances unavailable"}</div>
  </div>
+ <p className="text-sm font-medium">Net balance = stock − (goods received − paid). Select a supplier to see matched items.</p>
  <div className="panel overflow-x-auto"><table className="w-full text-sm whitespace-nowrap text-right">
- <thead><tr>{["Supplier","Bills","Goods received ₹","Paid ₹","Due ₹","Est. stock ₹","Stock − due ₹","Stock − purchases ₹"].map(h=><th className="p-3 first:text-left" key={h}>{h}</th>)}</tr></thead>
+ <thead><tr>{["Supplier","Bills","Goods received ₹","Paid ₹","Purchase − paid ₹","Est. stock ₹","Net balance ₹","Tally closing due ₹"].map(h=><th className="p-3 first:text-left" key={h}>{h}</th>)}</tr></thead>
  <tbody>{data.rows.map(r=><tr className="border-t" key={r.name}>
- <th className="p-3 text-left">{r.name}</th><td className="p-3">{r.count}</td>
- {[r.bought,r.paid,r.due,r.stock,r.net,r.difference].map((n,i)=><td key={i} className={"p-3 tabular-nums "+(i>=4&&n!==null&&n<0?"text-destructive font-semibold":"")}>{money(n)}</td>)}
+ <th className="p-3 text-left">{r.lines.length?<details><summary className="cursor-pointer text-primary">{r.name} · {r.lines.length} items</summary>
+ <ul className="mt-2 space-y-1 text-xs font-normal">{r.lines.map(l=><li key={l.name}>{l.name} × {l.qty} · {money(l.paise)}</li>)}</ul>
+ {!r.stock && r.uncertain && <p>Partial list · verify other stock</p>}</details>:r.name}</th><td className="p-3">{r.count}</td>
+ {[r.bought,r.paid,r.pending,r.stock,r.net,r.due].map((n,i)=><td key={i} className={"p-3 tabular-nums "+(i===4&&n!==null&&n<0?"text-destructive font-semibold":"")}>{money(n)}</td>)}
  </tr>)}</tbody></table></div>
  <div className="text-sm text-muted-foreground space-y-1">
- <p>Paid includes supplier debits from Payment vouchers only. Due uses Tally’s closing balance, including earlier dues and adjustments. A negative due is an advance.</p>
+ <p>Paid includes supplier debits from Payment vouchers only. The last column shows Tally’s separate closing balance, including earlier dues and adjustments. A negative due is an advance.</p>
  <p>Stock is estimated from closing values and exact item names with one supplier in synced purchases this year. Opening stock can affect this estimate. Shared or uncertain matches show —. Missing values are excluded.</p>
  <p>Red means stock is below the comparison amount. This is not profit or loss. <Link className="underline" href="/reports?view=purchases">Review purchases</Link></p></div>
  </section>;

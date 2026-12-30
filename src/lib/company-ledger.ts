@@ -3,10 +3,10 @@ export type Bill={supplier:string;invoice_paise:number|null;items:{name:string;q
 type Stock={name:string;qty:number;value:number|null};
 export function companyLedger(bills:Bill[],stock:Stock[]|null,balances:Balance[]|null){
  const key=(s:string)=>s.trim().toLowerCase();
- const rows=new Map<string,{name:string;paid:number|null;due:number|null;bought:number;count:number;stock:number;uncertain:boolean}>();
+ const rows=new Map<string,{name:string;paid:number|null;due:number|null;bought:number;count:number;stock:number;lines:{name:string;qty:number;paise:number}[];uncertain:boolean}>();
  function row(name:string){
    const k=key(name);
-   if(!rows.has(k))rows.set(k,{name,paid:null,due:null,bought:0,count:0,stock:0,uncertain:!stock});
+   if(!rows.has(k))rows.set(k,{name,paid:null,due:null,bought:0,count:0,stock:0,lines:[],uncertain:!stock});
    return rows.get(k)!;
  }
  for(const b of balances??[]) Object.assign(row(b.name),b);
@@ -34,11 +34,15 @@ export function companyLedger(bills:Bill[],stock:Stock[]|null,balances:Balance[]
    if(!owner||s.qty<0||s.value===null||s.qty>(qty.get(key(s.name))??0)){
      unassigned++;
      for(const n of names){const r=rows.get(n);if(r)r.uncertain=true;}
-   }else owner.stock+=Math.round(s.value*100);
+   }else {
+     const paise=Math.round(s.value*100);
+     owner.stock+=paise;
+     owner.lines.push({name:s.name,qty:s.qty,paise});
+   }
  }
  return {review,unassigned,rows:[...rows.values()].map(r=>{
    const known=!r.uncertain && r.count>0;
-   return {...r,stock:known?r.stock:null,net:known&&r.due!==null?r.stock-r.due:null,
-     difference:known?r.stock-r.bought:null};
+   const pending=r.paid!==null && r.count>0?r.bought-r.paid:null;
+   return {...r,stock:known?r.stock:null,pending,net:known&&pending!==null?r.stock-pending:null};
  }).sort((a,b)=>(a.net??Infinity)-(b.net??Infinity)||b.bought-a.bought)};
 }
