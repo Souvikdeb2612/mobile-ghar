@@ -13,6 +13,7 @@ export async function StoreSummary({from,to}:{from:string;to:string}){
  SELECT p.bill_no,p.customer_id,p.amount_paise,p.payment_type FROM purchases p
  JOIN customers c ON c.id=p.customer_id WHERE p.archived_at IS NULL AND c.archived_at IS NULL
  AND p.purchase_date BETWEEN $1 AND $2`,[from,to]);
+ const expired=to<todayIST()||(to===todayIST()&&istMinutesOfDay()>=1080);
  const {rows:jobs}=await db.query<{branch:string;state:string;n:number}>(`
  SELECT r.branch,coalesce(d.status,s.state) AS state,count(*)::int n
  FROM care_schedule s JOIN care_register r ON r.kind='cases' AND r.id=s.case_id
@@ -33,9 +34,9 @@ export async function StoreSummary({from,to}:{from:string;to:string}){
  <h3 className="font-semibold">EMI Care · WhatsApp schedule · {to}</h3>
  {["Silchar","Irongmara"].map(branch=>{
  const group=jobs.filter(j=>j.branch===branch);
- return <p key={branch}>{branch} · {group.map(j=>j.n+" "+j.state).join(" · ")||"No scheduled entries"}</p>
+ return <p key={branch}>{branch} · {group.map(j=>j.n+" "+(j.state==="planned"&&expired?"not dispatched before cutoff":j.state)).join(" · ")||"No scheduled entries"}</p>
  })}
- {jobs.some(j=>["held","unknown","reserved","failed"].includes(j.state)||(j.state==="planned"&&(to<todayIST()||(to===todayIST()&&istMinutesOfDay(new Date())>=1080))))&&<p role="status" className="font-semibold">Review unresolved reminders. Check provider receipts before any action.</p>}
+ {jobs.some(j=>["held","unknown","reserved","failed"].includes(j.state)||(j.state==="planned"&&expired))&&<p role="status" className="font-semibold">Review unresolved reminders. Check provider receipts before any action.</p>}
  <p>Accepted means submitted to the provider. Delivery requires a receipt.</p>
  <Link className="font-semibold text-primary" href="/stock/devices">Branch inventory and transfers →</Link>
  </section>;

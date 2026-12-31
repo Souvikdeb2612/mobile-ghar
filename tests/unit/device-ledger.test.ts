@@ -33,3 +33,10 @@ it("covers year rollover, February clamp and leap years",()=>{
  expect(reminderDates("2028-02",31)[2]?.date).toBe("2028-02-29");
  expect(reminderDates("2027-02",31)[2]?.date).toBe("2027-02-28");
 });
+it("quarantines uncovered purchases and inventory disagreements",()=>{
+ expect(location({...d,earlier:true})).toBe("Opening check");
+ expect(destination({...d,earlier:true},"Verify opening","Irongmara")).toBe("Irongmara");
+ expect(location({...d,mismatch:true})).toBe("Stock check");
+ expect(destination({...d,mismatch:true},"Transfer","Irongmara")).toBeNull();
+ expect(location({...d,mismatch:true,sold:true})).toBe("Sold");
+});
