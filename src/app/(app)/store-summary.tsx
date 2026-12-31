@@ -1,0 +1,42 @@
+import Link from "next/link";
+import {getPool} from "@/server/db";
+import {requirePermission} from "@/server/session";
+import {formatPaise} from "@/lib/money";
+import {istMinutesOfDay,todayIST} from "@/lib/dates";
+import {saleBranch} from "@/lib/device-ledger";
+import {normaliseCode} from "@/lib/utils";
+
+export async function StoreSummary({from,to}:{from:string;to:string}){
+ await requirePermission("viewReports");
+ const db=getPool();
+ const {rows}=await db.query<{bill_no:string;customer_id:number;amount_paise:number;payment_type:string}>(`
+ SELECT p.bill_no,p.customer_id,p.amount_paise,p.payment_type FROM purchases p
+ JOIN customers c ON c.id=p.customer_id WHERE p.archived_at IS NULL AND c.archived_at IS NULL
+ AND p.purchase_date BETWEEN $1 AND $2`,[from,to]);
+ const {rows:jobs}=await db.query<{branch:string;state:string;n:number}>(`
+ SELECT r.branch,coalesce(d.status,s.state) AS state,count(*)::int n
+ FROM care_schedule s JOIN care_register r ON r.kind='cases' AND r.id=s.case_id
+ LEFT JOIN meta_delivery_receipts d ON d.message_hash=sha256(convert_to(
+ r.record->'jobs'->(s.case_id||':'||s.due_month||':'||s.stage)->>'id','UTF8'))
+ WHERE s.run_on=$1 GROUP BY 1,2 ORDER BY 1,2`,[to]);
+ return <section className="panel space-y-3 p-4 my-4 text-sm">
+ <h2 className="font-semibold">Posted sales by bill series · {from} – {to}</h2>
+ <p>Active customer purchases only. Counts use the bill number. Finance uses the recorded payment type. Unassigned series need review.</p>
+ <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{["Silchar","Irongmara","Unassigned"].map(branch=>{
+ const group=rows.filter(r=>saleBranch(r.bill_no)===branch);
+ const bills=new Set(group.map(r=>normaliseCode(r.bill_no)).filter(Boolean));
+ const finance=new Set(group.filter(r=>r.payment_type==="finance").map(r=>normaliseCode(r.bill_no)).filter(Boolean));
+ return <section key={branch} className="rounded-md bg-muted p-3"><h3 className="font-semibold">{branch}</h3>
+ <p>{bills.size} bills · {new Set(group.map(r=>r.customer_id)).size} customers · {finance.size} finance</p>
+ <strong>{formatPaise(group.reduce((n,r)=>n+r.amount_paise,0))}</strong></section>
+ })}</div>
+ <h3 className="font-semibold">EMI Care · WhatsApp schedule · {to}</h3>
+ {["Silchar","Irongmara"].map(branch=>{
+ const group=jobs.filter(j=>j.branch===branch);
+ return <p key={branch}>{branch} · {group.map(j=>j.n+" "+j.state).join(" · ")||"No scheduled entries"}</p>
+ })}
+ {jobs.some(j=>["held","unknown","reserved","failed"].includes(j.state)||(j.state==="planned"&&(to<todayIST()||(to===todayIST()&&istMinutesOfDay(new Date())>=1080))))&&<p role="status" className="font-semibold">Review unresolved reminders. Check provider receipts before any action.</p>}
+ <p>Accepted means submitted to the provider. Delivery requires a receipt.</p>
+ <Link className="font-semibold text-primary" href="/stock/devices">Branch inventory and transfers →</Link>
+ </section>;
+}
