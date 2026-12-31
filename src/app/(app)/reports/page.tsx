@@ -133,7 +133,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <LinkTabs label="Report sections" current={view}
           tabs={views.map((v) => ({ key: v.key, label: v.label, href: reportUrl(filter, v.key, { salesPage: 1, financePage: 1, purchasePage: 1, journalPage: 1, paymentPage: 1 }) }))} />
 
-        {journals && <div className="my-4 space-y-3">
+        {journals && <div className="my-4 min-w-0 space-y-3 wrap-anywhere [&_input]:min-w-0 [&_input]:max-w-full">
           <MonthCheck to={filter.to} notice={params.check}/>
           <section className="panel space-y-2 p-4">
             <h3 className="font-semibold">Tally journal check</h3>
