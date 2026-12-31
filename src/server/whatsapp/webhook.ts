@@ -234,5 +234,17 @@ export async function processWebhook(db: Db, payload: WebhookPayload) {
       inbound.push(...(change.value.messages ?? []));
     }
   }
+  // A signed callback can arrive before EMI Care stores the send result.
+  // Keep just hashed identifiers and outcome metadata; never reschedule a send here.
+  for(const event of statuses){
+    const rank=({sent:1,failed:2,delivered:3,read:4} as Record<string,number>)[event.status];
+    if(!Number.isInteger(rank)||!event.id.startsWith("wamid.")||!/^\d{1,11}$/.test(event.timestamp))continue;
+    await db.$client.query(`INSERT INTO meta_delivery_receipts(message_hash,status,precedence,event_at,failure_code)
+      VALUES(sha256(convert_to($1::text,'UTF8')),$2,$3,to_timestamp($4::double precision),$5)
+      ON CONFLICT(message_hash) DO UPDATE SET status=excluded.status,precedence=excluded.precedence,
+      event_at=excluded.event_at,failure_code=excluded.failure_code
+      WHERE meta_delivery_receipts.precedence<excluded.precedence`,
+      [event.id,event.status,rank,event.timestamp,event.status==="failed"?event.errors?.[0]?.code??null:null]);
+  }
   return processEvents(db, statuses, inbound);
 }
