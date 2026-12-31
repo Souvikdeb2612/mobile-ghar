@@ -113,6 +113,7 @@ export default async function Stock({
           </Link>
         }
       />
+      <Link className="panel block p-4 mb-4 text-primary font-semibold" href="/stock/devices">Branch inventory · IMEI history and transfers →</Link>
       <nav aria-label="Stock category" className="mb-4 flex flex-wrap gap-2">
         {Object.entries(stockTabs).map(([key, label]) => (
           <Link key={key} href={{pathname:"/stock",query:{source,q,category:key}}}
