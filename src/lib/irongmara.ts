@@ -20,7 +20,9 @@ export function draftFields(form: FormData) {
   if(state.length>80 || (pin && !/^[1-9][0-9]{5}$/.test(pin))) return null;
   const branch=get("branch");
   if(branch!=="Silchar" && branch!=="Irongmara") return null;
-  return {branch,state,pin,name,model,address,mobile,imei,amount,payment,lender,discount,received,notes,hsn,date};
+  const serial=get("serial"),brand=get("brand"),reference=payment==="Finance"?get("reference"):"",gstin=get("gstin").toUpperCase(),rate=get("rate"),supply=get("supply");
+  if(serial.length>100||brand.length>100||reference.length>120||(gstin&&!/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin))||(rate&&!validRate(rate))||(supply&&!["local","inter"].includes(supply)))return null;
+  return {serial,brand,reference,gstin,rate,supply,branch,state,pin,name,model,address,mobile,imei,amount,payment,lender,discount,received,notes,hsn,date};
 }
 export type DraftFields = NonNullable<ReturnType<typeof draftFields>>;
 
@@ -30,4 +32,16 @@ export function identifyParty(mobile:string, rows:PartyRow[]) {
   const row=rows[0]!;
   if(rows.length!==1 || row.archived_at || row.mobile!==mobile) return {kind:"review" as const};
   return {kind:"existing" as const,id:row.id,name:row.name??"",address:row.address??""};
+}
+
+function validRate(s:string){
+ return /^\d{1,2}(?:\.\d{1,2})?$/.test(s)&&Number(s)<=100;
+}
+export function draftTax(gross:number,rate:string,supply:string){
+ if(!Number.isSafeInteger(gross)||gross<1||gross>2147483647||!validRate(rate)||!["local","inter"].includes(supply))return null;
+ const bp=Math.round(Number(rate)*100);
+ const taxable=Math.round(gross*10000/(10000+bp));
+ const tax=gross-taxable;
+ const cgst=supply==="local"?Math.floor(tax/2):0;
+ return {taxable,cgst,sgst:supply==="local"?tax-cgst:0,igst:supply==="inter"?tax:0};
 }
