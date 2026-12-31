@@ -74,9 +74,10 @@ async function save(form:FormData) {
 
 export default async function Billing({searchParams}:PageProps<"/irongmara">) {
   const user=await requirePermission("editRecords");
-  const {edit,status}=await searchParams;
+  const {edit,status,branch}=await searchParams;
   const {rows}=await getPool().query<Draft>(`SELECT id,revision,details,saved_at FROM irongmara_drafts
     WHERE NOT discarded AND (author=$1 OR $2) ORDER BY saved_at DESC`,[user.id,user.role==="admin"]);
+  const visible=rows.filter(r=>!branch||(r.details.branch??"Irongmara")===branch);
   const current=rows.find(r=>r.id===edit);
   const notice=typeof status==="string" && Object.hasOwn(messages,status) ? messages[status as keyof typeof messages] : null;
   return <div className="space-y-5">
@@ -84,8 +85,8 @@ export default async function Billing({searchParams}:PageProps<"/irongmara">) {
     {notice && <p role="status" className="font-semibold">{notice}</p>}
     {edit&&!current ? <Link href="/irongmara">Draft unavailable. Return to billing</Link> :
     <Editor stock={await sharedStock()} key={current?.id??randomUUID()} id={current?.id??randomUUID()} revision={current?.revision??0} initial={current?.details} today={todayIST()} save={save}/>}
-    <section className="panel divide-y p-5"><h2 className="pb-3 font-semibold">Open drafts · {rows.length}</h2>
-      {rows.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+    <section className="panel divide-y p-5"><h2 className="pb-3 font-semibold">Open drafts · {visible.length}</h2><nav className="flex gap-4 py-3"><Link href="/irongmara">All</Link><Link href="/irongmara?branch=Silchar">Silchar</Link><Link href="/irongmara?branch=Irongmara">Irongmara</Link></nav>
+      {visible.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
         <div><strong>{r.details.branch??"Irongmara"} · {r.details.name} · {formatPaise(r.details.amount-r.details.discount)}</strong><p>{r.details.model} · IMEI ending {r.details.imei.slice(-4)}</p>
         <p>{r.details.payment} {r.details.lender} · {formatDateTime(r.saved_at)}</p></div>
         <Link className="font-semibold text-primary" href={"/irongmara?edit="+r.id}>Edit</Link>

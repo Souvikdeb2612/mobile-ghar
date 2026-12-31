@@ -1,3 +1,4 @@
+import {StoreSummary} from "./store-summary";
 import {MonthCheck} from "./reports/month-check";
 import { dailyPhoneMargin } from "@/server/services/reports";
 import { ProfitAmount } from "@/components/report-table";
@@ -72,6 +73,7 @@ export default async function DashboardPage() {
         }
       />
 
+      {margin && <StoreSummary from={f.today.slice(0,7)+"-01"} to={f.today}/>}
       {margin && <MonthCheck to={f.today} compact/>}
       {margin && (
         <Link href={"/reports?from=" + f.today + "&to=" + f.today} className="panel block space-y-2 p-5 hover:bg-muted/50">

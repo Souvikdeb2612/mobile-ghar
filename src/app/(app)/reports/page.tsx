@@ -1,3 +1,4 @@
+import {StoreSummary} from "../store-summary";
 import {MonthCheck} from "./month-check";
 import { DoCounts } from "./do-counts";
 import Link from "next/link";
@@ -134,6 +135,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
           tabs={views.map((v) => ({ key: v.key, label: v.label, href: reportUrl(filter, v.key, { salesPage: 1, financePage: 1, purchasePage: 1, journalPage: 1, paymentPage: 1 }) }))} />
 
         {journals && <div className="my-4 min-w-0 space-y-3 wrap-anywhere [&_input]:min-w-0 [&_input]:max-w-full">
+          <StoreSummary from={filter.from} to={filter.to}/>
           <MonthCheck to={filter.to} notice={params.check}/>
           <section className="panel space-y-2 p-4">
             <h3 className="font-semibold">Tally journal check</h3>
