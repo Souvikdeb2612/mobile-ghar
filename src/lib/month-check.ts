@@ -83,3 +83,19 @@ export function monthlyBills(rows:Receipt[]){
  }
  return {total:saved+pending.length+prior.length+lenderPending.length,lenderPending,prior,saved,pending,held,duplicates,review};
 }
+
+type BillOrder={bill:string;date:string;ref:string;bank:string};
+export function checkBillOrder(bill:string,day:string,ledger:string,orders:BillOrder[]){
+ const code=normaliseCode(bill);
+ const index=providerIndex(ledger);
+ const hint=providers[index]??"unmapped";
+ if(!code||code==="(MISSING)")return "Check bill number";
+ const hits=orders.filter(o=>o.ref.trim()&&normaliseCode(o.bill)===code);
+ if(!hits.length)return "No DO with this bill · ledger "+hint;
+ const row=hits[0]!;
+ const bank=providerIndex(row.bank);
+ if(bank<0||hits.some(o=>o.date!==day||o.ref!==row.ref||providerIndex(o.bank)!==bank)||
+ orders.some(o=>o.ref===row.ref&&normaliseCode(o.bill)!==code)||
+ (index>=0&&index!==bank))return "Conflicting reference · review";
+ return "DO bill + date match · "+providers[bank]+(index===bank?" · ledger agrees":" · verify ledger");
+}
