@@ -54,11 +54,11 @@ export function compareOrders(rows:Order[], payments:Payment[]){
 }
 
 export const phoneHold="Check buyer mobile in Tally.";
-type Receipt={bill:string;status:string;issue:string|null;linked:boolean};
+type Receipt={bill:string;status:string;issue:string|null;linked:boolean;active?:boolean};
 export function monthlyBills(rows:Receipt[]){
  const groups=new Map<string,Receipt[]>();
  const review=new Map<string,string[]>();
- const pending:string[]=[];
+ const pending:string[]=[],prior:string[]=[];
  let saved=0,held=0,duplicates=0;
  function hold(reason:string,bill:string){
    held++;
@@ -76,8 +76,9 @@ export function monthlyBills(rows:Receipt[]){
    if(list.some(r=>r.status==="saved")){saved++;continue}
    const row=list[0]!;
    if(list.length>1)hold("Repeated bill number",code);
+   else if(row.status==="review"&&row.active&&row.linked)prior.push(code);
    else if(row.status==="review"&&row.issue===phoneHold&&!row.linked)pending.push(code);
    else hold(row.issue??"Review in Tally",code);
  }
- return {total:saved+pending.length,saved,pending,held,duplicates,review};
+ return {total:saved+pending.length+prior.length,prior,saved,pending,held,duplicates,review};
 }
