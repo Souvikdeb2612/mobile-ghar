@@ -21,3 +21,33 @@ export function phoneCheck(tags:string[],linked:string[]){
  const shared=tags.filter(t=>(counts.get(t)??0)>1).length;
  return {matched,shared,missing:tags.length-matched-shared};
 }
+
+type Order={bank:string; ref:string; phone:string; day:string};
+type Payment={mobile:string; bill:string; lenders:string[]};
+const mobile=(value:string)=>value.replace(/\D/g,"").replace(/^(?:91|0)(?=[6-9]\d{9}$)/,"");
+export function compareOrders(rows:Order[], payments:Payment[]){
+ const orders=new Map<string,Order>(), conflicts=new Set<string>();
+ const key=(s:string)=>s.trim().toUpperCase();
+ const bank=(s:string)=>providerIndex(s)>=0?providers[providerIndex(s)]!:key(s);
+ for(const r of rows){
+   if(!key(r.ref)||!key(r.bank))continue;
+   const id=bank(r.bank)+"|"+key(r.ref);
+   const old=orders.get(id);
+   if(old&&(mobile(old.phone)!==mobile(r.phone)||old.day!==r.day))conflicts.add(id);
+   orders.set(id,r);
+ }
+ const phones=new Map<string,number>(), bills=new Map<string,number>();
+ for(const r of orders.values())phones.set(mobile(r.phone),(phones.get(mobile(r.phone))??0)+1);
+ for(const p of payments)bills.set(key(p.bill),(bills.get(key(p.bill))??0)+1);
+ let candidates=0, ambiguous=0, missing=0;
+ for(const [id,r] of orders){
+   const n=mobile(r.phone);
+   if(conflicts.has(id)||!/^[6-9]\d{9}$/.test(n)||phones.get(n)!==1){ambiguous++;continue}
+   const hits=payments.filter(p=>mobile(p.mobile)===n&&p.lenders.some(l=>bank(l)===bank(r.bank)));
+   const hit=hits[0];
+   if(!hit)missing++;
+   else if(hits.length!==1||hit.lenders.length!==1||!key(hit.bill)||bills.get(key(hit.bill))!==1)ambiguous++;
+   else candidates++;
+ }
+ return {orders:orders.size,candidates,ambiguous,missing};
+}
