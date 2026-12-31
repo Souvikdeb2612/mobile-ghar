@@ -29,3 +29,12 @@ it("includes mobile holds once and moves them to saved without double counting",
  expect(monthlyBills([r,r])).toMatchObject({total:0,held:1});
  expect(monthlyBills([{...r,status:"cancelled"},{...r,bill:"(missing)"},{...r,linked:true},{...r,bill:"b",issue:"Duplicate IMEI"}])).toMatchObject({total:0,held:3});
 });
+
+it("counts a verified previously linked sale once while keeping ambiguous and cancelled bills out",()=>{
+ const r={bill:"X/1",status:"review",issue:"Conflicting versions",linked:true,active:true};
+ expect(monthlyBills([r])).toMatchObject({total:1,prior:["X/1"],saved:0});
+ expect(monthlyBills([r,r])).toMatchObject({total:0,held:1});
+ expect(monthlyBills([{...r,active:false}]).total).toBe(0);
+ expect(monthlyBills([{...r,status:"cancelled"}]).total).toBe(0);
+ expect(monthlyBills([r,{...r,status:"saved"}])).toMatchObject({total:1,prior:[]});
+});
