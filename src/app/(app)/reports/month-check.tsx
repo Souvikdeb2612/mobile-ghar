@@ -7,7 +7,7 @@ import {settings} from "@/server/db/schema";
 import {requirePermission} from "@/server/session";
 import {journalFinanceReport} from "@/server/services/finance-report";
 import {reportFilter} from "@/server/services/reports";
-import {compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
+import {monthlyBills,compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
 import {formatDateTime} from "@/lib/dates";
 const prefix="reports.month.check.";
 async function upload(data:FormData){
@@ -27,15 +27,13 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  const db=getDb();
  const [saved]=await db.select().from(settings).where(eq(settings.key,prefix+month));
  const input=snapshot.safeParse(saved?.value).data;
- const {rows:[stats]}=await getPool().query<{saved:number;held:number;duplicates:number;last:Date|null}>(`
- WITH bills AS (SELECT upper(trim(r.bill_no)) AS bill,bool_or(r.status='saved') AS ok,count(*) AS n
+ const {rows}=await getPool().query<{bill:string;status:string;issue:string|null;linked:boolean}>(`
+ SELECT r.bill_no AS bill,r.status,r.issue,jsonb_array_length(r.links)>0 AS linked
  FROM tally_receipts r JOIN tally_sources s ON s.id=r.source_id
  WHERE s.token_hash IS NOT NULL AND upper(trim(s.company))='MOBILE GHAR' AND r.sale_date BETWEEN $1 AND $2 AND r.status<>'cancelled'
- GROUP BY upper(trim(r.bill_no)))
- SELECT count(*) FILTER(WHERE ok AND bill<>'')::int AS saved,
- count(*) FILTER(WHERE NOT ok OR bill='')::int AS held,
- count(*) FILTER(WHERE n>1)::int AS duplicates,
- (SELECT max(last_sync_at) FROM tally_sources WHERE token_hash IS NOT NULL AND upper(trim(company))='MOBILE GHAR') AS last FROM bills`,[from,to]);
+ ORDER BY r.sale_date,r.bill_no`,[from,to]);
+ const stats=monthlyBills(rows);
+ const {rows:[contact]}=await getPool().query<{last:Date|null}>(`SELECT max(last_sync_at) AS last FROM tally_sources WHERE token_hash IS NOT NULL AND upper(trim(company))='MOBILE GHAR'`);
  const url="/reports?view=finance&from="+from+"&to="+to;
  const comparable=input?.asOf===to;
  const owner=viewer.role==="admin"&&viewer.username==="owner";
@@ -48,10 +46,15 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  const report=await journalFinanceReport(db,reportFilter({from,to}));
  const auto=compareOrders(orders,report.comparison);
  const summary=<><h3 className="font-semibold">Monthly sales bills · {from} – {to}</h3>
- <p className="text-sm">MOBILE GHAR · {stats?.last?"Last contact "+formatDateTime(stats.last):"Check sync"}</p>
- <p><strong>{stats?.saved} distinct synced bills</strong> · {stats?.held} held numbers · {stats?.duplicates} repeated numbers</p>
+ <p className="text-sm">MOBILE GHAR · {contact?.last?"Last contact "+formatDateTime(contact.last):"Check sync"}</p>
+ <p><strong>{stats.total} distinct sales bills (provisional)</strong> · {stats.saved} saved · {stats.pending.length} customer details incomplete · {stats.held} excluded · {stats.duplicates} repeated numbers</p>
+ <p className="text-sm">Includes bills awaiting buyer mobile verification in the count only. Revenue, customers and reminders are unchanged.</p>
+ {!compact&&owner&&<div className="space-y-2 text-sm wrap-anywhere">
+ {stats.pending.length>0&&<details><summary className="cursor-pointer">Incomplete customer details · {stats.pending.length} included</summary>{stats.pending.join(" · ")}</details>}
+ {Array.from(stats.review,([reason,bills])=><details key={reason}><summary className="cursor-pointer">{bills.length} excluded · {reason}</summary>{bills.join(" · ")}</details>)}
+ </div>}
  {owner&&<p className="text-sm wrap-anywhere">{auto.orders?`EMI Care · ${auto.orders} synced DOs · ${auto.candidates} unique lender + phone candidates · ${auto.ambiguous} to verify · ${auto.missing} without matching linked journal`:"No synced DO references for this period. Gmail coverage unverified."}</p>}
- {input&&<p>Owner count {input.bills} on {input.asOf} {comparable&&stats&&<> · Gap {input.bills-stats.saved}</>} · {input.mail.reduce((n,v)=>n+v,0)} Gmail references</p>}</>;
+ {input&&<p>Owner count {input.bills} on {input.asOf} {comparable&&stats&&<> · Gap {input.bills-stats.total}</>} · {input.mail.reduce((n,v)=>n+v,0)} Gmail references</p>}</>;
  if(compact)return <Link className="panel block p-5 space-y-2" href={url}>{summary}<span className="text-primary">Check finance & journals</span></Link>;
  const counts=providers.map(()=>({total:0,review:0}));
  for(const [name,row] of report.audit){
