@@ -27,8 +27,14 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  const db=getDb();
  const [saved]=await db.select().from(settings).where(eq(settings.key,prefix+month));
  const input=snapshot.safeParse(saved?.value).data;
- const {rows}=await getPool().query<{bill:string;status:string;issue:string|null;linked:boolean}>(`
- SELECT r.bill_no AS bill,r.status,r.issue,jsonb_array_length(r.links)>0 AS linked
+ const {rows}=await getPool().query<{bill:string;status:string;issue:string|null;linked:boolean;active:boolean}>(`
+ SELECT r.bill_no AS bill,r.status,r.issue,jsonb_array_length(r.links)>0 AS linked,
+ (r.status='review' AND jsonb_array_length(r.links)>0 AND NOT EXISTS (
+ SELECT 1 FROM jsonb_array_elements(r.links) AS item
+ LEFT JOIN purchases p ON p.id=(item->>'id')::int
+ LEFT JOIN customers c ON c.id=p.customer_id
+ WHERE p.id IS NULL OR p.archived_at IS NOT NULL OR c.id IS NULL OR c.archived_at IS NOT NULL
+ OR p.purchase_date<>r.sale_date OR p.amount_paise<=0 OR upper(trim(p.bill_no))<>upper(trim(r.bill_no)))) AS active
  FROM tally_receipts r JOIN tally_sources s ON s.id=r.source_id
  WHERE s.token_hash IS NOT NULL AND upper(trim(s.company))='MOBILE GHAR' AND r.sale_date BETWEEN $1 AND $2 AND r.status<>'cancelled'
  ORDER BY r.sale_date,r.bill_no`,[from,to]);
@@ -45,13 +51,14 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  AND (record ? 'doId' OR record ? 'financeRef')`,[from,to,viewer.id])).rows:[];
  const report=await journalFinanceReport(db,reportFilter({from,to}));
  const auto=compareOrders(orders,report.comparison);
- const summary=<><h3 className="font-semibold">Monthly sales bills · {from} – {to}</h3>
+ const summary=<><h3 id="monthly-bills" className="font-semibold scroll-mt-20">Monthly sales bills · {from} – {to}</h3>
  <p className="text-sm">MOBILE GHAR · {contact?.last?"Last contact "+formatDateTime(contact.last):"Check sync"}</p>
- <p><strong>{stats.total} distinct sales bills (provisional)</strong> · {stats.saved} saved · {stats.pending.length} customer details incomplete · {stats.held} excluded · {stats.duplicates} repeated numbers</p>
- <p className="text-sm">Includes bills awaiting buyer mobile verification in the count only. Revenue, customers and reminders are unchanged.</p>
+ <p><strong>{stats.total} distinct sales bills (provisional)</strong> · {stats.saved} saved · {stats.prior.length} previously linked · {stats.pending.length} customer details incomplete · {stats.held} excluded · {stats.duplicates} repeated numbers</p>
+ <p className="text-sm">Includes prior active sales under review and missing contacts for bill count only. Revenue, customers and reminders are unchanged.</p>
  {!compact&&owner&&<div className="space-y-2 text-sm wrap-anywhere">
+ {stats.prior.length>0&&<p>Active sale on same date and bill number · included once, changes under review · {stats.prior.join(" · ")}</p>}
  {stats.pending.length>0&&<details><summary className="cursor-pointer">Incomplete customer details · {stats.pending.length} included</summary>{stats.pending.join(" · ")}</details>}
- {Array.from(stats.review,([reason,bills])=><details key={reason}><summary className="cursor-pointer">{bills.length} excluded · {reason}</summary>{bills.join(" · ")}</details>)}
+ {Array.from(stats.review,([reason,bills])=><details open key={reason}><summary className="cursor-pointer">{bills.length} excluded · {reason}</summary>{bills.join(" · ")}</details>)}
  </div>}
  {owner&&<p className="text-sm wrap-anywhere">{auto.orders?`EMI Care · ${auto.orders} synced DOs · ${auto.candidates} unique lender + phone candidates · ${auto.ambiguous} to verify · ${auto.missing} without matching linked journal`:"No synced DO references for this period. Gmail coverage unverified."}</p>}
  {input&&<p>Owner count {input.bills} on {input.asOf} {comparable&&stats&&<> · Gap {input.bills-stats.total}</>} · {input.mail.reduce((n,v)=>n+v,0)} Gmail references</p>}</>;
