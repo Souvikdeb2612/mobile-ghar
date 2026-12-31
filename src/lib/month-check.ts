@@ -99,3 +99,43 @@ export function checkBillOrder(bill:string,day:string,ledger:string,orders:BillO
  (index>=0&&index!==bank))return "Conflicting reference · review";
  return "DO bill + date match · "+providers[bank]+(index===bank?" · ledger agrees":" · verify ledger");
 }
+
+type Evidence={bill:string;date:string;day:string;name:string;model:string;phone:string;ref:string;bank:string};
+const norm=(s:string)=>s.toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+function closeName(a:string,b:string){
+ if(a===b)return a.length>=5;
+ if(Math.min(a.length,b.length)<6||Math.abs(a.length-b.length)>1)return false;
+ let i=0;
+ while(a[i]===b[i])i++;
+ return a.slice(i+Number(a.length>=b.length))===b.slice(i+Number(b.length>=a.length));
+}
+export function auditSales(receipts:{bill:string;day:string;ledger:string;status:string}[],records:Evidence[]){
+ const used=new Map<string,number>();
+ const findings=receipts.map(r=>{
+  const code=normaliseCode(r.bill);
+  const base=records.filter(x=>code&&normaliseCode(x.bill)===code&&x.date===r.day);
+  const hits=new Map<string,string>();
+  for(const o of records){
+    if(!o.ref)continue;
+    const direct=base.includes(o);
+    if(!direct&&(o.day!==r.day||/^MG\//i.test(o.bill)))continue;
+    const identity=base.length===1?base[0]:undefined;
+    const n=norm(identity?.name||r.ledger);
+    const name=closeName(n,norm(o.name));
+    const model=identity&&norm(identity.model).length>3&&norm(identity.model)===norm(o.model);
+    const a=mobile(identity?.phone||""),b=mobile(o.phone);
+    const diff=/^[6-9]\d{9}$/.test(a)&&/^[6-9]\d{9}$/.test(b)?[...a].filter((c,i)=>c!==b[i]).length:99;
+    const why=direct?"Bill + date":name&&model&&diff<=2?"Name + model + phone within 2 digits":name&&diff===0?"Name + phone":name&&model?"Name + model":name?"Name only":diff===0?"Phone only":"";
+    if(!why)continue;
+    const key=o.bank+"|"+o.ref;
+    hits.set(key,why+" · "+(providers[providerIndex(o.bank)]??"other lender"));
+  }
+  for(const k of hits.keys())used.set(k,(used.get(k)??0)+1);
+  return {r,hits,base:base.length};
+ });
+ return findings.filter(x=>x.r.status==="review").map(({r,hits,base})=>{
+ const match=hits.entries().next().value;
+ const label=!match?(base?"EMI record only":"No linked evidence"):hits.size>1||used.get(match[0])!==1||base>1?"Ambiguous / shared DO":match[1];
+ return {bill:r.bill,day:r.day,label};
+ });
+}
