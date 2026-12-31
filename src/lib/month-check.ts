@@ -1,3 +1,4 @@
+import {normaliseCode} from "./utils";
 import {z} from "zod";
 import {isPlainDate} from "./dates";
 export const providers=["Bajaj","Poonawalla","TVS","Samsung / Chola","DMI"];
@@ -50,4 +51,33 @@ export function compareOrders(rows:Order[], payments:Payment[]){
    else candidates++;
  }
  return {orders:orders.size,candidates,ambiguous,missing};
+}
+
+export const phoneHold="Check buyer mobile in Tally.";
+type Receipt={bill:string;status:string;issue:string|null;linked:boolean};
+export function monthlyBills(rows:Receipt[]){
+ const groups=new Map<string,Receipt[]>();
+ const review=new Map<string,string[]>();
+ const pending:string[]=[];
+ let saved=0,held=0,duplicates=0;
+ function hold(reason:string,bill:string){
+   held++;
+   review.set(reason,[...(review.get(reason)??[]),bill]);
+ }
+ for(const r of rows){
+   if(r.status==="cancelled")continue;
+   const code=normaliseCode(r.bill);
+   if(!code||code==="(MISSING)"){hold("Missing bill number","—");continue}
+   const list=groups.get(code)??[];
+   list.push(r);groups.set(code,list);
+ }
+ for(const [code,list] of groups){
+   if(list.length>1)duplicates++;
+   if(list.some(r=>r.status==="saved")){saved++;continue}
+   const row=list[0]!;
+   if(list.length>1)hold("Repeated bill number",code);
+   else if(row.status==="review"&&row.issue===phoneHold&&!row.linked)pending.push(code);
+   else hold(row.issue??"Review in Tally",code);
+ }
+ return {total:saved+pending.length,saved,pending,held,duplicates,review};
 }
