@@ -8,7 +8,7 @@ export const query=`WITH lots AS (
  WHERE v.status='saved' AND s.token_hash IS NOT NULL AND upper(trim(s.company))='MOBILE GHAR'
  ), devices AS (
  SELECT imei,min(model) model,min(units) units,count(*)::int "sourceCount",
- string_agg(DISTINCT voucher_no,', ') invoice,min(voucher_date)::text day
+ string_agg(DISTINCT voucher_no,', ') invoice,min(voucher_date)::text AS day
  FROM lots GROUP BY imei)
  SELECT d.*,p.bill_no bill, (p.id IS NOT NULL AND p.archived_at IS NULL) sold,
  m.destination AS last,coalesce(m.revision,0) revision,
