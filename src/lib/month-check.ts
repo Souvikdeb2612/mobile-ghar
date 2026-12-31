@@ -58,7 +58,7 @@ type Receipt={bill:string;status:string;issue:string|null;linked:boolean;active?
 export function monthlyBills(rows:Receipt[]){
  const groups=new Map<string,Receipt[]>();
  const review=new Map<string,string[]>();
- const pending:string[]=[],prior:string[]=[];
+ const pending:string[]=[],lenderPending:string[]=[],prior:string[]=[];
  let saved=0,held=0,duplicates=0;
  function hold(reason:string,bill:string){
    held++;
@@ -78,7 +78,8 @@ export function monthlyBills(rows:Receipt[]){
    if(list.length>1)hold("Repeated bill number",code);
    else if(row.status==="review"&&row.active&&row.linked)prior.push(code);
    else if(row.status==="review"&&row.issue===phoneHold&&!row.linked)pending.push(code);
+   else if(row.status==="review"&&!row.linked&&row.issue==="Check lender aliases in Settings → Lenders and brands.")lenderPending.push(code);
    else hold(row.issue??"Review in Tally",code);
  }
- return {total:saved+pending.length+prior.length,prior,saved,pending,held,duplicates,review};
+ return {total:saved+pending.length+prior.length+lenderPending.length,lenderPending,prior,saved,pending,held,duplicates,review};
 }
