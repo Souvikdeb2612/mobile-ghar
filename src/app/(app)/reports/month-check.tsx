@@ -53,9 +53,10 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  const auto=compareOrders(orders,report.comparison);
  const summary=<><h3 id="monthly-bills" className="font-semibold scroll-mt-20">Monthly sales bills · {from} – {to}</h3>
  <p className="text-sm">MOBILE GHAR · {contact?.last?"Last contact "+formatDateTime(contact.last):"Check sync"}</p>
- <p><strong>{stats.total} distinct sales bills (provisional)</strong> · {stats.saved} saved · {stats.prior.length} previously linked · {stats.pending.length} customer details incomplete · {stats.held} excluded · {stats.duplicates} repeated numbers</p>
- <p className="text-sm">Includes prior active sales under review and missing contacts for bill count only. Revenue, customers and reminders are unchanged.</p>
+ <p><strong>{stats.total} distinct sales bills (provisional)</strong> · {stats.saved} saved · {stats.prior.length} previously linked · {stats.pending.length} customer details incomplete · {stats.lenderPending.length} lender pending · {stats.held} excluded · {stats.duplicates} repeated numbers</p>
+ <p className="text-sm">Includes prior active sales under review, missing contacts and unresolved lenders for bill count only. Revenue, customers and reminders are unchanged.</p>
  {!compact&&owner&&<div className="space-y-2 text-sm wrap-anywhere">
+ {stats.lenderPending.length>0&&<p>Lender not verified · provisional bill count only, no finance allocation · {stats.lenderPending.join(" · ")}</p>}
  {stats.prior.length>0&&<p>Active sale on same date and bill number · included once, changes under review · {stats.prior.join(" · ")}</p>}
  {stats.pending.length>0&&<details><summary className="cursor-pointer">Incomplete customer details · {stats.pending.length} included</summary>{stats.pending.join(" · ")}</details>}
  {Array.from(stats.review,([reason,bills])=><details open key={reason}><summary className="cursor-pointer">{bills.length} excluded · {reason}</summary>{bills.join(" · ")}</details>)}

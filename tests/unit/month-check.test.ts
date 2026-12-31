@@ -38,3 +38,13 @@ it("counts a verified previously linked sale once while keeping ambiguous and ca
  expect(monthlyBills([{...r,status:"cancelled"}]).total).toBe(0);
  expect(monthlyBills([r,{...r,status:"saved"}])).toMatchObject({total:1,prior:[]});
 });
+
+it("shows unresolved lender identities only in the provisional count",()=>{
+ const r={bill:"X/9",status:"review",issue:"Check lender aliases in Settings → Lenders and brands.",linked:false};
+ expect(monthlyBills([r])).toMatchObject({total:1,lenderPending:["X/9"],saved:0});
+ expect(monthlyBills([r,r]).total).toBe(0);
+ expect(monthlyBills([{...r,linked:true}]).total).toBe(0);
+ expect(monthlyBills([{...r,status:"cancelled"}]).total).toBe(0);
+ expect(monthlyBills([r,{...r,status:"saved"}])).toMatchObject({total:1,lenderPending:[],saved:1});
+ expect(monthlyBills([{...r,issue:"Check for an invalid or duplicate IMEI."}]).total).toBe(0);
+});
