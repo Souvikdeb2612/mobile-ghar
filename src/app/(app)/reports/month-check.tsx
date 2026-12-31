@@ -7,7 +7,7 @@ import {settings} from "@/server/db/schema";
 import {requirePermission} from "@/server/session";
 import {journalFinanceReport} from "@/server/services/finance-report";
 import {reportFilter} from "@/server/services/reports";
-import {phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
+import {compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
 import {formatDateTime} from "@/lib/dates";
 const prefix="reports.month.check.";
 async function upload(data:FormData){
@@ -22,34 +22,54 @@ async function upload(data:FormData){
  redirect("/reports?view=finance&from="+value.month+"-01&to="+value.asOf+"&check=saved");
 }
 export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:boolean;notice?:string|string[]}){
- await requirePermission("viewReports");
+ const viewer=await requirePermission("viewReports");
  const month=to.slice(0,7),from=month+"-01";
  const db=getDb();
  const [saved]=await db.select().from(settings).where(eq(settings.key,prefix+month));
  const input=snapshot.safeParse(saved?.value).data;
  const {rows:[stats]}=await getPool().query<{saved:number;held:number;duplicates:number;last:Date|null}>(`
- WITH bills AS (SELECT r.source_id,upper(trim(r.bill_no)) AS bill,bool_or(r.status='saved') AS ok,count(*) AS n
+ WITH bills AS (SELECT upper(trim(r.bill_no)) AS bill,bool_or(r.status='saved') AS ok,count(*) AS n
  FROM tally_receipts r JOIN tally_sources s ON s.id=r.source_id
  WHERE s.token_hash IS NOT NULL AND upper(trim(s.company))='MOBILE GHAR' AND r.sale_date BETWEEN $1 AND $2 AND r.status<>'cancelled'
- GROUP BY r.source_id,upper(trim(r.bill_no)))
+ GROUP BY upper(trim(r.bill_no)))
  SELECT count(*) FILTER(WHERE ok AND bill<>'')::int AS saved,
  count(*) FILTER(WHERE NOT ok OR bill='')::int AS held,
  count(*) FILTER(WHERE n>1)::int AS duplicates,
  (SELECT max(last_sync_at) FROM tally_sources WHERE token_hash IS NOT NULL AND upper(trim(company))='MOBILE GHAR') AS last FROM bills`,[from,to]);
  const url="/reports?view=finance&from="+from+"&to="+to;
  const comparable=input?.asOf===to;
+ const owner=viewer.role==="admin"&&viewer.username==="owner";
+ const orders=owner?(await getPool().query<{bank:string;ref:string;phone:string;day:string}>(`
+ SELECT coalesce(record->>'bank','') bank, coalesce(nullif(record->>'doId',''),record->>'financeRef','') ref,
+ coalesce(record->>'phone','') phone,record->>'doDate' as day
+ FROM care_register JOIN care_import ON care_import.id=1
+ WHERE care_import.owner_id=$3 AND record->>'doDate' BETWEEN $1 AND $2
+ AND (record ? 'doId' OR record ? 'financeRef')`,[from,to,viewer.id])).rows:[];
+ const report=await journalFinanceReport(db,reportFilter({from,to}));
+ const auto=compareOrders(orders,report.comparison);
  const summary=<><h3 className="font-semibold">Monthly sales bills · {from} – {to}</h3>
  <p className="text-sm">MOBILE GHAR · {stats?.last?"Last contact "+formatDateTime(stats.last):"Check sync"}</p>
  <p><strong>{stats?.saved} distinct synced bills</strong> · {stats?.held} held numbers · {stats?.duplicates} repeated numbers</p>
+ {owner&&<p className="text-sm wrap-anywhere">{auto.orders?`EMI Care · ${auto.orders} synced DOs · ${auto.candidates} unique lender + phone candidates · ${auto.ambiguous} to verify · ${auto.missing} without matching linked journal`:"No synced DO references for this period. Gmail coverage unverified."}</p>}
  {input&&<p>Owner count {input.bills} on {input.asOf} {comparable&&stats&&<> · Gap {input.bills-stats.saved}</>} · {input.mail.reduce((n,v)=>n+v,0)} Gmail references</p>}</>;
  if(compact)return <Link className="panel block p-5 space-y-2" href={url}>{summary}<span className="text-primary">Check finance & journals</span></Link>;
- const report=await journalFinanceReport(db,reportFilter({from,to}));
  const counts=providers.map(()=>({total:0,review:0}));
  for(const [name,row] of report.audit){
    const c=counts[providerIndex(name)];if(c){c.total+=row.total;c.review+=row.review.length;}
  }
+ const names=[...new Set([...orders.map(o=>o.bank),...report.comparison.flatMap(p=>p.lenders)].filter(Boolean))];
+ const label=(s:string)=>providers[providerIndex(s)]??s.trim().toUpperCase();
+ const banks=[...new Set(names.map(label))];
  const match=input&&comparable?phoneCheck(input.bajaj.map(x=>x[1]),report.bajajPhones.map(p=>createHash("sha256").update(input.salt+":"+p.slice(-10)).digest("hex"))):null;
  return <section className="panel p-4 space-y-3">{summary}
+ {owner&&auto.orders>0&&<div className="space-y-1 text-sm"><strong>Automatic DO check · synced records only</strong>
+ {banks.map(b=>{
+ const group=orders.filter(o=>label(o.bank)===b);
+ if(!group.length)return null;
+ const result=compareOrders(group,report.comparison);
+ return <p key={b}>{b} · {result.orders} DOs · {result.missing} without a linked phone match</p>
+ })}
+ <p>Counts use DO and journal dates in this month. Candidate matches require review. Manual snapshots below are separate.</p></div>}
  <p className="text-sm">Month through selected end date, before filters. Journal counts use journal date. A delivery order does not prove a completed sale.</p>
  {input&&!comparable&&<Link className="text-primary" href={"/reports?view=finance&from="+from+"&to="+input.asOf}>Open matched period through {input.asOf}</Link>}
  <div className="overflow-x-auto"><table className="text-sm w-full text-right whitespace-nowrap"><thead><tr>{["Provider","Owner files","Gmail refs","Journals","Linked","Review","Owner − linked"].map(t=><th key={t} className="p-2 first:text-left">{t}</th>)}</tr></thead>
