@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {checkBillOrder,monthlyBills,phoneHold,compareOrders,snapshot,providerIndex,phoneCheck} from "@/lib/month-check";
+import {auditSales,checkBillOrder,monthlyBills,phoneHold,compareOrders,snapshot,providerIndex,phoneCheck} from "@/lib/month-check";
 const sample={month:"2025-05",asOf:"2025-05-03",bills:10,salt:"a".repeat(32),expected:[1,0,1,0,0],mail:[1,0,1,0,0],bajaj:[[2,"b".repeat(64)]]};
 it("validates the period, rejects duplicate tags and unexpected personal fields",()=>{
  expect(snapshot.safeParse(sample).success).toBe(true);
@@ -56,4 +56,13 @@ it("requires matching bill, date and unique DO and rejects conflicting lenders",
  expect(check([])).toContain("No DO");
  for(const r of [{...o,date:""},{...o,bill:"X/2"},{...o,ref:"D2"}])expect(check([o,r])).toContain("Conflicting");
  expect(check([o],"TVS")).toContain("Conflicting");
+});
+
+it("uses near matches as leads only and blocks reuse of a DO on a saved sale",()=>{
+ const r={bill:"MG/X/1",ledger:"Example Buyer",day:"2025-02-01",status:"review"};
+ const base={bill:r.bill,day:"",date:r.day,name:r.ledger,model:"Demo 1",phone:"9000000000",ref:"",bank:""};
+ const order={...base,bill:"DO-A",ref:"A",day:r.day,name:"Example Byer",phone:"9000000011",bank:"DMI"};
+ expect(auditSales([r],[base,order])[0]?.label).toContain("within 2");
+ expect(auditSales([r,{...r,bill:"MG/X/2",status:"saved"}],[base,order])[0]?.label).toContain("shared");
+ expect(auditSales([r],[{...order,day:"2025-02-02"}])[0]?.label).toContain("No linked");
 });

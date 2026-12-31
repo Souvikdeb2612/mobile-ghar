@@ -7,7 +7,7 @@ import {settings} from "@/server/db/schema";
 import {requirePermission} from "@/server/session";
 import {journalFinanceReport} from "@/server/services/finance-report";
 import {reportFilter} from "@/server/services/reports";
-import {checkBillOrder,monthlyBills,compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
+import {auditSales,checkBillOrder,monthlyBills,compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
 import {formatDateTime} from "@/lib/dates";
 const prefix="reports.month.check.";
 async function upload(data:FormData){
@@ -53,16 +53,23 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  FROM care_register JOIN care_import ON care_import.id=1
  WHERE care_import.owner_id=$3 AND record->>'doDate' BETWEEN $1 AND $2
  AND (record ? 'doId' OR record ? 'financeRef')`,[from,to,viewer.id])).rows:[];
- const refs=owner&&!compact?(await getPool().query<{bill:string;date:string;ref:string;bank:string}>(`
- SELECT coalesce(record->>'bill_no','') bill,record->>'bill_date' as date,
+ const refs=owner&&!compact?(await getPool().query<{bill:string;date:string;ref:string;bank:string;day:string;name:string;phone:string;model:string}>(`
+ SELECT coalesce(record->>'bill_no','') bill,coalesce(record->>'bill_date','') as date,coalesce(record->>'doDate','') as day,
+ coalesce(record->>'name','') as name,coalesce(record->>'phone','') as phone,coalesce(record->>'model','') as model,
  coalesce(nullif(record->>'doId',''),record->>'financeRef','') ref,coalesce(record->>'bank','') bank
  FROM care_register JOIN care_import ON care_import.id=1 WHERE care_import.owner_id=$1
- AND (record ? 'doId' OR record ? 'financeRef')`,[viewer.id])).rows:[];
+ AND (record ? 'doId' OR record ? 'financeRef' OR record->>'bill_date' BETWEEN $2 AND $3)`,[viewer.id,from,to])).rows:[];
+ const evidence=owner&&!compact?auditSales(rows,refs):[];
+ const buckets=new Map<string,string[]>();
+ for(const row of evidence){
+  const list=buckets.get(row.label)??[];
+  list.push(row.bill);buckets.set(row.label,list);
+ }
  const describe=(bill:string,lender=false)=>{
  const found=rows.filter(r=>r.bill.replace(/\s+/g,"").toUpperCase()===bill);
  if(found.length!==1)return bill;
  const r=found[0]!;
- return bill+" ("+r.day.slice(8)+(r.existing?", active sale on file":"")+")"+(lender?" · "+checkBillOrder(bill,r.day,r.ledger,refs):"");
+ return bill+" ("+r.day.slice(8)+(r.existing?", active sale on file":"")+")"+(lender?" · "+checkBillOrder(bill,r.day,r.ledger,refs.filter(x=>x.ref)):"");
  };
  const report=await journalFinanceReport(db,reportFilter({from,to}));
  const auto=compareOrders(orders,report.comparison);
@@ -97,9 +104,12 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  return <p key={b}>{b} · {result.orders} DOs · {result.missing} without a linked phone match</p>
  })}
  <p>Counts use DO and journal dates in this month. Candidate matches require review. Manual snapshots below are separate.</p></div>}
+ {owner&&evidence.length>0&&<div id="bill-evidence" className="space-y-2 scroll-mt-20 text-sm wrap-anywhere"><strong>Review against EMI Care · {evidence.length} receipts</strong>
+ <p>Same-day suggestions only. No changes to sales, contacts or lender balances. A shared reference requires manual review.</p>
+ {Array.from(buckets,([label,items])=><p key={label}><strong>{label} ({items.length})</strong> · {items.join(" · ")}</p>)}</div>}
  <p className="text-sm">Month through selected end date, before filters. Journal counts use journal date. A delivery order does not prove a completed sale.</p>
  {input&&!comparable&&<Link className="text-primary" href={"/reports?view=finance&from="+from+"&to="+input.asOf}>Open matched period through {input.asOf}</Link>}
- <div className="overflow-x-auto"><table className="text-sm w-full text-right whitespace-nowrap"><thead><tr>{["Provider","Owner files","Gmail refs","Journals","Linked","Review","Owner − linked"].map(t=><th key={t} className="p-2 first:text-left">{t}</th>)}</tr></thead>
+ <div id="journal-totals" className="overflow-x-auto scroll-mt-20"><table className="text-sm w-full text-right whitespace-nowrap"><thead><tr>{["Provider","Owner files","Gmail refs","Journals","Linked","Review","Owner − linked"].map(t=><th key={t} className="p-2 first:text-left">{t}</th>)}</tr></thead>
  <tbody>{providers.map((name,i)=>{
  const c=counts[i]!, linked=c.total-c.review;
  return <tr className="border-t" key={name}><th className="text-left p-2">{name}</th>{[comparable?input?.expected[i]:null,comparable?input?.mail[i]:null,c.total,linked,c.review,comparable&&input?input.expected[i]!-linked:null].map((v,j)=><td key={j} className="p-2">{v??"—"}</td>)}</tr>
