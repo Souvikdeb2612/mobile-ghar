@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {compareOrders,snapshot,providerIndex,phoneCheck} from "@/lib/month-check";
+import {monthlyBills,phoneHold,compareOrders,snapshot,providerIndex,phoneCheck} from "@/lib/month-check";
 const sample={month:"2025-05",asOf:"2025-05-03",bills:10,salt:"a".repeat(32),expected:[1,0,1,0,0],mail:[1,0,1,0,0],bajaj:[[2,"b".repeat(64)]]};
 it("validates the period, rejects duplicate tags and unexpected personal fields",()=>{
  expect(snapshot.safeParse(sample).success).toBe(true);
@@ -20,4 +20,12 @@ it("collapses duplicate DO copies and refuses ambiguous bills or phones",()=>{
  expect(compareOrders([row,{...row,ref:"A2"}],[p]).ambiguous).toBe(2);
  expect(compareOrders([row],[{...p,lenders:["TVS"]}]).missing).toBe(1);
  expect(compareOrders([row,{...row,phone:""}],[p]).ambiguous).toBe(1);
+});
+
+it("includes mobile holds once and moves them to saved without double counting",()=>{
+ const r={bill:"a / 1",status:"review",issue:phoneHold,linked:false};
+ expect(monthlyBills([r])).toMatchObject({total:1,saved:0,pending:["A/1"]});
+ expect(monthlyBills([r,{...r,bill:"A/1",status:"saved"}])).toMatchObject({total:1,saved:1,pending:[],duplicates:1});
+ expect(monthlyBills([r,r])).toMatchObject({total:0,held:1});
+ expect(monthlyBills([{...r,status:"cancelled"},{...r,bill:"(missing)"},{...r,linked:true},{...r,bill:"b",issue:"Duplicate IMEI"}])).toMatchObject({total:0,held:3});
 });
