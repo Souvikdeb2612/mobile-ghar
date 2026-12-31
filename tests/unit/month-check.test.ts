@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {monthlyBills,phoneHold,compareOrders,snapshot,providerIndex,phoneCheck} from "@/lib/month-check";
+import {checkBillOrder,monthlyBills,phoneHold,compareOrders,snapshot,providerIndex,phoneCheck} from "@/lib/month-check";
 const sample={month:"2025-05",asOf:"2025-05-03",bills:10,salt:"a".repeat(32),expected:[1,0,1,0,0],mail:[1,0,1,0,0],bajaj:[[2,"b".repeat(64)]]};
 it("validates the period, rejects duplicate tags and unexpected personal fields",()=>{
  expect(snapshot.safeParse(sample).success).toBe(true);
@@ -47,4 +47,13 @@ it("shows unresolved lender identities only in the provisional count",()=>{
  expect(monthlyBills([{...r,status:"cancelled"}]).total).toBe(0);
  expect(monthlyBills([r,{...r,status:"saved"}])).toMatchObject({total:1,lenderPending:[],saved:1});
  expect(monthlyBills([{...r,issue:"Check for an invalid or duplicate IMEI."}]).total).toBe(0);
+});
+
+it("requires matching bill, date and unique DO and rejects conflicting lenders",()=>{
+ const o={bill:"X/1",date:"2025-01-01",ref:"D1",bank:"DMI Finance"};
+ const check=(a:typeof o[],ledger="DMI")=>checkBillOrder("x/1",o.date,ledger,a);
+ expect(check([o,o])).toContain("ledger agrees");
+ expect(check([])).toContain("No DO");
+ for(const r of [{...o,date:""},{...o,bill:"X/2"},{...o,ref:"D2"}])expect(check([o,r])).toContain("Conflicting");
+ expect(check([o],"TVS")).toContain("Conflicting");
 });

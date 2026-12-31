@@ -7,7 +7,7 @@ import {settings} from "@/server/db/schema";
 import {requirePermission} from "@/server/session";
 import {journalFinanceReport} from "@/server/services/finance-report";
 import {reportFilter} from "@/server/services/reports";
-import {monthlyBills,compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
+import {checkBillOrder,monthlyBills,compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
 import {formatDateTime} from "@/lib/dates";
 const prefix="reports.month.check.";
 async function upload(data:FormData){
@@ -27,8 +27,12 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  const db=getDb();
  const [saved]=await db.select().from(settings).where(eq(settings.key,prefix+month));
  const input=snapshot.safeParse(saved?.value).data;
- const {rows}=await getPool().query<{bill:string;status:string;issue:string|null;linked:boolean;active:boolean}>(`
- SELECT r.bill_no AS bill,r.status,r.issue,jsonb_array_length(r.links)>0 AS linked,
+ const {rows}=await getPool().query<{bill:string;day:string;ledger:string;existing:number;status:string;issue:string|null;linked:boolean;active:boolean}>(`
+ SELECT r.bill_no AS bill,r.sale_date::text AS day,coalesce(r.party_ledger,'') ledger,
+ CASE WHEN r.status='review' THEN (SELECT count(distinct p.customer_id)::int FROM purchases p
+ JOIN customers c ON c.id=p.customer_id
+ WHERE p.archived_at IS NULL AND c.archived_at IS NULL AND p.purchase_date=r.sale_date
+ AND upper(trim(p.bill_no))=upper(trim(r.bill_no))) ELSE 0 END existing,r.status,r.issue,jsonb_array_length(r.links)>0 AS linked,
  (r.status='review' AND jsonb_array_length(r.links)>0 AND NOT EXISTS (
  SELECT 1 FROM jsonb_array_elements(r.links) AS item
  LEFT JOIN purchases p ON p.id=(item->>'id')::int
@@ -49,6 +53,17 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  FROM care_register JOIN care_import ON care_import.id=1
  WHERE care_import.owner_id=$3 AND record->>'doDate' BETWEEN $1 AND $2
  AND (record ? 'doId' OR record ? 'financeRef')`,[from,to,viewer.id])).rows:[];
+ const refs=owner&&!compact?(await getPool().query<{bill:string;date:string;ref:string;bank:string}>(`
+ SELECT coalesce(record->>'bill_no','') bill,record->>'bill_date' as date,
+ coalesce(nullif(record->>'doId',''),record->>'financeRef','') ref,coalesce(record->>'bank','') bank
+ FROM care_register JOIN care_import ON care_import.id=1 WHERE care_import.owner_id=$1
+ AND (record ? 'doId' OR record ? 'financeRef')`,[viewer.id])).rows:[];
+ const describe=(bill:string,lender=false)=>{
+ const found=rows.filter(r=>r.bill.replace(/\s+/g,"").toUpperCase()===bill);
+ if(found.length!==1)return bill;
+ const r=found[0]!;
+ return bill+" ("+r.day.slice(8)+(r.existing?", active sale on file":"")+")"+(lender?" · "+checkBillOrder(bill,r.day,r.ledger,refs):"");
+ };
  const report=await journalFinanceReport(db,reportFilter({from,to}));
  const auto=compareOrders(orders,report.comparison);
  const summary=<><h3 id="monthly-bills" className="font-semibold scroll-mt-20">Monthly sales bills · {from} – {to}</h3>
@@ -56,10 +71,11 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  <p><strong>{stats.total} distinct sales bills (provisional)</strong> · {stats.saved} saved · {stats.prior.length} previously linked · {stats.pending.length} customer details incomplete · {stats.lenderPending.length} lender pending · {stats.held} excluded · {stats.duplicates} repeated numbers</p>
  <p className="text-sm">Includes prior active sales under review, missing contacts and unresolved lenders for bill count only. Revenue, customers and reminders are unchanged.</p>
  {!compact&&owner&&<div className="space-y-2 text-sm wrap-anywhere">
- {stats.lenderPending.length>0&&<p>Lender not verified · provisional bill count only, no finance allocation · {stats.lenderPending.join(" · ")}</p>}
+ <p className="text-xs">Numbers in parentheses show the bill day. Active sale checks use the bill number and date.</p>
+ {stats.lenderPending.length>0&&<p>Lender review · no finance allocation{stats.lenderPending.map(b=><span key={b} className="block">{describe(b,true)}</span>)}</p>}
  {stats.prior.length>0&&<p>Active sale on same date and bill number · included once, changes under review · {stats.prior.join(" · ")}</p>}
  {stats.pending.length>0&&<details><summary className="cursor-pointer">Incomplete customer details · {stats.pending.length} included</summary>{stats.pending.join(" · ")}</details>}
- {Array.from(stats.review,([reason,bills])=><details open key={reason}><summary className="cursor-pointer">{bills.length} excluded · {reason}</summary>{bills.join(" · ")}</details>)}
+ {Array.from(stats.review,([reason,bills])=><details open key={reason}><summary className="cursor-pointer">{bills.length} excluded · {reason}</summary>{bills.map(b=>describe(b)).join(" · ")}</details>)}
  </div>}
  {owner&&<p className="text-sm wrap-anywhere">{auto.orders?`EMI Care · ${auto.orders} synced DOs · ${auto.candidates} unique lender + phone candidates · ${auto.ambiguous} to verify · ${auto.missing} without matching linked journal`:"No synced DO references for this period. Gmail coverage unverified."}</p>}
  {input&&<p>Owner count {input.bills} on {input.asOf} {comparable&&stats&&<> · Gap {input.bills-stats.total}</>} · {input.mail.reduce((n,v)=>n+v,0)} Gmail references</p>}</>;
