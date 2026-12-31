@@ -1,3 +1,4 @@
+import {providerIndex} from "@/lib/month-check";
 /**
  * The Finance report from the Tally journals that settle customers' ledgers
  * (docs/decisions.md, 2026-12-22). The shop bills a finance sale to the
@@ -183,6 +184,7 @@ export async function journalFinanceReport(db: Db, f: ReportFilter) {
   const page = Math.min(f.journalPage, Math.max(1, Math.ceil(shown.length / PAGE_SIZE)));
   const window = { total: shown.length, page, pageSize: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
   return {
+    bajajPhones: settlements.filter(s=>s.mobile && s.lenders.some(l=>providerIndex(l.name)===0 && l.amountPaise>0)).map(s=>s.mobile!),
     audit: [...audit].sort((a,b) => b[1].total - a[1].total),
     groups: [...groups.values()].sort((a, b) => b.lenderPaise - a.lenderPaise),
     settlements: shown.slice(window.offset, window.offset + PAGE_SIZE),

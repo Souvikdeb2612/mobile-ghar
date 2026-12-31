@@ -1,3 +1,4 @@
+import {MonthCheck} from "./reports/month-check";
 import { dailyPhoneMargin } from "@/server/services/reports";
 import { ProfitAmount } from "@/components/report-table";
 import { BellRing, ChartNoAxesCombined, CalendarClock, CalendarDays, ChevronRight, Gift, MessageCircle, Plus, Ticket, Wallet, type LucideIcon } from "lucide-react";
@@ -71,6 +72,7 @@ export default async function DashboardPage() {
         }
       />
 
+      {margin && <MonthCheck to={f.today} compact/>}
       {margin && (
         <Link href={"/reports?from=" + f.today + "&to=" + f.today} className="panel block space-y-2 p-5 hover:bg-muted/50">
           <h2 className="font-semibold">Today · Phone sales profit / loss</h2>
