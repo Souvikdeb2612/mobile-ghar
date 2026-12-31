@@ -94,7 +94,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
     ? await Promise.all([
         view === "sales" || view === "finance" ? salesReport(db, filter) : null,
         view === "purchases" ? supplierReport(db, filter, brandList) : null,
-        view === "finance" ? journalFinanceReport(db, filter) : null,
+        view === "sales" || view === "finance" ? journalFinanceReport(db, filter) : null,
         isMethod(view) ? paymentReport(db, filter, view) : null,
       ])
     : [null, null, null, null];
@@ -133,6 +133,24 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
         <LinkTabs label="Report sections" current={view}
           tabs={views.map((v) => ({ key: v.key, label: v.label, href: reportUrl(filter, v.key, { salesPage: 1, financePage: 1, purchasePage: 1, journalPage: 1, paymentPage: 1 }) }))} />
 
+        {journals && <div className="my-4 min-w-0 space-y-3 wrap-anywhere [&_input]:min-w-0 [&_input]:max-w-full">
+          <MonthCheck to={filter.to} notice={params.check}/>
+          <section className="panel space-y-2 p-4">
+            <h3 className="font-semibold">Tally journal check</h3>
+            <p className="text-sm text-muted-foreground">All saved journals in this date range, before search and brand filters. Each provider counts once per journal. These are not loan approvals. Only linked settlements enter the finance totals.</p>
+            {journals.audit.length === 0 && <p>No finance journals found for these dates. <Link className={linkStyle} href="/imports/tally">Check Tally sync status</Link></p>}
+            {journals.audit.map(([name, row]) => (
+              <details key={name} className="border-t py-2">
+                <summary className="cursor-pointer text-sm">
+                  <strong>{name}</strong> · {row.total} journals · {row.total - row.review.length} linked · {row.review.length} to review
+                </summary>
+                {row.review.length ? <ul className="mt-2 max-h-64 overflow-auto text-sm">
+                  {row.review.map((item,i) => <li className="border-t py-2" key={i}>{formatPlainDate(item.date)} · Journal {item.voucher} · {item.reason}</li>)}
+                </ul> : <p className="text-sm">All journals linked.</p>}
+              </details>
+            ))}
+          </section>
+        </div>}
         {view === "sales" && sales && <section id="sales" aria-labelledby="sales-heading" className="scroll-mt-20 space-y-4">
           <div>
             <h2 id="sales-heading" className="text-xl font-semibold tracking-tight">Sales data</h2>
@@ -178,22 +196,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
             <h2 id="finance-heading" className="text-xl font-semibold tracking-tight">Finance</h2>
             <p className="text-sm text-muted-foreground">From Tally settlement journals, by journal date. The customer total includes all payment methods.</p>
           </div>
-          <MonthCheck to={filter.to} notice={params.check}/>
           <details><summary className="cursor-pointer">Historical DO snapshots · includes revised orders</summary><DoCounts from={filter.from} to={filter.to} /></details>
-          {journals.audit.length > 0 && <section className="panel space-y-2 p-4">
-            <h3 className="font-semibold">Tally journal check</h3>
-            <p className="text-sm text-muted-foreground">All saved journals in this date range, before search and brand filters. Each provider counts once per journal. These are not loan approvals. Only linked settlements enter the amounts below.</p>
-            {journals.audit.map(([name, row]) => (
-              <details key={name} className="border-t py-2">
-                <summary className="cursor-pointer text-sm">
-                  <strong>{name}</strong> · {row.total} journals · {row.total - row.review.length} linked · {row.review.length} to review
-                </summary>
-                {row.review.length ? <ul className="mt-2 max-h-64 overflow-auto text-sm">
-                  {row.review.map((item,i) => <li className="border-t py-2" key={i}>{formatPlainDate(item.date)} · Journal {item.voucher} · {item.reason}</li>)}
-                </ul> : <p className="text-sm">All journals linked.</p>}
-              </details>
-            ))}
-          </section>}
           <ReportTable caption="Finance by provider" columns={providerColumns}>
             {journals.groups.map((group) => <tr key={group.lenderId ?? "unknown"}>
               <td>{group.lenderId ? <Link className={linkStyle} href={reportUrl(filter, "finance", { lender: group.lenderId, journalPage: 1 }, "finance-transactions")}>
