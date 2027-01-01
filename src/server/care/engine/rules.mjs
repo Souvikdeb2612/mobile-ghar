@@ -73,7 +73,7 @@ export function rules(branchSenders, excluded) {
       const day = Math.min(+row.day, new Date(Date.UTC(y, m, 0)).getUTCDate());
       const due = new Date(Date.UTC(y, m - 1, day)),
         log = row.log[month] || {};
-      if (log.status === "Paid · self-reported") continue;
+      if (/^paid|^verified|^settled/i.test(log.status||"") || log.paid || row.optedOut || row.stopped || /\bstop\b/i.test(log.reason||"")) continue;
       const second = +row.day === 2;
       for (const [stage, shift, kind] of offsets(row.day)) {
         const recovery = recoverFinal && today==="2027-01-01" && second && stage==="final" &&

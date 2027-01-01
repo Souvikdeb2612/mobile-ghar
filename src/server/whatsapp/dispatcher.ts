@@ -129,12 +129,12 @@ async function recordOutcome(
   });
 }
 
-async function claimNext(db: Db, now: Date, mode: SendMode, allowlist: string[], hasSender: boolean, dailyLimit: number): Promise<Claim> {
+async function claimNext(db: Db, now: Date, mode: SendMode, allowlist: string[], hasSender: boolean, dailyLimit: number, production: boolean): Promise<Claim> {
   return db.transaction(async (tx) => {
     const [m] = await tx
       .select()
       .from(messages)
-      .where(and(eq(messages.status, "queued"), or(isNull(messages.nextAttemptAt), lte(messages.nextAttemptAt, now))))
+      .where(and(eq(messages.status, "queued"), production ? isNull(messages.emiPlanId) : undefined, or(isNull(messages.nextAttemptAt), lte(messages.nextAttemptAt, now))))
       .orderBy(sql`case when ${messages.category} = 'utility' then 0 else 1 end`, asc(messages.createdAt), asc(messages.id))
       .limit(1)
       .for("update", { skipLocked: true });
@@ -219,7 +219,7 @@ export async function dispatchMessages(
       const messaging = await getSetting(db, "messaging");
       for (let i = 0; i < (opts.maxMessages ?? 500); i++) {
         const now = clock();
-        const claim = await claimNext(db, now, cfg.mode, cfg.allowlist, sender !== null, messaging.dailyLimit);
+        const claim = await claimNext(db, now, cfg.mode, cfg.allowlist, sender !== null, messaging.dailyLimit, opts.sender === undefined);
         if (claim.kind === "empty") break;
         if (claim.kind === "limit") {
           summary.heldByLimit = true;

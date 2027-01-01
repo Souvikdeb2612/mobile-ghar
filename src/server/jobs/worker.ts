@@ -7,7 +7,7 @@ import { errorMessage, log } from "../log";
 import { pruneLoginAttempts } from "../login-limit";
 import { expireVouchers } from "../services/vouchers";
 import { dispatchMessages } from "../whatsapp/dispatcher";
-import { scheduleReminders } from "../whatsapp/reminders";
+
 import { enqueue, getBoss, QUEUES } from "./boss";
 
 declare global {
@@ -25,9 +25,9 @@ export async function startWorker(): Promise<void> {
     await dispatchMessages(db);
   });
   await boss.work(QUEUES.reminders, { pollingIntervalSeconds: 30 }, async () => {
-    const run = await scheduleReminders(db);
+    // EMI Care owns dispatch. Only maintain the reporting calendar here.
     await transaction(refresh);
-    if (run.first || run.second) await enqueue(QUEUES.dispatch);
+
   });
   await boss.work(QUEUES.expireVouchers, { pollingIntervalSeconds: 60 }, async () => {
     const n = await expireVouchers(db);

@@ -1,3 +1,4 @@
+import {canRetry,retryTime} from "./retry.mjs";
 export async function execute(db, a, now, rules, directMode = false) {
   const {
     identity,
@@ -106,6 +107,13 @@ export async function execute(db, a, now, rules, directMode = false) {
   for (const r of active) {
     const x = r.x;
     let p;
+    if(directMode && ["claim","queue"].includes(a.action)){
+      for(const [key,job] of Object.entries(x.jobs||{})){
+        if(canRetry(job,now,"91"+x.phone)){
+          r.retry??={};r.retry[key]=job;delete x.jobs[key];
+        }
+      }
+    }
     if (directMode) {
       if (a.from !== sender || !["Silchar", "Irongmara"].includes(x.branch))
         continue;
@@ -212,7 +220,10 @@ export async function execute(db, a, now, rules, directMode = false) {
     const { row, ...payload } = d;
     const x = row.x;
     x.jobs ??= {};
+    const prior=row.retry?.[d.key];
+    Object.assign(x.jobs,row.retry||{});
     x.jobs[d.key] = {
+      ...(prior?{retries:(prior.retries||0)+1,history:[...(prior.history||[]),{at:prior.at,code:prior.code}]}:{}),
       month: d.month,
       at: iso,
       result: "reserved",
@@ -235,6 +246,10 @@ export async function execute(db, a, now, rules, directMode = false) {
     const j = r.x.jobs[a.key];
     j.result = a.result;
     j.id = a.messageId || "";
+    if(j.result==="failed"){
+      j.code=Number(a.code)||0;
+      j.nextTry=retryTime(j,j.code,now);
+    }
     const l = (r.x.log[j.month] ??= {});
     l.delivery = a.result;
     if (a.result === "accepted")
