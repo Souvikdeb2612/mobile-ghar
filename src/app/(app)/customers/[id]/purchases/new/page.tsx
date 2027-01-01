@@ -36,7 +36,7 @@ export default async function NewPurchasePage({ params, searchParams }: PageProp
       {customer.archivedAt ? (
         <Alert tone="warning">This customer is archived. Ask the admin to restore the record first.</Alert>
       ) : (
-        <PurchaseForm customerId={customer.id} redeemCard={redeemCard} redeemPrice={redeemPrice} brands={await listEntries(db, "brand")} lenders={await listEntries(db, "lender")} today={todayIST()} />
+        <PurchaseForm billingMobile={customer.optedOutAt || customer.offersWithdrawnAt || customer.offersOptIn ? undefined : customer.mobile} customerId={customer.id} redeemCard={redeemCard} redeemPrice={redeemPrice} brands={await listEntries(db, "brand")} lenders={await listEntries(db, "lender")} today={todayIST()} />
       )}
     </div>
   );

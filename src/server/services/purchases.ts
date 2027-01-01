@@ -1,3 +1,4 @@
+import { billingConsent } from "../services/billing-consent";
 /** Purchases (SPEC §3.2), each with an optional EMI plan for finance sales. */
 import { and, desc, eq, inArray, ne, or } from "drizzle-orm";
 import { customerLabel } from "@/lib/customer-name";
@@ -87,10 +88,10 @@ function purchaseValues(input: PurchaseInput) {
   };
 }
 
-export async function createPurchase(db: DbOrTx, actor: Actor, customerId: number, input: PurchaseInput): Promise<number> {
+export async function createPurchase(db: DbOrTx, actor: Actor, customerId: number, input: PurchaseInput, billingMobile = ""): Promise<number> {
   assertCan(actor, "editRecords");
   return db.transaction(async (tx) => {
-    const [customer] = await tx.select().from(customers).where(eq(customers.id, customerId)).for("share");
+    const [customer] = await tx.select().from(customers).where(eq(customers.id, customerId)).for("update");
     if (!customer) throw new NotFoundError("That customer doesn't exist.");
     if (customer.archivedAt) throw new UserError("This customer is archived. Ask the admin to restore the record first.");
     await assertListIds(tx, input);
@@ -112,6 +113,7 @@ export async function createPurchase(db: DbOrTx, actor: Actor, customerId: numbe
       if (!terms) throw new UserError("Fill in the EMI details for this finance purchase.");
       await insertPlan(tx, actor, row!.id, customerId, terms);
     }
+    await billingConsent(tx, actor, row!, billingMobile);
     return row!.id;
   });
 }

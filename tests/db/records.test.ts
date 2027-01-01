@@ -168,3 +168,16 @@ describe("fixes from review", () => {
     expect(v!.issueBillNo).toBe("MG/102");
   });
 });
+
+it("only grants explicit billing permission for the same mobile and respects withdrawal", async () => {
+  const id = await createCustomer(t.db,t.staff,customerInput());
+  const read = async () => (await t.db.select().from(customers).where(eq(customers.id,id)))[0]!;
+  const mobile = (await read()).mobile;
+  await createPurchase(t.db,t.staff,id,purchaseInput(),"mismatch");
+  expect((await read()).offersOptIn).toBe(false);
+  await createPurchase(t.db,t.staff,id,purchaseInput(),mobile);
+  expect((await read()).offersOptIn).toBe(true);
+  await t.db.update(customers).set({offersOptIn:false,offersWithdrawnAt:new Date()}).where(eq(customers.id,id));
+  await createPurchase(t.db,t.staff,id,purchaseInput(),mobile);
+  expect((await read()).offersOptIn).toBe(false);
+});

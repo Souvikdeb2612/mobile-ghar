@@ -80,6 +80,7 @@ export default function Editor({stock,id,revision,initial:d,today,save}:{stock:{
               <Button type="button" onClick={()=>choose("new")}>+ New party · Draft only</Button> : "Proposed ledger · Sundry Debtors · Verify in Tally before posting")}
           </>}
         </div>
+        <label className="col-span-full text-sm"><input key={v.mobile+":"+v.imei+":"+v.date} disabled={!party} type="checkbox" name="billingOffers" /> Customer agreed to receive Mobile Ghar offers and festive greetings on WhatsApp (optional, separate from EMI). Confirm again when editing a draft. Applies only after matching the bill.</label>
         <Label>Customer name<Input {...bind("name")} readOnly={!party || !!(result && result!=="error" && result.kind==="existing" && result.name.trim())} maxLength={150} required/></Label>
 
         <Label className="sm:col-span-2">Address<Input {...bind("address")} readOnly={!party} maxLength={500}/></Label>
