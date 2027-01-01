@@ -19,3 +19,13 @@ test("recovery uses tomorrow and the original reservation once",async()=>{
  assert.equal((await run({},'2027-02-01T05:00Z')).reply.due.length,0);
  assert.deepEqual((await run({},'2027-01-02T05:00Z')).reply.due,['fixture:2027-01:due']);
 });
+test("no automatic replay except explicitly rejected transient jobs",async()=>{
+ const key='fixture:2027-01:due',phone='91'+row.phone;
+ const job={phone,month:'2027-01',at:'2027-01-02T04:31Z',result:'failed',code:130429,nextTry:'2027-01-02T04:46Z'};
+ const retry=async(change={},time='2027-01-02T05:00Z')=>run({jobs:{[key]:{...job,...change}}},time,{action:'claim',key,phone});
+ for(const patch of [{retries:3},{code:80008},{code:100},{result:'unknown'},{result:'reserved'},{result:'accepted'},{id:'wamid.fake'}])assert.ok((await retry(patch)).reply.skip);
+ assert.ok((await retry({},'2027-01-02T04:45Z')).reply.skip);
+ const r=await retry();
+ assert.equal(JSON.parse(r.writes[0].record).jobs[key].retries,1);
+ assert.equal((await run({log:{'2027-01':{status:'Paid'}}},'2027-01-02T05:00Z')).reply.due.length,0);
+});

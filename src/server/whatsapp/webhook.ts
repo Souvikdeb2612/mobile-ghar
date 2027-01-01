@@ -51,6 +51,8 @@ export const webhookPayloadSchema = z.object({
   object: z.string(),
   entry: z.array(
     z.object({
+      id: z.string().optional(),
+      time: z.number().optional(),
       changes: z.array(
         z.object({
           field: z.string(),
@@ -235,6 +237,17 @@ export async function processWebhook(db: Db, payload: WebhookPayload) {
     }
   }
   // A signed callback can arrive before EMI Care stores the send result.
+  for(const entry of payload.entry){
+    for(const change of entry.changes){
+      if(change.field!=="message_template_status_update" || !entry.time || !entry.id)continue;
+      const id=String(change.value.message_template_id??"");
+      const status=String(change.value.event??"");
+      if(!/^\d+$/.test(id)||!/^\d+$/.test(entry.id)||!/^[A-Z_]{2,60}$/.test(status))continue;
+      await db.$client.query(`INSERT INTO care_template_events(waba,template_id,status,event_at) VALUES($1,$2,$3,$4)
+      ON CONFLICT(waba,template_id) DO UPDATE SET status=excluded.status,event_at=excluded.event_at
+      WHERE care_template_events.event_at<excluded.event_at OR (care_template_events.event_at=excluded.event_at AND excluded.status<>'APPROVED')`,[entry.id,id,status,entry.time*1000]);
+    }
+  }
   // Keep just hashed identifiers and outcome metadata; never reschedule a send here.
   for(const event of statuses){
     const rank=({sent:1,failed:2,delivered:3,read:4} as Record<string,number>)[event.status];
