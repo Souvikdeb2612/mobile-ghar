@@ -66,7 +66,7 @@ export async function createPurchaseAction(_prev: FormState, formData: FormData)
   const result = await handleAction(async () => {
     const actor = toActor(await actionUser("editRecords"));
     customerId = idFrom(formData, "customerId");
-    purchaseId = await createPurchase(getDb(), actor, customerId, parseInput(purchaseSchema, formObject(formData)));
+    purchaseId = await createPurchase(getDb(), actor, customerId, parseInput(purchaseSchema, formObject(formData)), String(formData.get("billingOffers") ?? ""));
   }, formData);
   if (!result?.ok) return result;
   revalidatePath(`/customers/${customerId}`);

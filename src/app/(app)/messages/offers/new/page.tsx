@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getPool } from "@/server/db";
 import { PageHeader, ProgressSteps } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -57,6 +58,15 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
       reviewError = err instanceof Error ? err.message : "Couldn't prepare the preview.";
     }
   }
+  const evidence = counted && filters.purchasedFrom && filters.purchasedTo ? (await getPool().query(`
+    SELECT count(*) AS buyers,
+      count(*) FILTER (WHERE offers_opt_in AND offers_opt_in_at IS NOT NULL AND nullif(trim(offers_opt_in_source),'') IS NOT NULL) AS documented,
+      count(*) FILTER (WHERE EXISTS (SELECT FROM audit_log a WHERE a.customer_id=c.id AND a.after->>'offersOptIn'='true')) AS historical,
+      count(*) FILTER (WHERE opted_out_at IS NOT NULL OR offers_withdrawn_at IS NOT NULL OR EXISTS
+        (SELECT FROM inbound_events i WHERE i.is_opt_out AND (i.customer_id=c.id OR i.from_mobile=c.mobile))) AS blocked
+    FROM customers c WHERE archived_at IS NULL AND EXISTS
+      (SELECT FROM purchases s WHERE s.customer_id=c.id AND s.archived_at IS NULL AND s.purchase_date BETWEEN $1::date AND $2::date)
+    `,[filters.purchasedFrom,filters.purchasedTo])).rows[0] : null;
   const samples = review ? await audienceRecipients(db, filters, 3) : [];
   const base = review?.base;
   const mediaProblem = review?.needsMedia && !/^https:\/\/\S+$/.test(media) ? "Add a public https:// link to the image or video for the header." : null;
@@ -67,6 +77,7 @@ export default async function NewOfferPage({ searchParams }: PageProps<"/message
 
   return (
     <div className="space-y-5">
+      {evidence && <aside className="rounded-lg border p-3">Billing permission audit · All brands, selected dates only · Buyers {evidence.buyers} · Recorded opt-ins {evidence.documented} · Historical opt-ins {evidence.historical} · STOP / withdrawn {evidence.blocked}. History alone does not permit messaging.</aside>}
       <PageHeader
         title="New offer"
         back={{ href: "/messages/offers", label: "Offers" }}

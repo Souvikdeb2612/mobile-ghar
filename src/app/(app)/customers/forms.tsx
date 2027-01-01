@@ -127,7 +127,7 @@ export function CustomerFields({ customer, mobile, isAdmin }: { customer?: Custo
         )}
         <CheckboxField
           name="offersOptIn"
-          label="Customer agreed to receive offers on WhatsApp"
+          label="Customer agreed to receive Mobile Ghar offers and festive greetings on WhatsApp"
           hint="Only customers who agreed get offer messages."
           defaultChecked={customer?.offersOptIn}
           onChange={(e) => setOptIn(e.currentTarget.checked)}
@@ -296,6 +296,7 @@ export function EditCustomerForm({ customer, isAdmin }: { customer: CustomerDefa
 }
 
 export function PurchaseForm({
+  billingMobile,
   customerId,
   purchase,
   plan,
@@ -305,6 +306,7 @@ export function PurchaseForm({
   redeemCard,
   redeemPrice,
 }: {
+  billingMobile?: string;
   customerId: number;
   purchase?: PurchaseDefaults;
   plan?: PlanDefaults;
@@ -318,6 +320,7 @@ export function PurchaseForm({
 }) {
   return (
     <ActionForm action={purchase ? updatePurchaseAction : createPurchaseAction}>
+      {!purchase && billingMobile && <label className="block p-3 border rounded-lg"><input type="checkbox" name="billingOffers" value={billingMobile} /> Customer agreed to receive Mobile Ghar offers and festive greetings on WhatsApp (optional, separate from EMI)</label>}
       <input type="hidden" name="customerId" value={customerId} />
       {redeemCard && <input type="hidden" name="redeemCard" value={redeemCard} />}
       {redeemPrice && <input type="hidden" name="redeemPrice" value={redeemPrice} />}

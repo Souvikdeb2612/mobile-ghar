@@ -1,3 +1,4 @@
+import { billingConsent } from "../services/billing-consent";
 /**
  * Turns spreadsheet rows into customers, purchases and EMI plans (SPEC §3.8).
  *
@@ -1049,6 +1050,7 @@ function dbWriter(tx: DbOrTx, actor: Actor, importId: number | null, tallySource
         .values({ customerId, ...values, source: "import", importId, createdBy: actor.id })
         .returning();
       await audit(tx, actor, { action: "purchase.created", entity: "purchase", entityId: row!.id, customerId, after: { ...purchaseAuditView(row!), ...source } });
+      await billingConsent(tx, actor, row!);
       return row!.id;
     },
     async updatePurchase(id, changes, before) {

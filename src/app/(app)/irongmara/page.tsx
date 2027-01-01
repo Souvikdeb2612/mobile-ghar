@@ -50,6 +50,7 @@ async function save(form:FormData) {
       form.get("party")!==(party.kind==="existing"?String(party.id):"new") ||
       (party.kind==="existing" && party.name.trim() && party.name.trim()!==fields.name))
       redirect("/irongmara?status=party");
+    if(form.get("billingOffers")==="on") Object.assign(fields,{marketing:{agreed:true,actor:user.id,at:new Date().toISOString()}});
     Object.assign(fields,{partyKind:party.kind,customerId:party.kind==="existing"?party.id:null});
   }
   const db=getPool();
