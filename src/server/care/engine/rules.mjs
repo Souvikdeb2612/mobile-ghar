@@ -35,7 +35,7 @@ export function rules(branchSenders, excluded) {
     examples: ["Alex", "DMI Finance", "2500", "Galaxy A16", "05/01/2027"],
     category: "UTILITY",
   }));
-  function plan(row, now, profile, approved, allowBackup = false) {
+  function plan(row, now, profile, approved, allowBackup = false, recoverFinal = false) {
     // Exclude the owner's original demonstration case from all scheduled sends.
     if (excluded.has(row.id)) return;
     if (
@@ -76,7 +76,12 @@ export function rules(branchSenders, excluded) {
       if (log.status === "Paid · self-reported") continue;
       const second = +row.day === 2;
       for (const [stage, shift, kind] of offsets(row.day)) {
-        if (offset(due, shift) !== today) continue;
+        const recovery = recoverFinal && today==="2027-01-01" && second && stage==="final" &&
+          month==="2027-01" && offset(due,-1)===today;
+        if (!recovery && offset(due, shift) !== today) continue;
+        if (recovery && (log.sent==="2026-12-31" || log.lastReply || log.reason ||
+          (log.status && !["Awaiting reply","Pending"].includes(log.status)) ||
+          Object.keys(row.jobs||{}).some(k=>k.endsWith(":2027-01:due")||k.endsWith(":2027-01:check")))) continue;
         const language = row.lang === "বাংলা" ? "bn" : "en_US",
           name = "mobile_ghar_emi_" + kind;
         const allowed = (n) =>
@@ -89,7 +94,7 @@ export function rules(branchSenders, excluded) {
           );
         const next =
           "mobile_ghar_emi_" +
-          (second && stage === "final" ? "first" : stage) +
+          (second && !recovery && stage === "final" ? "first" : stage) +
           "_v2";
         // First v2 says two days. Never use it three days out, or final v2 two days out.
         const rich =

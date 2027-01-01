@@ -109,7 +109,8 @@ export async function execute(db, a, now, rules, directMode = false) {
     if (directMode) {
       if (a.from !== sender || !["Silchar", "Irongmara"].includes(x.branch))
         continue;
-      p = plan({ ...x, branch: "Irongmara" }, now, sender, approved, false);
+      p = plan({ ...x, branch: "Irongmara" }, now, sender, approved, false,
+        x.branch==="Silchar" && localDay==="2027-01-01" && +x.day===2);
     } else if (routing) {
       if (
         x.branch !== "Silchar" ||
