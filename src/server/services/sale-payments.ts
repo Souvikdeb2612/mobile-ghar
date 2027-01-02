@@ -5,14 +5,14 @@
  * their date: a sale is often settled after the reported dates.
  */
 import { and, arrayOverlaps, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { isCustomerLedger, ledgerMatchKey, lenderLookup, splitJournal, type JournalSplit } from "@/lib/payment-split";
+import { isCustomerLedger, ledgerMatchKey, lenderLookup, splitJournal, sumSplits, type JournalSplit } from "@/lib/payment-split";
 import { salePayment, type SalePayment } from "@/lib/sale-payment";
 import type { Db } from "../db";
 import { lenders, purchases, tallyJournals, tallyReceipts } from "../db/schema";
 import { ledgerOwners, ownerKey, settledBill, settledLedgers } from "./finance-report";
 
 /** The Tally bill, its total, and how many of its items are in the app. The amounts cover all of them. */
-export type SaleRowPayment = SalePayment & { receiptId: number; billPaise: number; billItems: number };
+export type SaleRowPayment = SalePayment & { receiptId: number; billPaise: number; billItems: number; cardPaise?:number; explicitUpi?:number; unknownLender?:boolean };
 
 /** By purchase id. Purchases that didn't come through Tally sync are left out. */
 export async function salePayments(db: Db, purchaseIds: number[]): Promise<Map<number, SaleRowPayment>> {
@@ -73,8 +73,12 @@ export async function salePayments(db: Db, purchaseIds: number[]): Promise<Map<n
       shared: (owner?.customerIds.size ?? 0) > 1,
       splits: splits.get(r.id) ?? [],
     }, lookup);
+    const totals=sumSplits(splits.get(r.id)??[]);
+    const linesPaid=totals.paidBy.length?totals.paidBy:[{ledger:r.ledger??"",amountPaise:billPaise}];
+    const cardPaise=linesPaid.filter(x=>/\bcard\b/i.test(x.ledger)&&!/\bupi\b/i.test(x.ledger)).reduce((a,b)=>a+b.amountPaise,0);
+    const explicitUpi=linesPaid.filter(x=>/\bupi\b/i.test(x.ledger)&&!/\bcard\b/i.test(x.ledger)).reduce((a,b)=>a+b.amountPaise,0);
     const billItems = items.filter((p) => !p.archivedAt).length;
-    for (const p of items) if (wanted.has(p.id) && !result.has(p.id)) result.set(p.id, { ...payment, receiptId: r.id, billPaise, billItems });
+    for (const p of items) if (wanted.has(p.id) && !result.has(p.id)) result.set(p.id, { ...payment, receiptId: r.id, billPaise, billItems, ...(cardPaise?{cardPaise}:{}), ...(explicitUpi&&payment.status==="split"&&explicitUpi!==payment.upiPaise?{explicitUpi}:{}), ...(totals.unknownFinancePaise?{unknownLender:true}:{}) });
   }
   return result;
 }

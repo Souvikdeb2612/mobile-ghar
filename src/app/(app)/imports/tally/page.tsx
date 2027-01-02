@@ -1,3 +1,4 @@
+import {Scan} from "../../reports/ledger/scan";
 import { and, count, desc, eq, isNotNull } from "drizzle-orm";
 import Link from "next/link";
 import { PageHeader, Pagination, withParams } from "@/components/page";
@@ -71,6 +72,7 @@ export default async function TallyPage({ searchParams }: PageProps<"/imports/ta
       <PageHeader title="Tally sync" back={{ href: "/imports", label: "Imports" }}
         description="Read sales, supplier purchases and payment journals from the shop’s Windows billing PC every five minutes."
         actions={<a className={buttonVariants()} href="/imports/tally/download" download>Download Windows connector</a>} />
+      <Scan/>
       <Card>
         <CardHeader>
           <CardTitle>Connect a company</CardTitle>

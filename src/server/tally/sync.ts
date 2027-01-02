@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, inArray, ne, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { addDays, financialYearStart, todayIST, type PlainDate } from "@/lib/dates";
 import { ledgerKind } from "@/lib/import-values";
@@ -255,6 +255,13 @@ async function apply(tx: Tx, sourceId: number, v: Voucher, previous: Receipt["li
   return snapshotLinks(tx, saved);
 }
 
+async function duplicateCode(tx:Tx,sourceId:number,guid:string,no:string,kind:"sales"|"purchases"|"journals"){
+ if(!no.trim())return false;
+ const table=kind==="sales"?tallyReceipts:kind==="journals"?tallyJournals:tallySupplierVouchers;
+ const field=kind==="sales"?tallyReceipts.billNo:kind==="journals"?tallyJournals.voucherNo:tallySupplierVouchers.voucherNo;
+ return !!(await tx.execute(sql`SELECT 1 FROM ${table} WHERE source_id=${sourceId} AND guid<>${guid} AND status<>'cancelled'
+ AND upper(regexp_replace(${field},'[[:space:]]','','g'))=${no.replace(/\s+/g,"").toUpperCase()} LIMIT 1`)).rowCount;
+}
 async function accept(tx: Tx, sourceId: number, v: Sale) {
   const [old] = await tx.select().from(tallyReceipts).where(and(
     eq(tallyReceipts.sourceId, sourceId), eq(tallyReceipts.guid, v.guid),
@@ -276,6 +283,7 @@ async function accept(tx: Tx, sourceId: number, v: Sale) {
   let links = old?.links ?? [];
   let issue: string | null = null;
   try {
+    if(!v.cancelled && await duplicateCode(tx,sourceId,v.guid,v.billNo,"sales"))throw new UserError("Duplicate sales bill number. Verify both voucher IDs.");
     if (conflict) throw new UserError("Conflicting versions. Re-save the invoice in Tally.");
     const isCustomerLedger = partyIsDebtor && v.ledger && ledgerKind(v.ledger) === "other" &&
       (!v.buyer || v.buyer.toLowerCase() === v.ledger.toLowerCase());
@@ -341,6 +349,7 @@ async function acceptSupplierVoucher(tx: Tx, sourceId: number, v: z.infer<typeof
   } else if (!v.cancelled && (!v.items.length || v.items.some((item) => !item.name || !item.quantity || item.value === null))) {
     issue = "Check item names, quantities and values in Tally.";
   }
+  if(!issue && !v.cancelled && await duplicateCode(tx,sourceId,v.guid,v.voucherNo,"purchases"))issue="Duplicate supplier voucher number.";
   const status = issue ? "review" : v.cancelled ? "cancelled" : "saved";
   const paise = (rupees: number | null) => rupees === null ? null : Math.round(rupees * 100);
   const snapshot = {
@@ -425,4 +434,54 @@ export async function receive(db: Db, source: Source, payload: z.infer<typeof ba
     }
     return counts;
   });
+}
+
+// Recheck both identities while holding the same source lock as the regular receiver.
+// Never replay an existing voucher, a cancellation or a changed sale in the historical import.
+export async function commitStaged(db:Db,actor:Actor,run:string,retry=false){
+ assertCan(actor,"runImports");
+ return db.transaction(async tx=>{
+ const source=(await tx.execute(sql`SELECT s.id FROM tally_sources s JOIN tally_audit_runs r ON s.id=r.source_id
+ WHERE s.token_hash IS NOT NULL AND r.id=${run} AND r.cursor_day>r.last_day AND r.requested_by=${actor.id}
+ AND NOT EXISTS(SELECT 1 FROM tally_audit_runs x WHERE x.source_id=s.id AND x.requested_at>r.requested_at)
+ FOR UPDATE OF s,r`)).rows[0];
+ if(!source)throw new UserError("Scan not ready");
+ const id=Number(source.id);
+ const list=await tx.execute(sql`SELECT a.kind,a.guid,a.number,a.body,
+ (SELECT count(*) FROM tally_audit_rows b WHERE b.run_id=a.run_id AND b.kind=a.kind AND b.number=a.number) AS copies
+ FROM tally_audit_rows a WHERE a.run_id=${run} AND ${retry?sql`a.result='Failed'`:sql`a.result IS NULL`}
+ ORDER BY a.day,a.kind,a.guid LIMIT 50 FOR UPDATE`);
+ for(const row of list.rows){
+ const kind=String(row.kind),guid=String(row.guid),no=String(row.number);
+ const raw={...(row.body as Record<string,unknown>)};
+ delete raw.auditLines;delete raw.effectiveDate;
+ let result:string;
+ try{
+ result=await tx.transaction(async sp=>{
+ if(kind==="credits"||kind==="debits")return "Return review";
+ if(raw.cancelled)return "Cancelled";
+ if(!no)return "Needs review · missing number";
+ if(Number(row.copies)>1)return "Duplicate";
+ const table=kind==="sales"?tallyReceipts:kind==="journals"?tallyJournals:tallySupplierVouchers;
+ const field=kind==="sales"?tallyReceipts.billNo:kind==="journals"?tallyJournals.voucherNo:tallySupplierVouchers.voucherNo;
+ const existing=(await sp.execute(sql`SELECT guid,status,issue FROM ${table} WHERE source_id=${id} AND
+ (guid=${guid} OR upper(regexp_replace(${field},'[[:space:]]','','g'))=${no})`)).rows;
+ if(existing.some(x=>x.guid!==guid))return "Duplicate";
+ if(existing.length)return existing[0]?.status==="review"?"Needs review · "+existing[0]?.issue:"Skipped · already recorded";
+ if(kind==="sales"){
+ if((await sp.execute(sql`SELECT 1 FROM purchases WHERE upper(regexp_replace(bill_no,'[[:space:]]','','g'))=${no} LIMIT 1`)).rowCount)return "Duplicate";
+ if((await sp.execute(sql`SELECT 1 FROM tally_audit_rows WHERE run_id=${run} AND kind='credits' AND upper(regexp_replace(body->>'reference','[[:space:]]','','g'))=${no} LIMIT 1`)).rowCount)return "Needs review · credit reference";
+ }
+ const state=kind==="sales"?await accept(sp,id,sale.parse(raw)):kind==="journals"?await acceptJournal(sp,id,journal.parse(raw)):await acceptSupplierVoucher(sp,id,supplierVoucher.parse(raw));
+ if(state==="review"){
+ const cause=(await sp.execute(sql`SELECT issue FROM ${table} WHERE source_id=${id} AND guid=${guid}`)).rows[0];
+ return "Needs review · "+cause?.issue;
+ }
+ return state==="saved"?"Imported":"Skipped";
+ });
+ }catch{result="Failed"}
+ await tx.execute(sql`UPDATE tally_audit_rows SET result=${result} WHERE run_id=${run} AND kind=${kind} AND guid=${guid}`);
+ }
+ await audit(tx,actor,{action:"tally.historical_commit",entity:"tally_source",entityId:id,after:{run,processed:list.rows.length,retry}});
+ });
 }

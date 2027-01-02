@@ -96,7 +96,8 @@ it("clears supplier vouchers held as conflicting before the latest read won, and
 
   expect(await supplierSync({ ...stock, guid: "held-different", gross: null })).toMatchObject({ review: 1 });
   expect(await different()).toMatchObject({ status: "review", issue: "Check supplier, voucher number and total in Tally." });
-  expect(await supplierSync({ ...stock, guid: "held-different" })).toMatchObject({ saved: 1 });
+  expect(await supplierSync({ ...stock, guid: "held-different", voucherNo:"P/900" })).toMatchObject({ saved: 1 });
+  expect(await supplierSync({ ...stock, guid:"duplicate-number", voucherNo:"p / 900" })).toMatchObject({review:1});
 });
 
 it("recovers stock for the same voucher without creating duplicates or accepting unknown quantities", async () => {
@@ -135,7 +136,7 @@ it("reports recorded phone sales and saved down payments with customer and invoi
 
 it("costs sold phones from the supplier purchase with the same IMEI, GST included", async () => {
   const imei = "352099001761481";
-  expect(await supplierSync({ ...stock, guid: "purchase-713", voucherNo: "P/713", gross: 23600,
+  expect(await supplierSync({ ...stock, guid: "purchase-714", voucherNo: "P/714", gross: 23600,
     items: [{ name: "Galaxy cost demo", quantity: 2, rate: 10000, value: 20000, imeis: [imei, "490154203237518"] }] }))
     .toMatchObject({ saved: 1 });
   const [buyer] = await ctx.db.insert(customers).values({ name: "Cost Buyer", mobile: "+919000099777" }).returning();

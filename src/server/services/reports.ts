@@ -61,7 +61,7 @@ export function salesFrom(db: Db) {
 }
 
 /** Unit costs of phones bought on saved supplier vouchers up to a date, by IMEI. */
-async function unitCosts(db: Db, upTo: string) {
+export async function unitCosts(db: Db, upTo: string) {
   const vouchers = await db.select({ id: tallySupplierVouchers.id, voucherDate: tallySupplierVouchers.voucherDate,
     invoicePaise: tallySupplierVouchers.invoicePaise, items: tallySupplierVouchers.items,
   }).from(tallySupplierVouchers).where(and(
