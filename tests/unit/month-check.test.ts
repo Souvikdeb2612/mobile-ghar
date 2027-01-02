@@ -66,3 +66,13 @@ it("uses near matches as leads only and blocks reuse of a DO on a saved sale",()
  expect(auditSales([r,{...r,bill:"MG/X/2",status:"saved"}],[base,order])[0]?.label).toContain("shared");
  expect(auditSales([r],[{...order,day:"2025-02-02"}])[0]?.label).toContain("No linked");
 });
+
+it("splits explicitly labelled Samsung from ordinary Chola and validates owner totals",async()=>{
+ const {storeCounts}=await import("@/lib/month-check");
+ expect(providerIndex("Samsung Chola Finance")).toBe(5);
+ expect(providerIndex("Chola Finance")).toBe(3);
+ expect(providerIndex("Samsung")).toBe(-1);
+ expect(storeCounts("12,3,1,2,1,0,1")).toEqual({bills:12,files:[3,1,2,1,0,1]});
+ expect(storeCounts("12,,1,2")).toBeNull();
+ expect(storeCounts("12,-3,1,2,1,0,1")).toBeNull();
+});

@@ -1,7 +1,7 @@
 import {normaliseCode} from "./utils";
 import {z} from "zod";
 import {isPlainDate} from "./dates";
-export const providers=["Bajaj","Poonawalla","TVS","Samsung / Chola","DMI"];
+export const providers=["Bajaj","Poonawalla","TVS","Chola","DMI","Samsung Chola"];
 const count=z.number().int().min(0).max(999999);
 export const snapshot=z.strictObject({
  month:z.string().regex(/^20\d\d-\d\d$/),asOf:z.string().refine(isPlainDate),
@@ -13,6 +13,7 @@ export const snapshot=z.strictObject({
 export function providerIndex(name:string){
  const s=name.replace(/^Unmapped · /,"").trim();
  const matches=[/\bbajaj\b/i,/\bpoona?walla(?:h)?\b/i,/\btvs\b/i,/\bchola(?:mandalam)?\b/i,/\bdmi\b/i].map(r=>r.test(s));
+ if(matches[3]&&/\bsamsung\b/i.test(s)&&matches.filter(Boolean).length===1)return 5;
  return matches.filter(Boolean).length===1?matches.indexOf(true):-1;
 }
 export function phoneCheck(tags:string[],linked:string[]){
@@ -138,4 +139,11 @@ export function auditSales(receipts:{bill:string;day:string;ledger:string;status
  const label=!match?(base?"EMI record only":"No linked evidence"):hits.size>1||used.get(match[0])!==1||base>1?"Ambiguous / shared DO":match[1];
  return {bill:r.bill,day:r.day,label};
  });
+}
+
+export function storeCounts(raw:string){
+ const fields=raw.trim().split(/[, ]+/);
+ if(fields.length!==providers.length+1||fields.some(f=>!/^\d{1,6}$/.test(f)))return null;
+ const [bills,...files]=fields.map(Number);
+ return {bills:bills!,files};
 }

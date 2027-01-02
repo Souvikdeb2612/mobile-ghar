@@ -179,7 +179,8 @@ export function journalProviders(entries: JournalLine[], lookup: LenderLookup) {
     if (!line.amountPaise) continue;
     const payment = paymentKind(line.ledger, lookup);
     if (payment.lenderId !== null) {
-      providers.add(lookup.nameById.get(payment.lenderId) ?? line.ledger);
+      const name=lookup.nameById.get(payment.lenderId) ?? line.ledger;
+      providers.add(/\bchola(?:mandalam)?\b/i.test(name) && /\bsamsung\b/i.test(line.ledger) ? "Samsung Chola" : name);
     } else if (payment.kind === "unknown_finance") {
       providers.add("Unmapped · " + line.ledger);
     }
