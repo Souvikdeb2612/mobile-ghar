@@ -49,6 +49,7 @@ def dashboard(key, payload=None):
 
 
 KINDS = {
+    "credits": ("MGCreditNotes", "IsCreditNote"),
     # collection name, voucher type test
     "sales": ("MGSales", "IsSales"),
     "purchases": ("MGPurchases", "IsPurchase"),
@@ -411,6 +412,15 @@ def sync(key, progress, checkpoint):
     company = config["company"]
     check_company(company)
     start, today = (date.fromisoformat(config[k]) for k in ("startDate", "today"))
+    if config.get("audit"):
+        try:
+            audit_range(key, company, config["audit"])
+        except (Problem, ValueError, OverflowError) as exc:
+            try:
+                dashboard(key, {"company":company,"auditId":config["audit"]["id"],
+                                "failure":str(exc)[:180] if isinstance(exc, Problem) else "Invalid date or amount"})
+            except Problem:
+                pass
     stock_error = None
     if config.get("stockBalances") is True:
         try:
@@ -501,3 +511,38 @@ def sync_position(key, company, today):
     except Problem:
         pass  # retain independently verified closing balances
     dashboard(key, {"company": company, "supplierPosition": list(rows.values()), "asOf": today.isoformat()})
+
+def audit_range(key, company, job):
+    # One bounded chunk per cycle. Advance only after all four collections were acknowledged.
+    first,last = (date.fromisoformat(job[k]) for k in ("first","last"))
+    if first > last or (last-first).days > 13:
+        raise Problem("Invalid audit dates")
+    base = {"company":company,"auditId":job["id"],"first":job["first"],"last":job["last"]}
+    counts = {}
+    for kind in ("sales","purchases","journals","credits"):
+        result = query(company,first,last,kind)
+        if kind == "sales":
+            rows = read_sales(result,company,first,last)
+        elif kind == "purchases":
+            rows = read_supplier_purchases(result,company,first,last)
+        elif kind == "journals":
+            rows = read_journals(result,company,first,last)
+            if len(rows)!=sum(1 for _ in voucher_rows(result,company,first,last)):
+                raise Problem("Oversized journal needs review")
+        else:
+            rows = []
+        if kind in ("sales","credits"):
+            for i,(v,details,ledger,items) in enumerate(voucher_rows(result,company,first,last)):
+                if kind=="credits":
+                    rows.append({**details,"voucherNo":value(v,"VOUCHERNUMBER"),"reference":value(v,"REFERENCE"),
+                                 "items":[item_from_xml(item) for item in items]})
+                entries=v.findall("ALLLEDGERENTRIES.LIST") or v.findall("LEDGERENTRIES.LIST")
+                rows[i]["auditLines"]=[journal_entry(e) for e in entries]
+                rows[i]["effectiveDate"]=value(v,"EFFECTIVEDATE")
+        counts[kind]=len(rows)
+        for i in range(0,len(rows),10):
+            part=rows[i:i+10]
+            if dashboard(key,{**base,"kind":kind,"rows":part}).get("received")!=len(part):
+                raise Problem("Incomplete audit batch")
+    if not dashboard(key,{**base,"counts":counts}).get("complete"):
+        raise Problem("Audit counts did not reconcile")
