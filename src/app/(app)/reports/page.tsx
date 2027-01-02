@@ -1,3 +1,4 @@
+import {LedgerSummary} from "./ledger/summary";
 import {StoreSummary} from "../store-summary";
 import {MonthCheck} from "./month-check";
 import { DoCounts } from "./do-counts";
@@ -131,6 +132,9 @@ export default async function ReportsPage({ searchParams }: PageProps<"/reports"
       </form>
 
       {validDates ? <div>
+        <Link href={"/reports/ledger?from="+filter.from+"&to="+filter.to} className={linkStyle}>Reconcile · Branch & payment filters · Export CSV · Sync Tally Now →</Link>
+        <p>Ledger summary uses dates only. Detail filters below apply to the original reports.</p>
+        <LedgerSummary from={filter.from} to={filter.to}/>
         <LinkTabs label="Report sections" current={view}
           tabs={views.map((v) => ({ key: v.key, label: v.label, href: reportUrl(filter, v.key, { salesPage: 1, financePage: 1, purchasePage: 1, journalPage: 1, paymentPage: 1 }) }))} />
 
