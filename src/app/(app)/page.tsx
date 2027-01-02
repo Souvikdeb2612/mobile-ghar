@@ -1,5 +1,5 @@
 import {StoreSummary} from "./store-summary";
-import {MonthCheck} from "./reports/month-check";
+import {LatestStoreCheck,MonthCheck} from "./reports/month-check";
 import { dailyPhoneMargin } from "@/server/services/reports";
 import { ProfitAmount } from "@/components/report-table";
 import { BellRing, ChartNoAxesCombined, CalendarClock, CalendarDays, ChevronRight, Gift, MessageCircle, Plus, Ticket, Wallet, type LucideIcon } from "lucide-react";
@@ -73,6 +73,7 @@ export default async function DashboardPage() {
         }
       />
 
+      {margin && <LatestStoreCheck/>}
       {margin && <StoreSummary from={f.today.slice(0,7)+"-01"} to={f.today}/>}
       {margin && <MonthCheck to={f.today} compact/>}
       {margin && (

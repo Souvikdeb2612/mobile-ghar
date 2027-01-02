@@ -7,8 +7,28 @@ import {settings} from "@/server/db/schema";
 import {requirePermission} from "@/server/session";
 import {journalFinanceReport} from "@/server/services/finance-report";
 import {reportFilter} from "@/server/services/reports";
-import {auditSales,checkBillOrder,monthlyBills,compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
+import {storeCounts,auditSales,checkBillOrder,monthlyBills,compareOrders,phoneCheck,providers,providerIndex,snapshot} from "@/lib/month-check";
 import {formatDateTime} from "@/lib/dates";
+const checkpoint="reports.store.counts.";
+async function saveCounts(data:FormData){
+ "use server";
+ const user=await requirePermission("runImports");
+ const to=String(data.get("to"));
+ const value=storeCounts(String(data.get("counts")));
+ if(user.role!=="admin"||user.username!=="owner"||!value||!/^20\d\d-\d\d-\d\d$/.test(to)||!Number.isFinite(Date.parse(to))||new Date(to).toISOString().slice(0,10)!==to)throw Error("Invalid store counts");
+ const key=checkpoint+to;
+ await getDb().insert(settings).values({key,value,updatedBy:user.id})
+ .onConflictDoUpdate({target:settings.key,set:{value,updatedBy:user.id,updatedAt:new Date()}});
+ redirect("/reports?view=finance&from="+to.slice(0,7)+"-01&to="+to+"#monthly-bills");
+}
+export async function LatestStoreCheck(){
+ const viewer=await requirePermission("viewReports");
+ if(viewer.role!=="admin"||viewer.username!=="owner")return null;
+ const {rows:[last]}=await getPool().query("SELECT key,value FROM settings WHERE key LIKE $1 ORDER BY key DESC LIMIT 1",[checkpoint+"%"]);
+ if(!last)return null;
+ const to=last.key.slice(-10);
+ return <Link className="panel block p-4 text-primary" href={"/reports?view=finance&from="+to.slice(0,7)+"-01&to="+to+"#monthly-bills"}>Store records · {to.slice(0,7)}-01 to {to} · {last.value.bills} bills · {last.value.files.reduce((n:number,v:number)=>n+v,0)} finance files · Bajaj {last.value.files[0]} · Compare with Tally →</Link>
+}
 const prefix="reports.month.check.";
 async function upload(data:FormData){
  "use server";
@@ -47,6 +67,8 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  const url="/reports?view=finance&from="+from+"&to="+to;
  const comparable=input?.asOf===to;
  const owner=viewer.role==="admin"&&viewer.username==="owner";
+ const [entry]=owner?(await db.select().from(settings).where(eq(settings.key,checkpoint+to))):[];
+ const store=entry?.value as {bills:number;files:number[]}|undefined;
  const orders=owner?(await getPool().query<{bank:string;ref:string;phone:string;day:string}>(`
  SELECT coalesce(record->>'bank','') bank, coalesce(nullif(record->>'doId',''),record->>'financeRef','') ref,
  coalesce(record->>'phone','') phone,record->>'doDate' as day
@@ -75,6 +97,7 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  const auto=compareOrders(orders,report.comparison);
  const summary=<><h3 id="monthly-bills" className="font-semibold scroll-mt-20">Monthly sales bills · {from} – {to}</h3>
  <p className="text-sm">MOBILE GHAR · {contact?.last?"Last contact "+formatDateTime(contact.last):"Check sync"}</p>
+ {store&&<p className="font-semibold">Store records · {store.bills} bills · {store.files.reduce((n,v)=>n+v,0)} finance files · Tally provisional minus store {stats.total-store.bills}</p>}
  <p><strong>{stats.total} distinct sales bills (provisional)</strong> · {stats.saved} saved · {stats.prior.length} previously linked · {stats.pending.length} customer details incomplete · {stats.lenderPending.length} lender pending · {stats.held} excluded · {stats.duplicates} repeated numbers</p>
  <p className="text-sm">Includes prior active sales under review, missing contacts and unresolved lenders for bill count only. Revenue, customers and reminders are unchanged.</p>
  {!compact&&owner&&<div className="space-y-2 text-sm wrap-anywhere">
@@ -85,7 +108,7 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  {Array.from(stats.review,([reason,bills])=><details open key={reason}><summary className="cursor-pointer">{bills.length} excluded · {reason}</summary>{bills.map(b=>describe(b)).join(" · ")}</details>)}
  </div>}
  {owner&&<p className="text-sm wrap-anywhere">{auto.orders?`EMI Care · ${auto.orders} synced DOs · ${auto.candidates} unique lender + phone candidates · ${auto.ambiguous} to verify · ${auto.missing} without matching linked journal`:"No synced DO references for this period. Gmail coverage unverified."}</p>}
- {input&&<p>Owner count {input.bills} on {input.asOf} {comparable&&stats&&<> · Gap {input.bills-stats.total}</>} · {input.mail.reduce((n,v)=>n+v,0)} Gmail references</p>}</>;
+ {!store&&input&&comparable&&<p>Owner count {input.bills} on {input.asOf} {comparable&&stats&&<> · Gap {input.bills-stats.total}</>} · {input.mail.reduce((n,v)=>n+v,0)} Gmail references</p>}</>;
  if(compact)return <Link className="panel block p-5 space-y-2" href={url}>{summary}<span className="text-primary">Check finance & journals</span></Link>;
  const counts=providers.map(()=>({total:0,review:0}));
  for(const [name,row] of report.audit){
@@ -96,6 +119,9 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  const banks=[...new Set(names.map(label))];
  const match=input&&comparable?phoneCheck(input.bajaj.map(x=>x[1]),report.bajajPhones.map(p=>createHash("sha256").update(input.salt+":"+p.slice(-10)).digest("hex"))):null;
  return <section className="panel p-4 space-y-3">{summary}
+ {owner&&<form action={saveCounts} className="text-sm"><label>Store check through {to} · Enter bills, then {providers.join(", ")}
+ <input id="store-counts" className="block border rounded p-2 w-full" required name="counts" defaultValue={store?[store.bills,...store.files].join(","):""}/></label>
+ <input type="hidden" name="to" value={to}/><button className="text-primary p-2">Save comparison only</button></form>}
  {owner&&auto.orders>0&&<div className="space-y-1 text-sm"><strong>Automatic DO check · synced records only</strong>
  {banks.map(b=>{
  const group=orders.filter(o=>label(o.bank)===b);
@@ -112,10 +138,11 @@ export async function MonthCheck({to,compact=false,notice}:{to:string;compact?:b
  <div id="journal-totals" className="overflow-x-auto scroll-mt-20"><table className="text-sm w-full text-right whitespace-nowrap"><thead><tr>{["Provider","Owner files","Gmail refs","Journals","Linked","Review","Owner − linked"].map(t=><th key={t} className="p-2 first:text-left">{t}</th>)}</tr></thead>
  <tbody>{providers.map((name,i)=>{
  const c=counts[i]!, linked=c.total-c.review;
- return <tr className="border-t" key={name}><th className="text-left p-2">{name}</th>{[comparable?input?.expected[i]:null,comparable?input?.mail[i]:null,c.total,linked,c.review,comparable&&input?input.expected[i]!-linked:null].map((v,j)=><td key={j} className="p-2">{v??"—"}</td>)}</tr>
+ const target=store?.files[i]??(comparable&&i!==3?input?.expected[i]:null);
+ return <tr className="border-t" key={name}><th className="text-left p-2">{name}</th>{[target,comparable&&i!==3?input?.mail[i]:null,c.total,linked,c.review,target!=null?target-linked:null].map((v,j)=><td key={j} className="p-2">{v??"—"}</td>)}</tr>
  })}</tbody></table></div>
  {match&&<p>Bajaj original DOs · {match.matched} unique phone matches to linked journals · {match.shared} multiple matches · {match.missing} without a linked phone match.</p>}
- <p className="text-xs text-muted-foreground">Chola journals may include other channels. DMI and Chola allocations require verification. Phone matches are candidates only. No sales or settlements are added by this comparison.</p>
+ <p className="text-xs text-muted-foreground">Samsung Chola requires an explicit Samsung label. Unspecified Chola entries may include other channels. Owner files and journal counts are separate measures. DMI and Chola allocations require verification. Phone matches are candidates only. No sales or settlements are added by this comparison.</p>
  {notice==="invalid"&&<p role="alert">Check the reconciliation file.</p>}
  {notice==="saved"&&<p role="status">Monthly comparison saved.</p>}
  <form action={upload} className="flex flex-wrap items-center gap-3"><input type="file" aria-label="Monthly reconciliation JSON" name="file" accept=".json" required/><button className="rounded bg-primary text-primary-foreground p-2">Import monthly comparison</button></form>
