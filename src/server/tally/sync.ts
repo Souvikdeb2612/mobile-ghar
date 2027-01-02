@@ -349,7 +349,7 @@ async function acceptSupplierVoucher(tx: Tx, sourceId: number, v: z.infer<typeof
   } else if (!v.cancelled && (!v.items.length || v.items.some((item) => !item.name || !item.quantity || item.value === null))) {
     issue = "Check item names, quantities and values in Tally.";
   }
-  if(!v.cancelled && await duplicateCode(tx,sourceId,v.guid,v.voucherNo,"purchases"))issue="Duplicate supplier voucher number.";
+  if(!issue && !v.cancelled && await duplicateCode(tx,sourceId,v.guid,v.voucherNo,"purchases"))issue="Duplicate supplier voucher number.";
   const status = issue ? "review" : v.cancelled ? "cancelled" : "saved";
   const paise = (rupees: number | null) => rupees === null ? null : Math.round(rupees * 100);
   const snapshot = {

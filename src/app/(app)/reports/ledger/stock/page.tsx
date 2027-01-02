@@ -23,7 +23,7 @@ export default async function StockCheck(){
  const db=getPool();
  const {rows:[saved]}=await db.query("SELECT value FROM settings WHERE key LIKE 'stock.review.%' ORDER BY created_at DESC LIMIT 1");
  const data=snapshot.safeParse(saved?.value).data;
- const {rows}=await db.query<{day:string;items:StockItem[]}>(`SELECT b.as_of::text day,b.items FROM tally_stock b JOIN tally_sources s ON s.id=b.source_id WHERE s.token_hash IS NOT NULL AND upper(trim(s.company))='MOBILE GHAR'`);
+ const {rows}=await db.query<{day:string;items:StockItem[]}>(`SELECT b.as_of::text AS day,b.items FROM tally_stock b JOIN tally_sources s ON s.id=b.source_id WHERE s.token_hash IS NOT NULL AND upper(trim(s.company))='MOBILE GHAR'`);
  const stock=rows.length===1?rows[0]:undefined;
  const list=(data?.rows??[]).map(([file,brand,row,name,qty,rate,value])=>{
  const matches=stock?.items.filter(i=>normal(i.name)===normal(name))??[];

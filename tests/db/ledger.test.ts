@@ -20,6 +20,6 @@ it("requires a completed scan, checks source and excludes cancellations",async()
  await stageAudit(t.db,s!,{...base,counts:{sales:0,purchases:0,journals:1,credits:0}});
  await commitStaged(t.db,t.admin,job.id);
  expect((await t.db.$client.query("select result from tally_audit_rows")).rows).toEqual([{result:"Cancelled"}]);
- expect((await ledger(day,day)).total.sales).toBe(0);
+ expect((await ledger(day,day,"","",t.db)).total.sales).toBe(0);
  }finally{await t.close()}
 });

@@ -78,7 +78,7 @@ export async function salePayments(db: Db, purchaseIds: number[]): Promise<Map<n
     const cardPaise=linesPaid.filter(x=>/\bcard\b/i.test(x.ledger)&&!/\bupi\b/i.test(x.ledger)).reduce((a,b)=>a+b.amountPaise,0);
     const explicitUpi=linesPaid.filter(x=>/\bupi\b/i.test(x.ledger)&&!/\bcard\b/i.test(x.ledger)).reduce((a,b)=>a+b.amountPaise,0);
     const billItems = items.filter((p) => !p.archivedAt).length;
-    for (const p of items) if (wanted.has(p.id) && !result.has(p.id)) result.set(p.id, { ...payment, receiptId: r.id, billPaise, billItems, ...(cardPaise?{cardPaise}:{}), ...(explicitUpi?{explicitUpi}:{}), ...(totals.unknownFinancePaise?{unknownLender:true}:{}) });
+    for (const p of items) if (wanted.has(p.id) && !result.has(p.id)) result.set(p.id, { ...payment, receiptId: r.id, billPaise, billItems, ...(cardPaise?{cardPaise}:{}), ...(explicitUpi&&payment.status==="split"&&explicitUpi!==payment.upiPaise?{explicitUpi}:{}), ...(totals.unknownFinancePaise?{unknownLender:true}:{}) });
   }
   return result;
 }

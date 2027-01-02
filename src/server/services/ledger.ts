@@ -5,14 +5,14 @@ import {salePayments} from "./sale-payments";
 import {unitCosts} from "./reports";
 import {saleCost} from "@/lib/purchase-cost";
 import {normaliseCode} from "@/lib/utils";
-export async function ledger(from:string,to:string,branch="",method=""){
- const db=getDb(),pool=db.$client;
+export async function ledger(from:string,to:string,branch="",method="",db=getDb()){
+ const pool=db.$client;
  const [r,p,b,c,fees]=await Promise.all([
- pool.query<Receipt>(`select r.id,r.bill_no bill,r.sale_date::text day,r.status,r.issue,r.links from tally_receipts r join tally_sources s on s.id=r.source_id where upper(trim(s.company))='MOBILE GHAR' and s.token_hash is not null and r.sale_date between $1 and $2 order by r.sale_date desc,r.bill_no`,[from,to]),
- pool.query<Line>(`select p.id,p.customer_id customer,p.bill_no bill,p.purchase_date::text date,p.amount_paise amount,p.is_phone phone,coalesce(b.name,'Unassigned') brand,concat_ws(' ',p.model,p.variant) model,p.imei1,p.imei2 from purchases p join customers c on c.id=p.customer_id left join brands b on b.id=p.brand_id where p.archived_at is null and c.archived_at is null and p.purchase_date between $1 and $2`,[from,to]),
- pool.query(`select v.status,v.voucher_no,v.invoice_paise,v.supplier,v.issue,v.voucher_date::text day from tally_supplier_vouchers v join tally_sources s on s.id=v.source_id where upper(trim(s.company))='MOBILE GHAR' and s.token_hash is not null and v.voucher_date between $1 and $2`,[from,to]),
+ pool.query<Receipt>(`select r.id,r.bill_no bill,r.sale_date::text AS day,r.status,r.issue,r.links from tally_receipts r join tally_sources s on s.id=r.source_id where upper(trim(s.company))='MOBILE GHAR' and s.token_hash is not null and r.sale_date between $1 and $2 order by r.sale_date desc,r.bill_no`,[from,to]),
+ pool.query<Line>(`select p.id,p.customer_id customer,p.bill_no bill,p.purchase_date::text AS date,p.amount_paise amount,p.is_phone phone,coalesce(b.name,'Unassigned') brand,concat_ws(' ',p.model,p.variant) model,p.imei1,p.imei2 from purchases p join customers c on c.id=p.customer_id left join brands b on b.id=p.brand_id where p.archived_at is null and c.archived_at is null and p.purchase_date between $1 and $2`,[from,to]),
+ pool.query(`select v.status,v.voucher_no,v.invoice_paise,v.supplier,v.issue,v.voucher_date::text AS day from tally_supplier_vouchers v join tally_sources s on s.id=v.source_id where upper(trim(s.company))='MOBILE GHAR' and s.token_hash is not null and v.voucher_date between $1 and $2`,[from,to]),
  unitCosts(db,to),
- pool.query(`select a.kind,a.number,a.day::text day,a.body->>'reference' ref,a.body->>'gross' gross from tally_audit_rows a join tally_audit_runs u on u.id=a.run_id join tally_sources s on s.id=u.source_id where s.token_hash is not null and upper(trim(s.company))='MOBILE GHAR' and a.kind='credits' and a.body->>'cancelled'='false' and a.run_id=(select id from tally_audit_runs where source_id=s.id order by requested_at desc limit 1)`),
+ pool.query(`select a.kind,a.number,a.day::text AS day,a.body->>'reference' ref,a.body->>'gross' gross from tally_audit_rows a join tally_audit_runs u on u.id=a.run_id join tally_sources s on s.id=u.source_id where s.token_hash is not null and upper(trim(s.company))='MOBILE GHAR' and a.kind='credits' and a.body->>'cancelled'='false' and a.run_id=(select id from tally_audit_runs where source_id=s.id order by requested_at desc limit 1)`),
  ]);
  const payments=await salePayments(db,p.rows.map(l=>l.id));
  const bills=reconcile(r.rows,p.rows).map(x=>{
