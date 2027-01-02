@@ -39,6 +39,7 @@ export default async function StockCheck(){
  <p>Excel quantity present {list.filter(x=>x.qty!==null).length} · Net pcs {list.reduce((n,x)=>n+(x.qty??0),0)} · Exact model names found with quantity {list.filter(x=>x.app&&x.qty!==null).length}</p>
  {Array.from(new Set(list.map(x=>x.reason)),r=><p key={r}>{r} · {list.filter(x=>x.reason===r).length}</p>)}
  <p>Excel closing rates are not selling prices. Blank quantities are unknown. The app stock is the last Tally snapshot. No independent physical count.</p></section>
+ <details open><summary>Quantity differences and negative lines</summary>{list.filter(x=>x.reason==="Negative"||x.reason==="Quantity differs").map(x=><p key={x.file+x.row}>Stock check · {x.name} · Excel {x.qty} · App {x.app?.qty} · {x.reason}</p>)}</details>
  <div className="overflow-auto"><table className="text-sm"><thead><tr>{["File / row","Brand","Model / variant","Excel pcs","App pcs","App − Excel","Excel rate","Excel value","App value","Check"].map(h=><th key={h}>{h}</th>)}</tr></thead>
  <tbody>{list.map((x,i)=><tr key={i} className="border-t">{[x.file+" #"+x.row,x.brand,x.name,x.qty,x.app?.qty,x.delta,x.rate,x.value,formatPaise(x.val),x.reason].map((v,j)=><td key={j} className="p-2">{v??"—"}</td>)}</tr>)}</tbody></table></div></main>
 }

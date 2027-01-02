@@ -1,3 +1,4 @@
+import {Exceptions,Preview} from "./exceptions";
 import Link from "next/link";
 import {Scan} from "./scan";
 import {LedgerSummary} from "./summary";
@@ -32,6 +33,8 @@ export default async function Ledger({searchParams}:{searchParams:Promise<Record
  <LedgerSummary from={from} to={to} data={l}/>
  <Link className="text-primary" href="/reports/ledger/stock">Stock reconciliation · Excel and Tally →</Link>
  <Scan/>
+ <Preview from={from} to={to}/>
+ <Exceptions/>
  <section className="panel p-4"><h2>Finance by sale date</h2>
  {[...new Set(l.matched.filter(b=>b.finance).map(b=>b.lender))].map(name=>{
  const group=l.matched.filter(b=>b.finance&&b.lender===name);
