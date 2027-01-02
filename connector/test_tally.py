@@ -310,3 +310,11 @@ class SupplierPosition(unittest.TestCase):
         v = ET.fromstring(XML.replace("&#4;", "").replace("<GUID>", "<MGCOMPANY>Shop</MGCOMPANY><GUID>")).find(".//COLLECTION")
         self.assertEqual(tally.payment_totals(v,"Shop",DAY,DAY,{"Cash"}),{"Cash":1850000})
         self.assertEqual(tally.payment_totals(v,"Shop",DAY,DAY,{"Other"}),{})
+
+class AuditTests(unittest.TestCase):
+    def test_empty_day_acknowledged_without_import(self):
+        from unittest.mock import patch
+        import xml.etree.ElementTree as ET
+        with patch.object(tally,"query",return_value=ET.Element("COLLECTION")), patch.object(tally,"dashboard",return_value={"complete":True}) as send:
+            tally.audit_range("test","shop",{"id":"sample","first":"2026-04-01","last":"2026-04-01"})
+            self.assertEqual(send.call_args.args[1]["counts"],dict(sales=0,purchases=0,journals=0,credits=0))
